@@ -16,8 +16,8 @@ overrides:
   fast-uri: "^4.1.5"
   # Security floor (fda0c49). Removal resolves uuid 11.1.1 alongside 14.x. Review 2027-01-16.
   uuid: ">=11.1.1"
-  # Direct dependency is ^1.7.0; removal lets a transitive range resolve better-auth 1.4.18. Review 2027-01-16.
-  better-auth: ">=1.7.0"
+  # Keep the transitive Better Auth resolution aligned with the web package. Review 2027-01-16.
+  better-auth: "^1.7.29"
   # Dependabot floor (47f8ce9). Keeps a single esbuild; removal adds a second copy (0.28.2). Review 2027-01-16.
   esbuild: ">=0.28.1"
   # Dependabot floor (47f8ce9). Keeps OpenTelemetry 2.x deduped; removal adds 2.9.0/2.10.0 copies. Review 2027-01-16.
