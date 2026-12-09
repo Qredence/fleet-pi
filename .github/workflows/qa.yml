@@ -17,15 +17,13 @@ jobs:
 
     env:
       CI: true
-      AWS_REGION: ${{ secrets.AWS_REGION || 'us-east-1' }}
-      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
-      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Setup pnpm
         uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
@@ -44,15 +42,30 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Install droid CLI
-        run: curl -fsSL https://app.factory.ai/cli | sh
+      - name: Install verified Droid CLI
+        shell: bash
+        env:
+          DROID_VERSION: "1.29.0"
+          DROID_SHA256: 72f4a97e8747bd230d431490eefd8da037081104af9b07635094e0491ffd0843
+        run: |
+          install_dir="$(mktemp -d "${RUNNER_TEMP}/droid.XXXXXX")"
+          cd "$install_dir"
+          curl --proto '=https' --proto-redir '=https' --retry 2 --connect-timeout 15 --max-time 180 \
+            -fsSL "https://downloads.factory.ai/factory-cli/releases/${DROID_VERSION}/linux/x64/droid" -o droid
+          printf '%s  droid\n' "$DROID_SHA256" | sha256sum --strict --check
+          chmod 0755 droid
+          printf '%s\n' "$install_dir" >> "$GITHUB_PATH"
 
       - name: Run QA
         id: qa
         timeout-minutes: 20
         continue-on-error: true
+        env:
+          AWS_REGION: ${{ secrets.AWS_REGION || 'us-east-1' }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          FACTORY_DROID_AUTO_UPDATE_ENABLED: "false"
         run: |
-          export PATH="$HOME/.factory/bin:$PATH"
           droid exec --auto high --prompt "
           You are running in a non-interactive CI environment. There is NO human available.
           Do NOT use AskUser, do NOT wait for confirmations, do NOT pause for input.
