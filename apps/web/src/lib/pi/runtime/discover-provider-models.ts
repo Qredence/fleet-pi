@@ -1,11 +1,11 @@
 import {
   getLocalProviderInstance,
-  loadLocalProviderInstanceApiKey,
+  getLocalProviderInstanceWithApiKey,
   useLocalProviderStore,
 } from "@/lib/db/local-provider-instances"
 import {
   getOccInstanceById,
-  loadOccInstanceApiKey,
+  getOccInstanceWithApiKey,
 } from "@/lib/db/occ-instances"
 import {
   OPENAI_CHAT_COMPLETIONS_PROVIDER_ID,
@@ -56,13 +56,13 @@ async function discoverInstanceModels(
   userId: string | undefined,
   providerId: string
 ): Promise<ProviderModelDiscovery> {
-  const instance = useLocalProviderStore(userId)
-    ? await getLocalProviderInstance(userId, providerId)
-    : await getOccInstanceById(userId, providerId)
-  if (!instance) return { status: "unknown" }
-
-  const normalized = normalizeCustomProviderInstance(instance)
+  const local = useLocalProviderStore(userId)
   if (isNamedOccInstanceId(providerId)) {
+    const instance = local
+      ? await getLocalProviderInstance(userId, providerId)
+      : await getOccInstanceById(userId, providerId)
+    if (!instance) return { status: "unknown" }
+    const normalized = normalizeCustomProviderInstance(instance)
     return {
       status: "models",
       models: mergeDiscoveredModels(
@@ -73,11 +73,17 @@ async function discoverInstanceModels(
       ),
     }
   }
+
+  const instance = local
+    ? await getLocalProviderInstanceWithApiKey(userId, providerId)
+    : await getOccInstanceWithApiKey(userId, providerId)
+  if (!instance) return { status: "unknown" }
+  const normalized = normalizeCustomProviderInstance(instance)
   const remote = await loadRemoteModels(
     providerId,
     normalized.api,
     instance.baseUrl,
-    () => loadInstanceApiKey(userId, providerId)
+    instance.apiKey
   )
   return {
     status: "models",
@@ -106,21 +112,11 @@ async function discoverReservedOccModels(
   }
 }
 
-async function loadInstanceApiKey(
-  userId: string | undefined,
-  providerId: string
-): Promise<string | undefined> {
-  if (useLocalProviderStore(userId)) {
-    return loadLocalProviderInstanceApiKey(userId, providerId)
-  }
-  return loadOccInstanceApiKey(userId, providerId)
-}
-
 async function loadRemoteModels(
   providerId: string,
   api: PiCustomProviderApi,
   baseUrl: string,
-  readApiKey: () => string | undefined | Promise<string | undefined>
+  apiKey: string | undefined
 ): Promise<Array<RemoteOpenAiModel>> {
   if (!providerApiListsModels(api)) return []
   let safeBaseUrl: string
@@ -129,15 +125,6 @@ async function loadRemoteModels(
   } catch (error) {
     console.warn(
       `[models.discover] ${providerId} base URL rejected: ${errorMessage(error)}`
-    )
-    return []
-  }
-  let apiKey: string | undefined
-  try {
-    apiKey = await readApiKey()
-  } catch (error) {
-    console.warn(
-      `[models.discover] ${providerId} API key unreadable: ${errorMessage(error)}`
     )
     return []
   }

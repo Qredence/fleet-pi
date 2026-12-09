@@ -253,6 +253,37 @@ export async function getOccInstanceById(
   )
 }
 
+/** Reads provider connection settings and credential from the same row. */
+export async function getOccInstanceWithApiKey(
+  userId: string | undefined,
+  instanceId: string
+): Promise<(OccInstance & { apiKey?: string }) | null> {
+  if (!userId || !isChatDatabaseConfigured()) return null
+  const secret = requireEncryptionSecret()
+  return withOccInstancesRead(
+    userId,
+    async (client) => {
+      const { rows } = await client.query<
+        OccInstanceMetaRow & {
+          encrypted_key: string
+        }
+      >(
+        `SELECT provider_id, encrypted_payload, encrypted_key
+         FROM pi_user_providers
+         WHERE user_id = $1 AND provider_id = $2`,
+        [userId, instanceId]
+      )
+      const row = rows.at(0)
+      if (!row) return null
+      const instance = rowToInstance(row, secret)
+      if (!instance) return null
+      const apiKey = decryptString(row.encrypted_key, secret)
+      return apiKey ? { ...instance, apiKey } : instance
+    },
+    null
+  )
+}
+
 /**
  * Finds an available provider id for a base slug, appending `-2`, `-3`, … then
  * a timestamp suffix when the slug is taken.
