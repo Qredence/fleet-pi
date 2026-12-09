@@ -270,8 +270,8 @@ importers:
         specifier: ^2.4.1
         version: 2.4.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       lucide-react:
-        specifier: 1.87.0
-        version: 1.87.0(@types/react@19.3.0)(react@19.3.1)
+        specifier: 1.88.0
+        version: 1.88.0(@types/react@19.3.0)(react@19.3.1)
       motion:
         specifier: ^15.0.1
         version: 15.0.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -6162,8 +6162,8 @@ packages:
     peerDependencies:
       react: ^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0
 
-  lucide-react@1.87.0:
-    resolution: {integrity: sha512-SknCZh7z3kMrElgPqccejETuS8GQwm69UoISu9XyeyXZIXdVUmrBukvbfAsy81JwrrojoiyZmnYRo/uzABIpFw==}
+  lucide-react@1.88.0:
+    resolution: {integrity: sha512-kXYtoW6WrOopqyMdqOogyUb1LgTQp2RkXtvq3OyQz2owX895fkxaVwQO/eS63ToBCqrUa/BXyd4XM47dzLVs5Q==}
     peerDependencies:
       '@types/react': '*'
       react: ^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0
@@ -13655,7 +13655,7 @@ snapshots:
     dependencies:
       react: 19.3.1
 
-  lucide-react@1.87.0(@types/react@19.3.0)(react@19.3.1):
+  lucide-react@1.88.0(@types/react@19.3.0)(react@19.3.1):
     dependencies:
       react: 19.3.1
     optionalDependencies:
