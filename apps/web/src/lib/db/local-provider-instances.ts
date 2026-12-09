@@ -151,6 +151,15 @@ export async function getLocalProviderInstance(
   return instances.find((instance) => instance.id === id) ?? null
 }
 
+/** Reads provider connection settings and credential from the same file snapshot. */
+export async function getLocalProviderInstanceWithApiKey(
+  userId: string | undefined,
+  id: string
+): Promise<LocalProviderInstance | null> {
+  const instances = await listLocalProviderInstancesWithApiKey(userId)
+  return instances.find((instance) => instance.id === id) ?? null
+}
+
 /**
  * Loads the stored apiKey for a custom provider instance.
  *

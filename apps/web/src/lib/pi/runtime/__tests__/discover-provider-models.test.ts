@@ -9,10 +9,10 @@ import { discoverConfiguredProviderModels } from "../discover-provider-models"
 
 import { TEST_NEON_AI_GATEWAY_BASE_URL } from "./gateway-test-fixtures"
 
-const { getOccInstanceByIdMock, loadOccInstanceApiKeyMock } = vi.hoisted(
+const { getOccInstanceByIdMock, getOccInstanceWithApiKeyMock } = vi.hoisted(
   () => ({
     getOccInstanceByIdMock: vi.fn(),
-    loadOccInstanceApiKeyMock: vi.fn(),
+    getOccInstanceWithApiKeyMock: vi.fn(),
   })
 )
 
@@ -22,12 +22,12 @@ const { resolveOpenAiChatCompletionsConfigMock } = vi.hoisted(() => ({
 
 vi.mock("@/lib/db/occ-instances", () => ({
   getOccInstanceById: getOccInstanceByIdMock,
-  loadOccInstanceApiKey: loadOccInstanceApiKeyMock,
+  getOccInstanceWithApiKey: getOccInstanceWithApiKeyMock,
 }))
 
 vi.mock("@/lib/db/local-provider-instances", () => ({
   getLocalProviderInstance: vi.fn(),
-  loadLocalProviderInstanceApiKey: vi.fn(),
+  getLocalProviderInstanceWithApiKey: vi.fn(),
   useLocalProviderStore: vi.fn(() => false),
 }))
 
@@ -65,15 +65,15 @@ describe("discoverConfiguredProviderModels", () => {
 
   it("lists Command Code chat models and hides messages-only Claude models", async () => {
     const providerId = `${CUSTOM_PROVIDER_ID_PREFIX}command-code`
-    getOccInstanceByIdMock.mockResolvedValue({
+    getOccInstanceWithApiKeyMock.mockResolvedValue({
       id: providerId,
       displayName: "Command Code",
       baseUrl: "https://api.commandcode.ai/provider/v1",
       api: "openai-completions",
       modelId: "deepseek/deepseek-v4-flash",
       modelIds: ["deepseek/deepseek-v4-flash"],
+      apiKey: "cmd-key",
     })
-    loadOccInstanceApiKeyMock.mockResolvedValue("cmd-key")
     vi.stubGlobal(
       "fetch",
       vi.fn(() =>
@@ -101,7 +101,7 @@ describe("discoverConfiguredProviderModels", () => {
   })
 
   it("returns unknown when the custom provider is not stored", async () => {
-    getOccInstanceByIdMock.mockResolvedValue(null)
+    getOccInstanceWithApiKeyMock.mockResolvedValue(null)
     const discovered = await discoverConfiguredProviderModels(
       "user-1",
       `${CUSTOM_PROVIDER_ID_PREFIX}missing`
@@ -145,6 +145,7 @@ describe("discoverConfiguredProviderModels", () => {
       providerId
     )
     expect(fetchMock).not.toHaveBeenCalled()
+    expect(getOccInstanceWithApiKeyMock).not.toHaveBeenCalled()
     expect(discovered.status).toBe("models")
     if (discovered.status !== "models") return
     expect(discovered.models.map((model) => model.id)).toEqual(["gpt-5.5"])
@@ -152,14 +153,14 @@ describe("discoverConfiguredProviderModels", () => {
 
   it("lists Google GenAI models from GET /models", async () => {
     const providerId = `${CUSTOM_PROVIDER_ID_PREFIX}gemini`
-    getOccInstanceByIdMock.mockResolvedValue({
+    getOccInstanceWithApiKeyMock.mockResolvedValue({
       id: providerId,
       displayName: "Gemini",
       baseUrl: "https://generativelanguage.googleapis.com/v1beta",
       api: "google-genai",
       modelIds: ["gemini-2.5-flash"],
+      apiKey: "goog-key",
     })
-    loadOccInstanceApiKeyMock.mockResolvedValue("goog-key")
     const fetchMock = vi.fn(() =>
       Promise.resolve(
         new Response(
@@ -206,14 +207,14 @@ describe("discoverConfiguredProviderModels", () => {
 
   it("discovers Anthropic models using the versioned API", async () => {
     const providerId = `${CUSTOM_PROVIDER_ID_PREFIX}anthropic`
-    getOccInstanceByIdMock.mockResolvedValue({
+    getOccInstanceWithApiKeyMock.mockResolvedValue({
       id: providerId,
       displayName: "Anthropic",
       baseUrl: "https://api.anthropic.com/v1",
       api: "anthropic-messages",
       modelIds: [],
+      apiKey: "anthropic-key",
     })
-    loadOccInstanceApiKeyMock.mockResolvedValue("anthropic-key")
     const fetchMock = vi.fn((_url, options) => {
       const valid =
         options.headers["anthropic-version"] === "2023-06-01" &&

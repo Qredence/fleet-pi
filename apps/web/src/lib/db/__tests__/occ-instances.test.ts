@@ -6,6 +6,7 @@ import { decryptString, encryptString } from "../../auth/crypto"
 import {
   allocateOccInstanceId,
   getOccInstanceById,
+  getOccInstanceWithApiKey,
   listOccInstances,
   removeOccInstance,
   upsertOccInstance,
@@ -127,6 +128,34 @@ describe("occ-instances persistence", () => {
         modelIds: ["m"],
       },
     ])
+  })
+
+  it("reads the catalog endpoint and key from one account-scoped row", async () => {
+    const id = "custom+synthetic"
+    const baseUrl = "https://provider.example/v1"
+    const apiKey = "fixture-token"
+    queryMock.mockResolvedValueOnce({
+      rows: [
+        {
+          provider_id: id,
+          encrypted_payload: encMeta({
+            displayName: "Synthetic",
+            baseUrl,
+            modelId: "model",
+          }),
+          encrypted_key: encryptString(apiKey, SECRET),
+        },
+      ],
+    })
+    await expect(getOccInstanceWithApiKey(USER, id)).resolves.toMatchObject({
+      id,
+      baseUrl,
+      apiKey,
+    })
+    expect(queryMock).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining("WHERE user_id = $1 AND provider_id = $2"),
+      [USER, id]
+    )
   })
 
   it("getById returns null when missing and the instance when present", async () => {
