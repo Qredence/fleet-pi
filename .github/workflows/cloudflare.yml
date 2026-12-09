@@ -132,7 +132,7 @@ jobs:
             --message "PR #${{ github.event.pull_request.number }} @ ${GITHUB_SHA::7}" \
             --json > preview-deploy.json
 
-      - name: Write preview Worker secrets file
+      - name: Upload preview Worker secrets
         if: steps.creds.outputs.ready == 'true'
         id: preview_secrets
         working-directory: apps/web
@@ -154,21 +154,8 @@ jobs:
           ORIGIN="$(pnpm exec vpx scripts/cloudflare/assert-preview-worker-secrets.ts origin --deploy-json preview-deploy.json)"
           echo "origin=${ORIGIN}" >> "$GITHUB_OUTPUT"
           PREVIEW_WORKER_ORIGIN="${ORIGIN}" \
-            pnpm exec vpx scripts/cloudflare/assert-preview-worker-secrets.ts write \
-            --pr ${{ github.event.pull_request.number }} \
-            > secrets-file-path.txt
-          echo "file=$(cat secrets-file-path.txt)" >> "$GITHUB_OUTPUT"
-
-      - name: Upload preview Worker secrets
-        if: steps.creds.outputs.ready == 'true'
-        working-directory: apps/web
-        run: |
-          set -euo pipefail
-          SECRETS_FILE="$(cat secrets-file-path.txt)"
-          pnpm exec wrangler preview secret bulk "${SECRETS_FILE}" \
-            --name "pr-${{ github.event.pull_request.number }}" \
-            --message "PR #${{ github.event.pull_request.number }} preview secrets @ ${GITHUB_SHA::7}"
-          rm -f "${SECRETS_FILE}"
+            pnpm exec vpx scripts/cloudflare/assert-preview-worker-secrets.ts upload \
+            --pr ${{ github.event.pull_request.number }}
 
       - name: Audit preview secret allowlist
         if: steps.creds.outputs.ready == 'true'
