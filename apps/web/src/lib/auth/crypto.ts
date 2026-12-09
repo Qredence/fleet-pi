@@ -1,7 +1,7 @@
 import {
   createCipheriv,
   createDecipheriv,
-  createHash,
+  createHmac,
   randomBytes,
   scryptSync,
 } from "node:crypto"
@@ -12,9 +12,16 @@ const SALT_LENGTH = 16
 const KEY_LENGTH = 32
 const MAX_DERIVED_KEYS = 256
 const derivedKeyCache = new Map<string, Buffer>()
+let cacheMacKey: Buffer | undefined
 
 function getDerivedKey(password: string, salt: Buffer): Buffer {
-  const cacheKey = `${salt.toString("hex")}:${createHash("sha256").update(password).digest("hex")}`
+  // Cache identifiers must not contain a reusable, unkeyed hash of the
+  // encryption secret. This key is local to the isolate and never persisted.
+  cacheMacKey ??= randomBytes(KEY_LENGTH)
+  const cacheKey = createHmac("sha256", cacheMacKey)
+    .update(salt)
+    .update(password)
+    .digest("hex")
   const cached = derivedKeyCache.get(cacheKey)
   if (cached) {
     derivedKeyCache.delete(cacheKey)
