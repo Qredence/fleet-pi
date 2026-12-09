@@ -17,7 +17,7 @@ test.describe("chat resources", () => {
 
     let workspaceTreeRequests = 0
     page.on("request", (request) => {
-      if (request.url() === "http://localhost:3000/api/workspace/tree") {
+      if (new URL(request.url()).pathname === "/api/workspace/tree") {
         workspaceTreeRequests += 1
       }
     })

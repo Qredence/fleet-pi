@@ -76,12 +76,11 @@ test.describe("Settings Dialog E2E Tests", () => {
     await expect(accountBtn).toBeVisible()
     await accountBtn.click()
 
-    // 2. Wait for the account menu popover (which has role="dialog") to mount and become visible
-    const popover = page.locator('[role="dialog"]').first()
-    await expect(popover).toBeVisible()
-
-    // 3. Select and click the 'Settings' option from the popover
-    const settingsMenuBtn = popover.getByRole("button", { name: "Settings" })
+    // 2. Use the visible account action, not an unrelated mounted dialog.
+    const settingsMenuBtn = page.getByRole("button", {
+      name: "Settings",
+      exact: true,
+    })
     await expect(settingsMenuBtn).toBeVisible()
     await settingsMenuBtn.click()
 
@@ -112,9 +111,7 @@ test.describe("Settings Dialog E2E Tests", () => {
   }) => {
     // Open Settings dialog
     await page.locator('[aria-label="Open account menu"]').click()
-    const popover = page.locator('[role="dialog"]').first()
-    await expect(popover).toBeVisible()
-    await popover.getByRole("button", { name: "Settings" }).click()
+    await page.getByRole("button", { name: "Settings", exact: true }).click()
 
     const settingsDialog = page.getByRole("dialog", { name: "Settings" })
     await expect(settingsDialog).toBeVisible()
@@ -159,9 +156,7 @@ test.describe("Settings Dialog E2E Tests", () => {
   }) => {
     // Open Settings dialog
     await page.locator('[aria-label="Open account menu"]').click()
-    const popover = page.locator('[role="dialog"]').first()
-    await expect(popover).toBeVisible()
-    await popover.getByRole("button", { name: "Settings" }).click()
+    await page.getByRole("button", { name: "Settings", exact: true }).click()
 
     const settingsDialog = page.getByRole("dialog", { name: "Settings" })
     await expect(settingsDialog).toBeVisible()

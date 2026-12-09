@@ -611,102 +611,84 @@ export const MOCK_WORKSPACE_FILES = new Map<string, MockWorkspaceFileEntry>([
 ])
 
 export function mockChatModels(page: Page) {
-  return page.route(
-    "http://localhost:3000/api/chat/models",
-    async (route: Route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify(MOCK_MODELS),
-      })
-    }
-  )
+  return page.route("/api/chat/models", async (route: Route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(MOCK_MODELS),
+    })
+  })
 }
 
 export function mockChatSessions(page: Page) {
-  return page.route(
-    "http://localhost:3000/api/chat/sessions",
-    async (route: Route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ sessions: [] }),
-      })
-    }
-  )
+  return page.route("/api/chat/sessions", async (route: Route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ sessions: [] }),
+    })
+  })
 }
 
 export function mockChatResources(page: Page, resources = MOCK_RESOURCES) {
-  return page.route(
-    "http://localhost:3000/api/chat/resources",
-    async (route: Route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify(resources),
-      })
-    }
-  )
+  return page.route("/api/chat/resources", async (route: Route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(resources),
+    })
+  })
 }
 
 export function mockChatSettings(page: Page, settings = MOCK_SETTINGS) {
   let current = structuredClone(settings)
-  return page.route(
-    "http://localhost:3000/api/chat/settings",
-    async (route: Route) => {
-      if (route.request().method() === "PATCH") {
-        const body = (await route.request().postDataJSON()) as {
-          settings?: Record<string, unknown>
-        }
-        current = {
-          ...current,
-          effective: {
-            ...current.effective,
-            ...body.settings,
-          },
-          project: {
-            ...current.project,
-            ...body.settings,
-          },
-        }
+  return page.route("/api/chat/settings", async (route: Route) => {
+    if (route.request().method() === "PATCH") {
+      const body = (await route.request().postDataJSON()) as {
+        settings?: Record<string, unknown>
       }
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify(current),
-      })
+      current = {
+        ...current,
+        effective: {
+          ...current.effective,
+          ...body.settings,
+        },
+        project: {
+          ...current.project,
+          ...body.settings,
+        },
+      }
     }
-  )
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(current),
+    })
+  })
 }
 
 export function mockChatCommands(page: Page) {
-  return page.route(
-    "http://localhost:3000/api/chat/commands",
-    async (route: Route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ commands: [] }),
-      })
-    }
-  )
+  return page.route("/api/chat/commands", async (route: Route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ commands: [] }),
+    })
+  })
 }
 
 export function mockChatProviders(page: Page) {
-  return page.route(
-    "http://localhost:3000/api/chat/providers",
-    async (route: Route) => {
-      if (route.request().method() !== "GET") {
-        await route.continue()
-        return
-      }
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ providers: [] }),
-      })
+  return page.route("/api/chat/providers", async (route: Route) => {
+    if (route.request().method() !== "GET") {
+      await route.continue()
+      return
     }
-  )
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ providers: [] }),
+    })
+  })
 }
 
 export function mockWorkspaceTree(
@@ -714,39 +696,33 @@ export function mockWorkspaceTree(
   responses = [MOCK_WORKSPACE_TREE]
 ) {
   let requestIndex = 0
-  return page.route(
-    "http://localhost:3000/api/workspace/tree",
-    async (route: Route) => {
-      const response =
-        responses[Math.min(requestIndex, responses.length - 1)] ??
-        MOCK_WORKSPACE_TREE
-      requestIndex += 1
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify(response),
-      })
-    }
-  )
+  return page.route("/api/workspace/tree", async (route: Route) => {
+    const response =
+      responses[Math.min(requestIndex, responses.length - 1)] ??
+      MOCK_WORKSPACE_TREE
+    requestIndex += 1
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(response),
+    })
+  })
 }
 
 export function mockWorkspaceFile(page: Page, files = MOCK_WORKSPACE_FILES) {
-  return page.route(
-    "http://localhost:3000/api/workspace/file?**",
-    async (route: Route) => {
-      const url = new URL(route.request().url())
-      const path = url.searchParams.get("path") ?? ""
-      const file = files.get(path)
+  return page.route("/api/workspace/file?**", async (route: Route) => {
+    const url = new URL(route.request().url())
+    const path = url.searchParams.get("path") ?? ""
+    const file = files.get(path)
 
-      await route.fulfill({
-        status: file?.status ?? 404,
-        contentType: "application/json",
-        body: JSON.stringify(
-          file?.body ?? { message: `No mocked workspace file for ${path}` }
-        ),
-      })
-    }
-  )
+    await route.fulfill({
+      status: file?.status ?? 404,
+      contentType: "application/json",
+      body: JSON.stringify(
+        file?.body ?? { message: `No mocked workspace file for ${path}` }
+      ),
+    })
+  })
 }
 
 export async function scrollPanelToEnd(panel: Locator) {
@@ -774,82 +750,71 @@ export async function expandWorkspacePath(
 }
 
 export function mockChatNew(page: Page) {
-  return page.route(
-    "http://localhost:3000/api/chat/new",
-    async (route: Route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          session: {
-            sessionFile: MOCK_SESSION_FILE,
-            sessionId: MOCK_SESSION_ID,
-          },
-          messages: [],
-        }),
-      })
-    }
-  )
+  return page.route("/api/chat/new", async (route: Route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        session: {
+          sessionFile: MOCK_SESSION_FILE,
+          sessionId: MOCK_SESSION_ID,
+        },
+        messages: [],
+      }),
+    })
+  })
 }
 
 export function mockChatSession(page: Page) {
-  return page.route(
-    "http://localhost:3000/api/chat/session?**",
-    async (route: Route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          session: {
-            sessionFile: MOCK_SESSION_FILE,
-            sessionId: MOCK_SESSION_ID,
+  return page.route("/api/chat/session?**", async (route: Route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        session: {
+          sessionFile: MOCK_SESSION_FILE,
+          sessionId: MOCK_SESSION_ID,
+        },
+        messages: [
+          {
+            id: "user-msg-1",
+            role: "user",
+            createdAt: Date.now() - 1000,
+            parts: [{ type: "text", text: "Hello Pi" }],
           },
-          messages: [
-            {
-              id: "user-msg-1",
-              role: "user",
-              createdAt: Date.now() - 1000,
-              parts: [{ type: "text", text: "Hello Pi" }],
-            },
-            {
-              id: "assistant-msg-1",
-              role: "assistant",
-              createdAt: Date.now(),
-              parts: [
-                { type: "text", text: "Hello! How can I help you today?" },
-              ],
-            },
-          ],
-        }),
-      })
-    }
-  )
+          {
+            id: "assistant-msg-1",
+            role: "assistant",
+            createdAt: Date.now(),
+            parts: [{ type: "text", text: "Hello! How can I help you today?" }],
+          },
+        ],
+      }),
+    })
+  })
 }
 
 export function mockPendingChatSession(page: Page) {
-  return page.route(
-    "http://localhost:3000/api/chat/session?**",
-    async (route: Route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          session: {
-            sessionFile: MOCK_SESSION_FILE,
-            sessionId: MOCK_SESSION_ID,
+  return page.route("/api/chat/session?**", async (route: Route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        session: {
+          sessionFile: MOCK_SESSION_FILE,
+          sessionId: MOCK_SESSION_ID,
+        },
+        messages: [
+          {
+            id: "user-msg-pending",
+            role: "user",
+            createdAt: Date.now() - 1000,
+            parts: [{ type: "text", text: "Continue the pending task" }],
           },
-          messages: [
-            {
-              id: "user-msg-pending",
-              role: "user",
-              createdAt: Date.now() - 1000,
-              parts: [{ type: "text", text: "Continue the pending task" }],
-            },
-          ],
-        }),
-      })
-    }
-  )
+        ],
+      }),
+    })
+  })
 }
 
 export function mockChatStream(
@@ -879,7 +844,7 @@ export function mockChatStream(
         .filter((todo): todo is NonNullable<typeof todo> => todo !== null)
     : []
 
-  return page.route("http://localhost:3000/api/chat", async (route: Route) => {
+  return page.route("/api/chat", async (route: Route) => {
     const request = route.request()
     if (request.method() !== "POST") {
       await route.continue()

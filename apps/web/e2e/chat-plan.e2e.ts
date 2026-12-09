@@ -32,14 +32,10 @@ test.describe("chat plan", () => {
 
     await modeSelector.click()
 
-    const popover = page.locator('[role="dialog"]')
-    await expect(popover).toBeVisible()
-
-    const planOption = popover.locator("text=Plan").first()
+    const planOption = page.getByRole("button", { name: /^Plan\b/ })
     await expect(planOption).toBeVisible()
     await planOption.click()
-
-    await expect(popover).not.toBeVisible()
+    await expect(planOption).toBeHidden()
 
     await expect(modeSelector).toContainText("Plan")
 
