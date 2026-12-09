@@ -1,0 +1,14 @@
+scripts/check-design-drift.js
+  h_f276322eb5eb9f 37-54,56,64,80-81,91,101,120,126
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4362955e601b89f7889d9758efbb28f290a4ddf0",
+  "prompts": {},
+  "humans": {
+    "h_f276322eb5eb9f": {
+      "author": "Zachary BENSALEM <zachary@qredence.ai>"
+    }
+  }
+}

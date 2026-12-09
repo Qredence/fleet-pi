@@ -1,0 +1,14 @@
+.github/workflows/qa.yml
+  h_f276322eb5eb9f 26,45-57,63-67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a35fae2fbfc91494e77fcb5d3b27a5d48f6a3a13",
+  "prompts": {},
+  "humans": {
+    "h_f276322eb5eb9f": {
+      "author": "Zachary BENSALEM <zachary@qredence.ai>"
+    }
+  }
+}

@@ -1,0 +1,14 @@
+apps/web/e2e/chat-resources.e2e.ts
+  h_f276322eb5eb9f 114-129
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "31396ec3630dcc3835b120c0798fff7227532852",
+  "prompts": {},
+  "humans": {
+    "h_f276322eb5eb9f": {
+      "author": "Zachary BENSALEM <zachary@qredence.ai>"
+    }
+  }
+}

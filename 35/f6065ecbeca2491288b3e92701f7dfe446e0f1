@@ -1,0 +1,14 @@
+scripts/generate-docs.js
+  h_f276322eb5eb9f 12,31-33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "35f6065ecbeca2491288b3e92701f7dfe446e0f1",
+  "prompts": {},
+  "humans": {
+    "h_f276322eb5eb9f": {
+      "author": "Zachary BENSALEM <zachary@qredence.ai>"
+    }
+  }
+}

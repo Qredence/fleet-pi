@@ -1,0 +1,16 @@
+packages/hax-design/package.json
+  h_f276322eb5eb9f 27
+pnpm-lock.yaml
+  h_f276322eb5eb9f 276-277,5573-5574,5578,5584-5585,6441-6442,6444-6445,6447-6448,6452,6458-6459,13142,13144-13145,14205,14207,14209,14211,14213
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b476f5c5ed5591def01c6e0b4d7867e03cde7cb6",
+  "prompts": {},
+  "humans": {
+    "h_f276322eb5eb9f": {
+      "author": "Zachary BENSALEM <zachary@qredence.ai>"
+    }
+  }
+}
