@@ -43,6 +43,18 @@ describe("sanitizeEmails", () => {
     expect(sanitizeEmails(input)).toBe(input)
   })
 
+  it("redacts the full valid domain and leaves adjacent punctuation", () => {
+    expect(
+      sanitizeEmails("Use (alice@zone2.mail.example.co.uk), then bob@team.org.")
+    ).toBe("Use ([EMAIL_REDACTED]), then [EMAIL_REDACTED].")
+  })
+
+  it("keeps a preserved remote separate from the next email", () => {
+    expect(
+      sanitizeEmails("ssh://git@gitlab.com/work/repo; alice@example.net")
+    ).toBe("ssh://git@gitlab.com/work/repo; [EMAIL_REDACTED]")
+  })
+
   it("preserves surrounding text", () => {
     const input = "Before email: support@company.io. After email."
     expect(sanitizeEmails(input)).toBe(
