@@ -1,0 +1,16 @@
+packages/pi-protocol/src/__tests__/custom-provider.test.ts
+  h_f276322eb5eb9f 45-51
+packages/pi-protocol/src/provider-catalog.ts
+  h_f276322eb5eb9f 216,222-225
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "86df14352d988175fc3c10cdc475e1f91892607c",
+  "prompts": {},
+  "humans": {
+    "h_f276322eb5eb9f": {
+      "author": "Zachary BENSALEM <zachary@qredence.ai>"
+    }
+  }
+}
