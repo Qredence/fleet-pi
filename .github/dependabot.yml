@@ -36,22 +36,43 @@ updates:
         update-types:
           - "minor"
           - "patch"
-      tooling:
+      # Keep version updates grouped by what needs to be tested together.
+      # Unmatched packages are proposed individually.
+      repo-checks:
+        dependency-type: "development"
         patterns:
-          - "*"
-        exclude-patterns:
-          - "@earendil-works/*"
-          - "pi-*"
-          - "better-auth"
-          - "@neondatabase/*"
-          - "react"
-          - "react-dom"
-          - "@radix-ui/*"
-          - "tailwindcss"
-          - "lucide-react"
+          - "jscpd"
+          - "knip"
+          - "lint-staged"
+          - "syncpack"
+          - "turbo"
         update-types:
           - "minor"
           - "patch"
+      build-deploy:
+        dependency-type: "development"
+        patterns:
+          - "@cloudflare/vite-plugin"
+          - "@cloudflare/vitest-plugin"
+          - "@vitejs/plugin-react"
+          - "vite"
+          - "wrangler"
+        update-types:
+          - "minor"
+          - "patch"
+      routing:
+        patterns:
+          - "@tanstack/react-router"
+          - "@tanstack/react-start"
+          - "@tanstack/router-plugin"
+        update-types:
+          - "minor"
+          - "patch"
+      test-runner:
+        dependency-type: "development"
+        patterns:
+          - "vitest"
+          - "@vitest/coverage-v8"
     # No explicit ignore rules are currently required.
     # All dependencies in this monorepo are maintained through Dependabot.
     # If a dependency needs to be pinned or excluded, add it here:
