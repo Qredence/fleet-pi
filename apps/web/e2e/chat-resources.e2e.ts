@@ -111,19 +111,22 @@ test.describe("chat resources", () => {
     await expect(
       skillsSection.getByText("chat-runtime-debugging", { exact: true })
     ).toHaveCount(0)
-    const firstSkillBox = await skillItems.nth(0).boundingBox()
-    const secondSkillBox = await skillItems.nth(1).boundingBox()
-    const skillsLabelBox = await canvas
-      .getByText("Skills", { exact: true })
-      .boundingBox()
-    expect(firstSkillBox).not.toBeNull()
-    expect(secondSkillBox).not.toBeNull()
-    expect(skillsLabelBox).not.toBeNull()
-    expect(skillsLabelBox?.y ?? 0).toBeLessThan(firstSkillBox?.y ?? 0)
-    expect(
-      Math.abs((firstSkillBox?.x ?? 0) - (secondSkillBox?.x ?? 0))
-    ).toBeLessThanOrEqual(24)
-    expect(secondSkillBox?.y ?? 0).toBeGreaterThan(firstSkillBox?.y ?? 0)
+    // The dock animates into place; assert the settled layout, not a spring frame.
+    await expect(async () => {
+      const [first, second, label] = await Promise.all([
+        skillItems.nth(0).boundingBox(),
+        skillItems.nth(1).boundingBox(),
+        canvas.getByText("Skills", { exact: true }).boundingBox(),
+      ])
+      expect(first).not.toBeNull()
+      expect(second).not.toBeNull()
+      expect(label).not.toBeNull()
+      expect(label?.y ?? 0).toBeLessThan(first?.y ?? 0)
+      expect(Math.abs((first?.x ?? 0) - (second?.x ?? 0))).toBeLessThanOrEqual(
+        24
+      )
+      expect(second?.y ?? 0).toBeGreaterThan(first?.y ?? 0)
+    }).toPass({ timeout: 5000 })
     const projectInventoryChip = canvas.getByRole("listitem", {
       name: /project-inventory/,
     })
