@@ -42,6 +42,13 @@ describe("custom provider ids", () => {
     expect(slug.endsWith("-")).toBe(false)
   })
 
+  it("normalizes separators before applying the slug length limit", () => {
+    expect(toInstanceSlug("  -- Démo / Provider --  ")).toBe("demo-provider")
+    expect(toInstanceSlug("-" + "a".repeat(48) + "-b")).toBe("a".repeat(48))
+    expect(toInstanceSlug("a".repeat(47) + " b")).toBe("a".repeat(47))
+    expect(toInstanceSlug(" -- / -- ")).toBe("provider")
+  })
+
   it("builds the full custom provider id from a slug", () => {
     expect(toCustomProviderId("my-endpoint")).toBe(
       `${CUSTOM_PROVIDER_ID_PREFIX}my-endpoint`
