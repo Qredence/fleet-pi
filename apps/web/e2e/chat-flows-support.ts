@@ -2,7 +2,7 @@ import { expect } from "@playwright/test"
 
 import type { Locator, Page, Route } from "@playwright/test"
 
-export const MOCK_SESSION_FILE = "/tmp/fleet-pi-test-session.json"
+export const MOCK_SESSION_FILE = "/fixtures/fleet-pi-test-session.json"
 export const MOCK_SESSION_ID = "test-session-id"
 
 export const MOCK_MODELS = {
@@ -73,20 +73,20 @@ export const MOCK_RESOURCES = {
       name: "autoctx-improve",
       description:
         "Iteratively improve recent work through judge-guided feedback loops",
-      path: "/tmp/fleet-pi/.pi/npm/node_modules/pi-autocontext/prompts/autoctx-improve.md",
+      path: "/fixtures/fleet-pi/.pi/npm/node_modules/pi-autocontext/prompts/autoctx-improve.md",
       source: "npm:pi-autocontext",
     },
     {
       name: "autoctx-judge",
       description:
         "Evaluate the quality of recent work using autocontext judging",
-      path: "/tmp/fleet-pi/.pi/npm/node_modules/pi-autocontext/prompts/autoctx-judge.md",
+      path: "/fixtures/fleet-pi/.pi/npm/node_modules/pi-autocontext/prompts/autoctx-judge.md",
       source: "npm:pi-autocontext",
     },
     {
       name: "autoctx-status",
       description: "Check autocontext project status and recent runs",
-      path: "/tmp/fleet-pi/.pi/npm/node_modules/pi-autocontext/prompts/autoctx-status.md",
+      path: "/fixtures/fleet-pi/.pi/npm/node_modules/pi-autocontext/prompts/autoctx-status.md",
       source: "npm:pi-autocontext",
     },
   ],
@@ -109,32 +109,32 @@ export const MOCK_RESOURCES = {
     },
     {
       name: "project-inventory",
-      path: "/tmp/fleet-pi/.pi/extensions/project-inventory.ts",
+      path: "/fixtures/fleet-pi/.pi/extensions/project-inventory.ts",
       source: "project",
     },
     {
       name: "pi-autoresearch",
-      path: "/tmp/fleet-pi/.pi/npm/node_modules/pi-autoresearch/extensions/pi-autoresearch/index.ts",
+      path: "/fixtures/fleet-pi/.pi/npm/node_modules/pi-autoresearch/extensions/pi-autoresearch/index.ts",
       source: "npm:pi-autoresearch",
     },
     {
       name: "pi-skill-palette",
-      path: "/tmp/fleet-pi/.pi/npm/node_modules/pi-skill-palette/index.ts",
+      path: "/fixtures/fleet-pi/.pi/npm/node_modules/pi-skill-palette/index.ts",
       source: "npm:pi-skill-palette",
     },
     {
       name: "pi-autocontext",
-      path: "/tmp/fleet-pi/.pi/npm/node_modules/pi-autocontext/src/index.ts",
+      path: "/fixtures/fleet-pi/.pi/npm/node_modules/pi-autocontext/src/index.ts",
       source: "npm:pi-autocontext",
     },
     {
       name: "filechanges",
-      path: "/tmp/fleet-pi/.pi/extensions/vendor/filechanges/index.ts",
+      path: "/fixtures/fleet-pi/.pi/extensions/vendor/filechanges/index.ts",
       source: "project",
     },
     {
       name: "subagents",
-      path: "/tmp/fleet-pi/.pi/extensions/vendor/subagents/index.ts",
+      path: "/fixtures/fleet-pi/.pi/extensions/vendor/subagents/index.ts",
       source: "project",
     },
   ],
@@ -142,7 +142,7 @@ export const MOCK_RESOURCES = {
   agentsFiles: [
     {
       name: "AGENTS.md",
-      path: "/tmp/fleet-pi/AGENTS.md",
+      path: "/fixtures/fleet-pi/AGENTS.md",
     },
   ],
   diagnostics: [

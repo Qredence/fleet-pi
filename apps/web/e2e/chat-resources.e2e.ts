@@ -172,7 +172,9 @@ test.describe("chat resources", () => {
       canvas.getByText("reload-required", { exact: true })
     ).toBeVisible()
     await expect(canvas.getByText("AGENTS.md", { exact: true })).toBeVisible()
-    await expect(canvas.getByText("/tmp/fleet-pi/AGENTS.md")).toHaveCount(0)
+    await expect(canvas.getByText("/fixtures/fleet-pi/AGENTS.md")).toHaveCount(
+      0
+    )
   })
 
   test("resizes chat content when a side panel opens near desktop width", async ({
