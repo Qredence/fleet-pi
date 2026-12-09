@@ -7,15 +7,13 @@ export const Route = createFileRoute("/api/auth/session")({
   server: {
     handlers: {
       GET: async ({ request }) => {
-        const session = await auth.api
-          .getSession({ headers: request.headers })
-          .catch((err) => {
-            console.error(
-              "[auth/session] Error fetching session:",
-              getErrorMessage(err)
-            )
-            return null
-          })
+        const session = await auth.api.getSession(request).catch((err) => {
+          console.error(
+            "[auth/session] Error fetching session:",
+            getErrorMessage(err)
+          )
+          return null
+        })
 
         return Response.json(session)
       },
