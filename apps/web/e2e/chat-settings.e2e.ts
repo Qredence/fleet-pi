@@ -109,8 +109,10 @@ test.describe("chat settings", () => {
       )
       .toBe(false)
 
-    // Close the dialog and keep using the header launcher behind it
-    await settingsDialog.press("Escape")
+    // Let the theme popup finish closing before dismissing its parent dialog.
+    await expect(themeSelect).toHaveAttribute("aria-expanded", "false")
+    await expect(themeSelect).toBeFocused()
+    await themeSelect.press("Escape")
     await expect(settingsDialog).toBeHidden()
 
     await inlineLauncher
