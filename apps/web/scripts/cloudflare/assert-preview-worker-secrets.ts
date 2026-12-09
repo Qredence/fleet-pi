@@ -162,6 +162,21 @@ function uploadPreviewSecrets(
   const sha = readEnv("GITHUB_SHA").slice(0, 7)
   const message = `PR #${prNumber} preview secrets${sha ? ` @ ${sha}` : ""}`
   const wrangler = resolve(webRoot, "node_modules/wrangler/bin/wrangler.js")
+  // Isolation inputs are for this validator, not for the Cloudflare CLI.
+  const env: NodeJS.ProcessEnv = {}
+  for (const name of [
+    "PATH",
+    "HOME",
+    "TMPDIR",
+    "TMP",
+    "TEMP",
+    "CI",
+    "GITHUB_ACTIONS",
+    "CLOUDFLARE_API_TOKEN",
+    "CLOUDFLARE_ACCOUNT_ID",
+  ]) {
+    if (process.env[name] !== undefined) env[name] = process.env[name]
+  }
 
   try {
     execFileSync(
@@ -179,6 +194,7 @@ function uploadPreviewSecrets(
       {
         cwd: webRoot,
         input: JSON.stringify(secrets) + "\n",
+        env,
         // Report only a safe diagnostic if the secret-consuming command fails.
         stdio: ["pipe", "ignore", "ignore"],
       }
