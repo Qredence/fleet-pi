@@ -51,7 +51,7 @@
     "@earendil-works/pi-tui": "^1.2.0",
     "diff": "^9.0.0",
     "typebox": "1.4.5",
-    "undici": "^8.12.4"
+    "undici": "^8.14.1"
   },
   "devDependencies": {
     "@neon/config": "^1.14.0",
@@ -64,7 +64,7 @@
     "syncpack": "^15.3.3",
     "turbo": "^2.11.10",
     "typescript": "^7.0.2",
-    "vite-plus": "1.5.0"
+    "vite-plus": "1.5.1"
   },
   "lint-staged": {
     "*.{ts,tsx,js,jsx,json,css,md}": [
