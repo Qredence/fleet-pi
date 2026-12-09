@@ -11,13 +11,13 @@ overrides:
   # Security floor (fda0c49). Removal re-resolves 0.109 -> 0.129, an untested SDK bump; drop with a deliberate upgrade. Review 2027-01-16.
   "@anthropic-ai/sdk": ">=0.91.1"
   # Security floor (bbfbd6a). Removal pulls undici 7.29/7.30 back in transitively. Review 2027-01-16.
-  undici: ">=8.9.0"
+  undici: "^8.14.1"
   # Security floor (#117). Removal resolves fast-uri 3.1.8. Review 2027-01-16.
   fast-uri: "^4.1.5"
   # Security floor (fda0c49). Removal resolves uuid 11.1.1 alongside 14.x. Review 2027-01-16.
   uuid: ">=11.1.1"
-  # Direct dependency is ^1.7.0; removal lets a transitive range resolve better-auth 1.4.18. Review 2027-01-16.
-  better-auth: ">=1.7.0"
+  # Keep the transitive Better Auth resolution aligned with the web package. Review 2027-01-16.
+  better-auth: "^1.7.29"
   # Dependabot floor (47f8ce9). Keeps a single esbuild; removal adds a second copy (0.28.2). Review 2027-01-16.
   esbuild: ">=0.28.1"
   # Dependabot floor (47f8ce9). Keeps OpenTelemetry 2.x deduped; removal adds 2.9.0/2.10.0 copies. Review 2027-01-16.
@@ -26,7 +26,7 @@ overrides:
   # @opentelemetry/otlp-transformer; removal resolves protobufjs 7.6.6. Review 2027-01-16.
   protobufjs: ">=8.6.6"
   # Security floor (a72a02f). Removal resolves @hono/node-server 2.0.4. Review 2027-01-16.
-  "@hono/node-server": ">=2.0.10"
+  "@hono/node-server": "^2.1.6"
   # Security floor (a72a02f). Removal resolves propagator-jaeger 2.8.0. Review 2027-01-16.
   "@opentelemetry/propagator-jaeger": ">=2.9.0"
   # @daytona/sdk ESM needs tslib@2 `__esDecorate`; Neon Auth passkey pulls tslib@1 (removal resolves 1.14.1). Review 2027-01-16.
@@ -39,6 +39,17 @@ overrides:
   katex: "^0.18.2"
   # GHSA-73rr-hh4g-fpgx (low): neon CLI (devDependency) pins diff 5.2.0. Review 2027-01-16.
   "diff@>=5.0.0 <5.2.2": "^5.2.2"
+  # Dependabot floors for transitive copies not covered by direct package ranges.
+  dompurify: "^3.5.0"
+  hono: "^4.13.16"
+  "zod@<4.6.6": "^4.6.6"
+  # Dependabot fixes that require new major versions of transitive packages.
+  "tar@>=7 <8.0.2": "^8.0.2"
+  "glob@>=13 <14.0.6": "^14.0.6"
+  "minimatch@>=7 <11.0.8": "^11.0.8"
+  # Newly reported GitHub alerts in the same transitive dependency queue.
+  "cross-spawn@>=7 <7.1.1": "^7.1.1"
+  "ws@>=8 <8.23.0": "^8.23.0"
 allowBuilds:
   "@google/genai": true
   # postinstall is optional install telemetry; the published dist is complete

@@ -24,7 +24,8 @@ test.describe("chat session", () => {
     await expect(page.getByTestId("chat-shell")).toBeVisible()
 
     const textarea = page.getByRole("textbox", {
-      name: "Send a message...",
+      name: "Message",
+      exact: true,
     })
     await expect(textarea).toBeVisible()
 
@@ -60,7 +61,8 @@ test.describe("chat session", () => {
     await newSessionButton.click()
 
     const textarea = page.getByRole("textbox", {
-      name: "Send a message...",
+      name: "Message",
+      exact: true,
     })
     await expect(textarea).toBeVisible()
 
@@ -93,13 +95,11 @@ test.describe("chat session", () => {
     let chatPostRequests = 0
 
     page.on("request", (request) => {
-      if (request.url().startsWith("http://localhost:3000/api/chat/session?")) {
+      const { pathname } = new URL(request.url())
+      if (pathname === "/api/chat/session") {
         sessionHydrationRequests += 1
       }
-      if (
-        request.url() === "http://localhost:3000/api/chat" &&
-        request.method() === "POST"
-      ) {
+      if (pathname === "/api/chat" && request.method() === "POST") {
         chatPostRequests += 1
       }
     })
@@ -327,14 +327,10 @@ test.describe("chat session", () => {
 
     await modelPicker.click()
 
-    const popover = page.locator('[role="dialog"]')
-    await expect(popover).toBeVisible()
-
-    const opusOption = popover.locator("text=Claude Opus 4.6")
+    const opusOption = page.getByRole("button", { name: /^Claude Opus 4\.6\b/ })
     await expect(opusOption).toBeVisible()
     await opusOption.click()
-
-    await expect(popover).not.toBeVisible()
+    await expect(opusOption).toBeHidden()
 
     await expect(modelPicker).toContainText("Claude Opus 4.6")
   })
