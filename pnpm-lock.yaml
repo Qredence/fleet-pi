@@ -50,8 +50,8 @@ importers:
         version: 8.14.1
     devDependencies:
       '@neon/config':
-        specifier: ^1.14.0
-        version: 1.14.0
+        specifier: ^1.14.17
+        version: 1.14.17
       '@neondatabase/serverless':
         specifier: ^1.2.2
         version: 1.2.2
@@ -1610,6 +1610,10 @@ packages:
     resolution: {integrity: sha512-+B3N2Idf/Zs5shTQQKxU5v5jXmQZXAyCz56AsjBqBhTudGu81SyHXmCHM4Yv9nsj6itm+hQfqA6kg5rOGuBUkg==}
     engines: {node: '>=20.19.0'}
 
+  '@neon/config@1.14.17':
+    resolution: {integrity: sha512-K2qFkYL+0eFJFJOa/n69xvptaLev6NPLck5TLWofSbFjXOhnlr3q4jCJJlH2VpF1xN2SBRD1ai2N1c9ZoC99+w==}
+    engines: {node: '>=20.19.0'}
+
   '@neon/realtime@0.2.1':
     resolution: {integrity: sha512-VHFkRPjtCFFneegpeYt6j5kB1X50SiFW8KPnXEy6iYRpo3pa4uCuFPg1wLQtRzxkeacvbatL4hFAVBALS5AcVw==}
     engines: {node: '>=20.19.0'}
@@ -1621,6 +1625,10 @@ packages:
 
   '@neon/sdk@7.13.0':
     resolution: {integrity: sha512-jJji3C+yJAOSMdK2trYnxhg2Zqh8J4FjUgiBK8B4pjVnhTfygIDjGw2JjxEbhO7hc9KfN/iMwhkO0WwmfH4H+Q==}
+    engines: {node: '>=20.19.0'}
+
+  '@neon/sdk@7.21.0':
+    resolution: {integrity: sha512-rDDA+L1nVpnQaddeI8oWHMV7Bq6TVCOP8kuYqjHm7A/JqviwB3SjXPx6EB66/d+K86/glFwQxABPWWHER42u9w==}
     engines: {node: '>=20.19.0'}
 
   '@neondatabase/auth-ui@0.4.0-beta':
@@ -7388,8 +7396,8 @@ packages:
   style-to-object@1.0.14:
     resolution: {integrity: sha512-LIN7rULI0jBscWQYaSswptyderlarFkjQ+t79nzty8tcIAceVomEVlLzH5VP4Cmsv6MtKhs7qaAiwlcp+Mgaxw==}
 
-  superjson@2.2.6:
-    resolution: {integrity: sha512-H+ue8Zo4vJmV2nRjpx86P35lzwDT3nItnIsocgumgr0hHMQ+ZGq5vrERg9kJBo5AWGmxZDhzDo+WVIJqkB0cGA==}
+  superjson@2.2.7:
+    resolution: {integrity: sha512-QK/H+tosbovdRvIuGqcWn8g3IxPZY7B8ZPowCAmWsV8bPvCk+bGMlZt90C4AxZjnzMO2WBRDacr1+0i1AOy/5g==}
     engines: {node: '>=16'}
 
   supports-color@10.2.2:
@@ -9523,6 +9531,12 @@ snapshots:
       jiti: 2.7.0
       zod: 4.6.7
 
+  '@neon/config@1.14.17':
+    dependencies:
+      '@neon/sdk': 7.21.0
+      jiti: 2.7.0
+      zod: 4.6.7
+
   '@neon/realtime@0.2.1(ws@8.23.1)':
     dependencies:
       base64-js: 1.5.1
@@ -9531,6 +9545,8 @@ snapshots:
       ws: 8.23.1
 
   '@neon/sdk@7.13.0': {}
+
+  '@neon/sdk@7.21.0': {}
 
   '@neondatabase/auth-ui@0.4.0-beta(fec620309a37fc193af4fc9d37d99dbe)':
     dependencies:
@@ -11816,7 +11832,7 @@ snapshots:
       '@triplit/db': 1.1.10(better-sqlite3@13.0.3)(typescript@7.0.2)
       '@triplit/logger': 0.0.3(typescript@7.0.2)
       comlink: 4.4.2
-      superjson: 2.2.6
+      superjson: 2.2.7
     transitivePeerDependencies:
       - better-sqlite3
       - expo-sqlite
@@ -15237,7 +15253,7 @@ snapshots:
     dependencies:
       inline-style-parser: 0.2.7
 
-  superjson@2.2.6:
+  superjson@2.2.7:
     dependencies:
       copy-anything: 4.1.5
 
