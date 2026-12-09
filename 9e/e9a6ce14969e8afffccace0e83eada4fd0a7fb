@@ -1,0 +1,24 @@
+apps/web/e2e/chat-flows-support.ts
+  h_f276322eb5eb9f 614-620,624-630,634-640,645-659,662-667,671-677,681-684,686-691,699-709,713-716,718-725,753-765,769-783,785-794,798-812,814-817,847
+apps/web/e2e/chat-plan.e2e.ts
+  h_f276322eb5eb9f 35,38
+apps/web/e2e/chat-resources.e2e.ts
+  h_f276322eb5eb9f 20
+apps/web/e2e/chat-session.e2e.ts
+  h_f276322eb5eb9f 27-28,64-65,98-99,102,330,333
+apps/web/e2e/chat-settings.e2e.ts
+  h_f276322eb5eb9f 112-115
+apps/web/e2e/settings-dialog.e2e.ts
+  h_f276322eb5eb9f 79-83,114,159
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9ee9a6ce14969e8afffccace0e83eada4fd0a7fb",
+  "prompts": {},
+  "humans": {
+    "h_f276322eb5eb9f": {
+      "author": "Zachary BENSALEM <zachary@qredence.ai>"
+    }
+  }
+}
