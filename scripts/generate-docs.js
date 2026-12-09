@@ -9,7 +9,7 @@
  *   - docs/project-structure.md — Project structure overview
  */
 
-import { execSync } from "node:child_process"
+import { execFileSync } from "node:child_process"
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join, relative } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -28,8 +28,9 @@ if (!existsSync(docsDir)) {
 // ─── 1. Refresh OpenAPI JSON ───
 console.log("Refreshing openapi.json...")
 try {
-  execSync("pnpm --filter web generate:openapi", {
-    cwd: repoRoot,
+  const vpx = join(repoRoot, "node_modules", "vite-plus", "bin", "vpx")
+  execFileSync(process.execPath, [vpx, "scripts/generate-openapi.ts"], {
+    cwd: webDir,
     stdio: "inherit",
   })
 } catch {
