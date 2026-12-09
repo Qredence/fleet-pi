@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test"
 
 import type { Page, Route } from "@playwright/test"
 
-const MOCK_SESSION_FILE = "/tmp/fleet-pi-tool-card-session.json"
+const MOCK_SESSION_FILE = "/fixtures/fleet-pi-tool-card-session.json"
 const MOCK_SESSION_ID = "tool-card-session-id"
 
 const MOCK_MODELS = {

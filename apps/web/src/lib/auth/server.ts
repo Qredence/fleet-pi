@@ -19,15 +19,8 @@ type AuthSessionResult = {
 } | null
 
 async function getSessionFromRequest(
-  input: Request | { headers: Headers }
+  request: Request
 ): Promise<AuthSessionResult> {
-  const request =
-    input instanceof Request
-      ? input
-      : new Request("http://fleet-pi.local/api/auth/get-session", {
-          headers: input.headers,
-        })
-
   if (authBackend === "neon-managed") {
     const { getNeonManagedSessionFromRequest } =
       await import("@/lib/auth/neon-managed-auth")
