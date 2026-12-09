@@ -213,16 +213,16 @@ const OCC_SLUG_MAX_LENGTH = 48
  * @returns A lowercase, accent-free, hyphenated slug of up to 48 characters, or `provider` when the name produces an empty slug
  */
 export function toInstanceSlug(displayName: string): string {
-  const slug = displayName
+  const normalized = displayName
     .trim()
     .toLowerCase()
     .normalize("NFKD")
     .replace(/[̀-ͯ]/g, "")
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, OCC_SLUG_MAX_LENGTH)
-    .replace(/^-+|-+$/g, "")
-  return slug || "provider"
+  // Normalization collapses each separator run to one hyphen.
+  const start = normalized.startsWith("-") ? 1 : 0
+  const slug = normalized.slice(start, start + OCC_SLUG_MAX_LENGTH)
+  return (slug.endsWith("-") ? slug.slice(0, -1) : slug) || "provider"
 }
 
 /**
