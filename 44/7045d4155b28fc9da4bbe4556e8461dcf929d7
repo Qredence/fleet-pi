@@ -1,0 +1,19 @@
+apps/web/e2e/chat-resources.e2e.ts
+  s_0bb661743b3537::t_58810275fb10b9 175-177
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "447045d4155b28fc9da4bbe4556e8461dcf929d7",
+  "prompts": {},
+  "sessions": {
+    "s_0bb661743b3537": {
+      "agent_id": {
+        "tool": "droid",
+        "id": "643973ee-c356-48b4-8513-55bcacedc31e",
+        "model": "custom:Deepseek-V4.1-Flash-1017---Command-0"
+      },
+      "human_author": "Zachary BENSALEM <zachary@qredence.ai>"
+    }
+  }
+}
