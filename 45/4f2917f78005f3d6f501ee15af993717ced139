@@ -1,0 +1,22 @@
+apps/web/src/lib/db/__tests__/occ-instances.test.ts
+  h_f276322eb5eb9f 9,133-160
+apps/web/src/lib/db/local-provider-instances.ts
+  h_f276322eb5eb9f 154-162
+apps/web/src/lib/db/occ-instances.ts
+  h_f276322eb5eb9f 256-286
+apps/web/src/lib/pi/runtime/__tests__/discover-provider-models.test.ts
+  h_f276322eb5eb9f 12,15,25,30,68,75,104,148,156,162,210,216
+apps/web/src/lib/pi/runtime/discover-provider-models.ts
+  h_f276322eb5eb9f 3,8,59,61-65,76-81,86,119
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "454f2917f78005f3d6f501ee15af993717ced139",
+  "prompts": {},
+  "humans": {
+    "h_f276322eb5eb9f": {
+      "author": "Zachary BENSALEM <zachary@qredence.ai>"
+    }
+  }
+}
