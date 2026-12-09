@@ -1,10 +1,5 @@
-import {
-  appendFileSync,
-  chmodSync,
-  mkdirSync,
-  readFileSync,
-  writeFileSync,
-} from "node:fs"
+import { execFileSync } from "node:child_process"
+import { appendFileSync, readFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -29,7 +24,7 @@ import type { NeonAuthUrlBundle } from "../../src/lib/deployment/preview-worker-
 const scriptDir = dirname(fileURLToPath(import.meta.url))
 const webRoot = resolve(scriptDir, "../..")
 
-type Command = "validate" | "write" | "audit" | "origin" | "resolve"
+type Command = "validate" | "upload" | "audit" | "origin" | "resolve"
 
 function readEnv(name: string) {
   return process.env[name]?.trim() ?? ""
@@ -38,35 +33,28 @@ function readEnv(name: string) {
 function parseArgv(): {
   command: Command
   prNumber: string
-  outputPath: string
   deployJsonPath: string
 } {
   const args = process.argv.slice(2)
   const command = args[0]
   if (
     command !== "validate" &&
-    command !== "write" &&
+    command !== "upload" &&
     command !== "audit" &&
     command !== "origin" &&
     command !== "resolve"
   ) {
     throw new PreviewWorkerIsolationError(
-      "Usage: assert-preview-worker-secrets.ts <validate|write|audit|origin|resolve> --pr <number> [--output <path>] [--deploy-json <path>]"
+      "Usage: assert-preview-worker-secrets.ts <validate|upload|audit|origin|resolve> --pr <number> [--deploy-json <path>]"
     )
   }
 
   let prNumber = ""
-  let outputPath = ""
   let deployJsonPath = ""
   for (let i = 1; i < args.length; i += 1) {
     const arg = args[i]
     if (arg === "--pr" && args[i + 1]) {
       prNumber = args[i + 1]
-      i += 1
-      continue
-    }
-    if (arg === "--output" && args[i + 1]) {
-      outputPath = args[i + 1]
       i += 1
       continue
     }
@@ -80,17 +68,9 @@ function parseArgv(): {
     throw new PreviewWorkerIsolationError("--pr <number> is required.")
   }
 
-  if (!outputPath && prNumber) {
-    outputPath = resolve(
-      webRoot,
-      `.dev.vars.preview-${previewWorkerName(prNumber)}.json`
-    )
-  }
-
   return {
     command,
     prNumber,
-    outputPath: outputPath ? resolve(outputPath) : "",
     deployJsonPath: deployJsonPath ? resolve(deployJsonPath) : "",
   }
 }
@@ -174,31 +154,56 @@ function loadSecretsInput(
   })
 }
 
-function assertPreviewSecretsOutputPath(outputPath: string) {
-  const resolved = resolve(outputPath)
-  const allowedRoot = resolve(webRoot)
-  if (
-    !resolved.startsWith(`${allowedRoot}/`) ||
-    !resolved.endsWith(".json") ||
-    resolved.includes("..")
-  ) {
-    throw new PreviewWorkerIsolationError(
-      "Preview secrets output path must be a .json file under apps/web."
-    )
+function runPreviewWrangler(args: readonly string[], input?: string) {
+  const wrangler = resolve(webRoot, "node_modules/wrangler/bin/wrangler.js")
+  // Isolation inputs are for this validator, not for the Cloudflare CLI.
+  const env: NodeJS.ProcessEnv = {}
+  for (const name of [
+    "PATH",
+    "HOME",
+    "TMPDIR",
+    "TMP",
+    "TEMP",
+    "CI",
+    "GITHUB_ACTIONS",
+    "CLOUDFLARE_API_TOKEN",
+    "CLOUDFLARE_ACCOUNT_ID",
+  ]) {
+    if (process.env[name] !== undefined) env[name] = process.env[name]
   }
+
+  return execFileSync(
+    process.execPath,
+    [wrangler, "preview", "secret", ...args],
+    {
+      cwd: webRoot,
+      encoding: "utf8",
+      env,
+      input,
+      stdio: [input === undefined ? "ignore" : "pipe", "pipe", "ignore"],
+    }
+  )
 }
 
-function writeSecretsFile(outputPath: string, secrets: Record<string, string>) {
-  assertPreviewSecretsOutputPath(outputPath)
-  mkdirSync(dirname(outputPath), { recursive: true })
-  // lgtm[js/file-system-write] Secrets are built from validated allowlisted keys
-  // after assertPreviewChatDatabaseUrl / assertPreviewAuthBaseUrl; Neon URLs are
-  // not written until isolation checks pass.
-  writeFileSync(outputPath, `${JSON.stringify(secrets, null, 2)}\n`, {
-    encoding: "utf8",
-    mode: 0o600,
-  })
-  chmodSync(outputPath, 0o600)
+function uploadPreviewSecrets(
+  prNumber: string,
+  secrets: Record<string, string>
+) {
+  const previewName = previewWorkerName(prNumber)
+  const sha = readEnv("GITHUB_SHA").slice(0, 7)
+  const message = `PR #${prNumber} preview secrets${sha ? ` @ ${sha}` : ""}`
+  try {
+    runPreviewWrangler(
+      ["bulk", "--name", previewName, "--message", message],
+      `${JSON.stringify(secrets)}\n`
+    )
+  } catch {
+    // Report only a safe diagnostic if the secret-consuming command fails.
+    throw new PreviewWorkerIsolationError(
+      `Failed to upload validated secrets for preview ${previewName}.`
+    )
+  }
+  console.log(`Uploaded preview secrets for ${previewName}.`)
 }
 
 function parseSecretListJson(stdout: string): Array<string> {
@@ -236,48 +241,25 @@ function parseSecretListJson(stdout: string): Array<string> {
   )
 }
 
-async function runAudit(prNumber: string) {
-  const { execFileSync } = await import("node:child_process")
+function runAudit(prNumber: string) {
   const previewName = previewWorkerName(prNumber)
-  const stdout = execFileSync(
-    "pnpm",
-    [
-      "exec",
-      "wrangler",
-      "preview",
-      "secret",
-      "list",
-      "--name",
-      previewName,
-      "--json",
-    ],
-    {
-      cwd: webRoot,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
+  const run = (args: readonly string[]) => {
+    try {
+      return runPreviewWrangler(args)
+    } catch {
+      throw new PreviewWorkerIsolationError(
+        `Failed to audit preview secrets for ${previewName}.`
+      )
     }
+  }
+  const names = parseSecretListJson(
+    run(["list", "--name", previewName, "--json"])
   )
-
-  const names = parseSecretListJson(stdout)
   const extras = findDisallowedPreviewSecretNames(names)
 
   if (extras.length > 0) {
     for (const extra of extras) {
-      execFileSync(
-        "pnpm",
-        [
-          "exec",
-          "wrangler",
-          "preview",
-          "secret",
-          "delete",
-          extra,
-          "--name",
-          previewName,
-          "--skip-confirmation",
-        ],
-        { cwd: webRoot, stdio: "inherit" }
-      )
+      run(["delete", extra, "--name", previewName, "--skip-confirmation"])
     }
     throw new PreviewWorkerIsolationError(
       `Removed disallowed preview secrets: ${extras.join(", ")}. Re-run preview secret bulk.`
@@ -305,7 +287,7 @@ function printPreviewOrigin(deployJsonPath: string) {
 }
 
 async function main() {
-  const { command, prNumber, outputPath, deployJsonPath } = parseArgv()
+  const { command, prNumber, deployJsonPath } = parseArgv()
   const productionChatUrl = readEnv("FLEET_PI_PRODUCTION_CHAT_DATABASE_URL")
 
   if (command === "origin") {
@@ -314,7 +296,7 @@ async function main() {
   }
 
   if (command === "audit") {
-    await runAudit(prNumber)
+    runAudit(prNumber)
     return
   }
 
@@ -368,8 +350,7 @@ async function main() {
   }
 
   const secrets = loadSecretsInput(previewChatUrl, previewAuth)
-  writeSecretsFile(outputPath, secrets)
-  process.stdout.write(`${outputPath}\n`)
+  uploadPreviewSecrets(prNumber, secrets)
 }
 
 main().catch((error: unknown) => {
