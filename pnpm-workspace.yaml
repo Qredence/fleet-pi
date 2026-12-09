@@ -43,6 +43,10 @@ overrides:
   dompurify: "^3.5.0"
   hono: "^4.13.16"
   "zod@<4.6.6": "^4.6.6"
+  # Dependabot fixes that require new major versions of transitive packages.
+  "tar@>=7 <8": "^8.0.0"
+  "glob@>=13.0.5 <14.0.6": "^14.0.6"
+  "minimatch@>=7 <11.0.1": "^11.0.1"
 allowBuilds:
   "@google/genai": true
   # postinstall is optional install telemetry; the published dist is complete
