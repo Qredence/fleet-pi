@@ -1,0 +1,14 @@
+apps/web/src/routes/api/auth/session.ts
+  h_f276322eb5eb9f 10-16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "71a87e00a88579c11c3bb5df22d75bf970e0ab19",
+  "prompts": {},
+  "humans": {
+    "h_f276322eb5eb9f": {
+      "author": "Zachary BENSALEM <zachary@qredence.ai>"
+    }
+  }
+}
