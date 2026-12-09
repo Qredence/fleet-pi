@@ -66,11 +66,8 @@ async function withChatRequestHeaders(init?: RequestInit) {
   return headers
 }
 
-export async function fetchJson<T>(
-  url: string,
-  init?: RequestInit
-): Promise<T> {
-  const attempt = async (allowRetry: boolean): Promise<T> => {
+async function fetchChatResponse(url: string, init?: RequestInit) {
+  const attempt = async (allowRetry: boolean): Promise<Response> => {
     const headers = await withChatRequestHeaders(init)
     const response = await fetch(url, { ...init, headers })
     if (response.status === 401 && allowRetry) {
@@ -81,10 +78,25 @@ export async function fetchJson<T>(
       const body = await response.text()
       throw new ChatRequestError(response.status, body)
     }
-    return (await response.json()) as T
+    return response
   }
 
   return attempt(true)
+}
+
+export async function fetchJson<T>(
+  url: string,
+  init?: RequestInit
+): Promise<T> {
+  return (await (await fetchChatResponse(url, init)).json()) as T
+}
+
+export async function fetchChatStream(
+  url: string,
+  init: RequestInit,
+  onEvent: (event: ChatStreamEvent) => void
+) {
+  await readChatStream(await fetchChatResponse(url, init), onEvent)
 }
 
 export async function fetchValidatedJson<T>(
@@ -151,6 +163,7 @@ export async function readChatStream(
       eventType === "plan" ||
       eventType === "state" ||
       eventType === "tool" ||
+      eventType === "snapshot" ||
       eventType === "queue" ||
       eventType === "compaction" ||
       eventType === "retry"
@@ -173,21 +186,25 @@ export async function readChatStream(
     }
   }
 
-  for (;;) {
-    const { value, done } = await reader.read()
-    if (done) break
-    buffer += decoder.decode(value, { stream: true })
+  try {
+    for (;;) {
+      const { value, done } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
 
-    let newlineIndex = buffer.indexOf("\n")
-    while (newlineIndex >= 0) {
-      handleLine(buffer.slice(0, newlineIndex))
-      buffer = buffer.slice(newlineIndex + 1)
-      newlineIndex = buffer.indexOf("\n")
+      let newlineIndex = buffer.indexOf("\n")
+      while (newlineIndex >= 0) {
+        handleLine(buffer.slice(0, newlineIndex))
+        buffer = buffer.slice(newlineIndex + 1)
+        newlineIndex = buffer.indexOf("\n")
+      }
     }
+    buffer += decoder.decode()
+    handleLine(buffer)
+  } finally {
+    await reader.cancel().catch(() => undefined)
+    reader.releaseLock()
   }
-
-  buffer += decoder.decode()
-  handleLine(buffer)
 }
 
 export function parseWithSchema<T>(

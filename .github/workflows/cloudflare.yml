@@ -120,6 +120,11 @@ jobs:
           validate
           --pr ${{ github.event.pull_request.number }}
 
+      - name: Deploy private preview sandbox
+        if: steps.creds.outputs.ready == 'true'
+        working-directory: apps/web
+        run: pnpm exec wrangler deploy --config wrangler.codemode.jsonc --env preview
+
       - name: Deploy Cloudflare preview
         if: steps.creds.outputs.ready == 'true'
         id: preview_deploy

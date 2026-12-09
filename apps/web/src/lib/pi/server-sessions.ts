@@ -7,8 +7,15 @@ import {
   fetchUserSessionSummaries,
   syncPiSessionMirrorSafely,
 } from "@/lib/db/pi-session-mirror"
-import { isPiSessionMirrorEnabled } from "@/lib/db/pi-session-ownership-db"
-import { recoverOwnedSessionFile } from "@/lib/db/pi-session-recovery"
+import {
+  getChatPostgresPool,
+  isPiSessionMirrorEnabled,
+  resolveOwnedMirrorSession,
+} from "@/lib/db/pi-session-ownership-db"
+import {
+  fetchMirrorEntries,
+  recoverOwnedSessionFile,
+} from "@/lib/db/pi-session-recovery"
 import { isDurableSessionId } from "@/lib/pi/durable/durable-session"
 import { normalizeSessionLabel } from "@workspace/pi-protocol/session-label"
 
@@ -150,6 +157,40 @@ export async function listChatSessions(
   // rebuilds the JSONL from pi_session_entries.
   const mirrored = await fetchUserSessionSummaries(options.userId)
   return mergeChatSessionLists(localSessions, mirrored)
+}
+
+export async function listArchivedChatSessions(userId: string) {
+  return (await fetchUserSessionSummaries(userId))
+    .filter((row) => row.message_count > 0 && !isDurableSessionId(row.id))
+    .map((row): ChatSessionInfo => ({
+      ...toChatSessionInfoFromMirror(row),
+      path: "",
+      archived: true,
+    }))
+}
+
+export async function readArchivedChatSession(
+  userId: string,
+  metadata: ChatSessionMetadata
+): Promise<ChatSessionResponse | undefined> {
+  if (isDurableSessionId(metadata.sessionId)) return undefined
+  const pool = getChatPostgresPool()
+  if (!pool) return undefined
+  const session = await resolveOwnedMirrorSession({ ...metadata, userId })
+  if (!session || isDurableSessionId(session.id)) return undefined
+  const rows = await fetchMirrorEntries(pool, session.id, userId)
+  const manager = SessionManager.inMemory(
+    session.cwd,
+    undefined,
+    rows.map((row) => row.raw_entry)
+  )
+  return {
+    session: { sessionId: session.id, archived: true },
+    messages: attachPersistedPlanPart(
+      hydrateSessionMessages(manager, session.leaf_entry_id ?? undefined),
+      restorePersistedPlanState(manager)
+    ),
+  }
 }
 
 /**
@@ -330,8 +371,11 @@ function isPathInside(parent: string, child: string) {
   return path === "" || (!path.startsWith("..") && !isAbsolute(path))
 }
 
-function hydrateSessionMessages(sessionManager: SessionManager) {
-  const entries = sessionManager.getBranch()
+function hydrateSessionMessages(
+  sessionManager: SessionManager,
+  leafId?: string
+) {
+  const entries = sessionManager.getBranch(leafId)
   return applyChatMessageIdMap(
     sessionEntriesToChatMessages(entries),
     restoreChatMessageIdMap(entries)

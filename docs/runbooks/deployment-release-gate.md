@@ -77,8 +77,27 @@ circleci pipeline run \
   --parameters reason="why"
 ```
 
-The job runs `wrangler rollback <version> --name fleet-pi-web --yes`. It needs
-the `fleet-pi-deploy` context.
+The job validates the `pi-storage-v3` tag and runs `wrangler rollback <version>
+--name fleet-pi-web --yes` with the `fleet-pi-deploy` context.
+
+### Pi Durable storage upgrade
+
+The first request to an existing `UserPiDurable` records a pre-migration SQLite
+bookmark in the Worker logs, then renames its Pi 1.2 schema atomically. Pi
+Durable 1.8 opens and upgrades the resulting `pi_` tables. The Durable Object
+binding, class, user IDs, conversation IDs, and tombstones are preserved.
+
+After an object opens on Pi 1.8, deploy a forward fix or roll back to another
+`pi-storage-v3` version. For a damaged object, use its logged bookmark to
+assess an individual Cloudflare point-in-time recovery. Restoring to that
+bookmark reverts subsequent writes to the whole object, including its workspace.
+
+On the isolated Worker Preview, sign in with two accounts. Open existing
+history, send a hosted turn, reload during generation, and verify the same
+conversation reaches its final answer. Repeat with Stop and a queued
+follow-up. Verify archive read and deletion, then enable MCP and Code Mode
+in the test account and verify one tool call through each. Run a Plan turn
+and check that both tools are absent.
 
 ## Pre-promotion checklist
 

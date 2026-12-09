@@ -3,11 +3,8 @@ import handler from "@tanstack/react-start/server-entry"
 import { enforceNamedEdgeRateLimit } from "@/lib/deployment/edge-rate-limit"
 import { bindWorkerEnv, runInRequestScope } from "@/lib/runtime/request-scope"
 
-export { UserPiDurable } from "@/lib/pi/durable/user-pi-durable"
-
 /**
- * Cloudflare Workers entry (wrangler.jsonc `main`). Wraps TanStack Start's
- * handler so database pools are created per request (see request-scope.ts).
+ * Wraps TanStack Start's handler so database pools are created per request.
  * Named rate limits run before chat or auth handlers.
  */
 export default {

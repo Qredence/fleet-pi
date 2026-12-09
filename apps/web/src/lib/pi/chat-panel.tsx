@@ -11,6 +11,8 @@ type ChatPanelProps = {
   error: Error | undefined
   inputSuggestionItems: FleetPiAgentChatProps["suggestions"]
   suppressQuestionTool: boolean
+  archived?: boolean
+  onDeleteArchived?: () => void
   inputBar: FleetPiAgentChatProps["inputBar"]
   onSend: (text: string) => void
   onOpenUIAction: (text: string) => void
@@ -27,6 +29,8 @@ export function ChatPanel({
   error,
   inputSuggestionItems,
   suppressQuestionTool,
+  archived,
+  onDeleteArchived,
   inputBar,
   onSend,
   onOpenUIAction,
@@ -39,19 +43,25 @@ export function ChatPanel({
         messages={messages}
         status={status}
         onSend={(msg) => onSend(msg.content)}
-        onOpenUIAction={(message) => onOpenUIAction(message)}
+        onOpenUIAction={archived ? undefined : onOpenUIAction}
         onStop={onStop}
-        questionTool={{
-          submitLabel: "Continue",
-          allowSkip: true,
-          onAnswer: ({ toolCallId, answer }) => {
-            onQuestionAnswer({ toolCallId, answer })
-          },
-        }}
-        suppressQuestionTool={suppressQuestionTool}
+        questionTool={
+          archived
+            ? undefined
+            : {
+                submitLabel: "Continue",
+                allowSkip: true,
+                onAnswer: ({ toolCallId, answer }) => {
+                  onQuestionAnswer({ toolCallId, answer })
+                },
+              }
+        }
+        suppressQuestionTool={archived || suppressQuestionTool}
+        archived={archived}
+        onDeleteArchived={onDeleteArchived}
         error={error ?? undefined}
         emptyStatePosition="default"
-        suggestions={inputSuggestionItems}
+        suggestions={archived ? undefined : inputSuggestionItems}
         inputBar={inputBar}
       />
     </UiErrorBoundary>

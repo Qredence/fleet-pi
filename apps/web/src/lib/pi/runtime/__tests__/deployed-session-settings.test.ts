@@ -123,6 +123,7 @@ function createServices(
       agentDir: join(root, "agent"),
       settingsManager: callerManager,
       modelRuntime: {
+        getError: () => undefined,
         refresh: vi.fn(() => Promise.resolve()),
         unregisterProvider: vi.fn(),
         getRegisteredProviderIds: vi.fn(() => []),

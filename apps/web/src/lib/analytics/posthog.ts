@@ -22,11 +22,6 @@ function isBrowser() {
   return typeof window !== "undefined"
 }
 
-/** Whether analytics is configured and running in the browser. */
-export function isAnalyticsEnabled() {
-  return initialized
-}
-
 /**
  * Initialize posthog-js once, in the browser, when a key is configured.
  * Safe to call repeatedly — subsequent calls are ignored.

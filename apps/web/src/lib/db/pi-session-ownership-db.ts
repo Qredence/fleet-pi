@@ -303,6 +303,7 @@ export type OwnedMirrorSessionRow = {
   session_file_path: string
   cwd: string
   version: number
+  leaf_entry_id: string | null
   parent_session_file_path: string | null
   name: string | null
 }
@@ -341,6 +342,7 @@ export async function resolveOwnedMirrorSession(
           session_file_path,
           cwd,
           version,
+          leaf_entry_id,
           parent_session_file_path,
           name
         `

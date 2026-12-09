@@ -4,6 +4,7 @@ import { Button } from "../../../../button"
 import { Input } from "../../../../input"
 import { Select } from "../../../../select"
 import { Switch } from "../../../../switch"
+import { Textarea } from "../../../../textarea"
 import { ItemRow } from "../../../primitives/item-row"
 
 import type {
@@ -58,7 +59,7 @@ export function AgentLoopSection({
               disabled={disabled}
               onCheckedChange={(checked) =>
                 void onSave({
-                  compaction: { enabled: checked === true },
+                  compaction: { enabled: checked },
                 })
               }
             />
@@ -97,7 +98,7 @@ export function AgentLoopSection({
               checked={settings?.retry.enabled ?? false}
               disabled={disabled}
               onCheckedChange={(checked) =>
-                void onSave({ retry: { enabled: checked === true } })
+                void onSave({ retry: { enabled: checked } })
               }
             />
           }
@@ -181,7 +182,7 @@ export function AgentLoopSection({
               onCheckedChange={(checked) =>
                 void onSave({
                   codemode: {
-                    enabled: checked === true,
+                    enabled: checked,
                     inlineBudget: settings?.codemode?.inlineBudget ?? 3000,
                   },
                 })
@@ -284,10 +285,12 @@ function McpServerList({
         title="Headers"
         subtitle="Optional. One Name=value pair per line."
         trailing={
-          <Input
+          <Textarea
             aria-label="MCP server headers"
-            className="w-[220px]"
+            autoComplete="off"
+            className="min-h-12 w-[220px]"
             disabled={disabled}
+            rows={2}
             onChange={(event) => setHeaders(event.target.value)}
             value={headers}
           />
@@ -326,9 +329,18 @@ function McpServerList({
               },
             ],
           })
-          setName("")
-          setUrl("")
-          setHeaders("")
+            .then(() => {
+              setName("")
+              setUrl("")
+              setHeaders("")
+            })
+            .catch((failure: unknown) => {
+              setError(
+                failure instanceof Error
+                  ? failure.message
+                  : "Could not save the MCP server."
+              )
+            })
         }}
       >
         Add MCP server

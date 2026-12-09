@@ -38,10 +38,9 @@ export function useChatStorage() {
   const setSessionMetadata = useCallback(
     (metadata: ChatSessionMetadata, modeOverride?: ChatMode) => {
       const scope = getChatSessionScope(modeOverride ?? modeRef.current)
-      setSessionMetadataByScope((current) => ({
-        ...current,
-        [scope]: metadata,
-      }))
+      const next = { ...readStoredBrowserSessions(), [scope]: metadata }
+      storeBrowserSessions(next)
+      setSessionMetadataByScope(next)
     },
     []
   )
@@ -57,10 +56,6 @@ export function useChatStorage() {
   useEffect(() => {
     modeRef.current = mode
   }, [mode])
-
-  useEffect(() => {
-    storeBrowserSessions(sessionMetadataByScope)
-  }, [sessionMetadataByScope])
 
   useEffect(() => {
     if (!hasHydratedMode) return

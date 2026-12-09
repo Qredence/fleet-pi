@@ -47,6 +47,7 @@ export {
   ChatRetryEndEventSchema,
   ChatDoneEventSchema,
   ChatErrorEventSchema,
+  HostedChatSnapshotSchema,
   ChatStreamEventSchema,
   ChatSessionResponseSchema,
   ChatSessionInfoSchema,

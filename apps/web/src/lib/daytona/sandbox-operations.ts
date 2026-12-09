@@ -131,9 +131,9 @@ export function createSandboxEditOperations(
 export function createSandboxGrepOperations(
   sandbox: Sandbox,
   boundRoot?: string
-): GrepOperations {
+) {
   return {
-    isDirectory: async (absolutePath) => {
+    isDirectory: async (absolutePath: string) => {
       absolutePath = guardPath(absolutePath, boundRoot)
       try {
         const entries = await listFiles(sandbox, dirname(absolutePath))
@@ -144,12 +144,12 @@ export function createSandboxGrepOperations(
         throw new Error(`ENOENT: ${absolutePath}`)
       }
     },
-    readFile: async (absolutePath) => {
+    readFile: async (absolutePath: string) => {
       absolutePath = guardPath(absolutePath, boundRoot)
       const buf = await downloadFile(sandbox, absolutePath)
       return buf.toString("utf-8")
     },
-  }
+  } satisfies GrepOperations
 }
 
 export function createSandboxFindOperations(

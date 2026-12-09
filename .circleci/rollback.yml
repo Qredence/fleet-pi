@@ -101,7 +101,10 @@ jobs:
           name: Roll back the Worker
           command: |
             set -euo pipefail
-            pnpm --filter web exec wrangler rollback "${TARGET_VERSION}" \
+            cd apps/web
+            pnpm exec wrangler versions view "${TARGET_VERSION}" --name fleet-pi-web --json |
+              node -e 'const version = JSON.parse(require("node:fs").readFileSync(0, "utf8")); if (version.annotations?.["workers/tag"] !== "pi-storage-v3") { console.error("Choose a version tagged pi-storage-v3 to preserve upgraded conversations."); process.exit(1) }'
+            pnpm exec wrangler rollback "${TARGET_VERSION}" \
               --name fleet-pi-web \
               --message "rollback: ${ROLLBACK_REASON}" \
               --yes

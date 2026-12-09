@@ -19,6 +19,7 @@ Send a chat message and receive a streaming response
   "sessionFile": <string>,
   "sessionId": <string>,
   "message": <string> — User message,
+  "operationId": <string>,
   "model": — Selected model,
   "mode": <string> — Chat mode,
   "planAction": <string> — Plan action,
@@ -210,6 +211,7 @@ Hydrate a chat session by query parameters
 
 | Name | In | Required | Description |
 |------|-----|----------|-------------|
+| `archived` | query | No |  |
 | `sessionFile` | query | No | Session file path |
 | `sessionId` | query | No | Session ID |
 
@@ -240,6 +242,7 @@ Delete an owned Pi session mirror row and ephemeral JSONL
 
 | Name | In | Required | Description |
 |------|-----|----------|-------------|
+| `archived` | query | No |  |
 | `sessionFile` | query | No | Session file path |
 | `sessionId` | query | No | Session ID |
 
@@ -382,6 +385,7 @@ Fork an existing hosted Durable Object conversation
 
 ```json
 {
+  "archived": <boolean>,
   "sessionFile": <string> — Session file path,
   "sessionId": <string> — Session ID
 }
@@ -431,6 +435,7 @@ Resume an existing chat session
 
 ```json
 {
+  "archived": <boolean>,
   "sessionFile": <string> — Session file path,
   "sessionId": <string> — Session ID
 }
@@ -455,6 +460,34 @@ Resume an existing chat session
 
 ---
 
+## GET /api/chat/stream
+
+Attach to a hosted conversation's transcript and live turn
+
+### Parameters
+
+| Name | In | Required | Description |
+|------|-----|----------|-------------|
+| `sessionId` | query | Yes |  |
+
+### Responses
+
+- **200** — NDJSON snapshots and transcript updates
+- **401** — Authentication required
+  ```json
+  {
+    "message": <string> (required)
+  }
+  ```
+- **404** — Hosted session not found
+  ```json
+  {
+    "message": <string> (required)
+  }
+  ```
+
+---
+
 ## POST /api/chat/abort
 
 Abort the active chat session
@@ -463,6 +496,7 @@ Abort the active chat session
 
 ```json
 {
+  "archived": <boolean>,
   "sessionFile": <string> — Session file path,
   "sessionId": <string> — Session ID
 }

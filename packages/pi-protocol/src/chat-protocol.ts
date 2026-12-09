@@ -117,6 +117,7 @@ export type ChatModelSelection =
  * session; omitting both starts a new one.
  */
 export type ChatSessionMetadata = {
+  archived?: boolean
   sessionFile?: string
   sessionId?: string
 }
@@ -131,6 +132,7 @@ export type ChatSessionMetadata = {
  */
 export type ChatRequest = ChatSessionMetadata & {
   message?: string
+  operationId?: string
   model?: ChatModelSelection
   mode?: ChatMode
   planAction?: ChatPlanAction
@@ -214,6 +216,18 @@ type ChatStartEvent = {
  */
 export type ChatStreamEvent =
   | ChatStartEvent
+  | {
+      type: "snapshot"
+      sessionId: string
+      replace: boolean
+      messages: Array<ChatMessage>
+      draft?: ChatMessage
+      isRunning: boolean
+      steering: Array<string>
+      followUp: Array<string>
+      activityLabel?: string
+      failure?: string
+    }
   | { type: "delta"; text: string; messageId?: string }
   | { type: "tool"; part: ChatToolPart; messageId?: string }
   | {
@@ -379,6 +393,7 @@ export type ChatSessionResponse = {
 }
 
 export type ChatSessionInfo = {
+  archived?: boolean
   path: string
   id: string
   cwd: string

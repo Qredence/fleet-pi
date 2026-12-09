@@ -249,6 +249,9 @@ export function SessionControls({
                 >
                   <History className="size-3 shrink-0 text-foreground/45" />
                   <span className="min-w-0 flex-1 truncate">{label}</span>
+                  {session.archived && (
+                    <span className="text-muted-foreground">Archived</span>
+                  )}
                 </button>
                 {active && onForkSession ? (
                   <button

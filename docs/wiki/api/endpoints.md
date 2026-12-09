@@ -135,6 +135,12 @@ type ChatSessionInfo = {
 
 ---
 
+### `GET /api/chat/stream`
+
+Attach to a hosted conversation with `sessionId=durable:<id>`. The signed-in
+user receives an initial NDJSON snapshot and updates through turn completion.
+Closing the response detaches the observer. Use the abort endpoint to stop the turn.
+
 ### `POST /api/chat/abort`
 
 Abort an active streaming run for a session.

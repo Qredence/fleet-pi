@@ -2,15 +2,14 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 
-import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node"
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context"
+import {
+  createRegistry,
+  Harness,
+  MemoryStorage,
+} from "@earendil-works/pi-durable"
 import { describe, expect, it } from "vitest"
 
-import {
-  createHostedTrace,
-  createScriptedSandboxPort,
-  hostedModels,
-  openHostedHarness,
-} from "@/lib/pi/durable/hosted-harness"
 import {
   HOSTED_CONTEXT_LIMITS,
   affectsWorkspaceContext,
@@ -24,8 +23,16 @@ import {
   formatProjectMemoryForStartupContext,
   readProjectMemoryIndex,
 } from "../../../../../../../.pi/extensions/lib/workspace-memory-index"
+import { registerHostedTurn } from "../hosted-harness"
+
+import {
+  createHostedTrace,
+  createScriptedSandboxPort,
+  hostedModels,
+} from "./hosted-fixtures"
 
 import type { HostedWorkspaceReader } from "@/lib/pi/durable/hosted-workspace-context"
+import type { Models } from "@earendil-works/pi-ai"
 
 type Files = Record<string, string>
 
@@ -277,25 +284,8 @@ describe("hosted prompt templates", () => {
   })
 })
 
-async function storage() {
-  const dir = mkdtempSync(join(tmpdir(), "fleet-pi-context-"))
-  return openNodeSqliteStorage(join(dir, "context.sqlite"))
-}
-
-function capturingModels() {
-  const requests: Array<string> = []
-  const models = {
-    ...hostedModels,
-    streamSimple(model: { id?: string } | undefined, request: unknown) {
-      requests.push(JSON.stringify(request))
-      return hostedModels.streamSimple(model)
-    },
-  }
-  return { models, requests }
-}
-
 describe("hosted harness workspace context", () => {
-  it("sends workspace policy, memory, and skills to the model on a sandbox turn", async () => {
+  it("sends workspace policy, memory, skills and expanded prompt to the model", async () => {
     const port = createScriptedSandboxPort(createHostedTrace(), {
       "AGENTS.md": "WORKSPACE-RULES-MARKER",
       "memory/project/preferences.md": "# Preferences\n\n- PREFERENCE-MARKER\n",
@@ -303,75 +293,60 @@ describe("hosted harness workspace context", () => {
         "---\nname: plan\ndescription: SKILL-MARKER\n---\n",
       "pi/prompts/hello.md": "TEMPLATE-MARKER for $1",
     })
-    const { models, requests } = capturingModels()
-    const harness = await openHostedHarness(await storage(), "sandbox", port, {
-      models,
-    })
-
-    await harness.runAgentTurn({
+    const requests: Array<string> = []
+    const models = {
+      ...hostedModels,
+      streamSimple(model: { id?: string } | undefined, request: unknown) {
+        requests.push(JSON.stringify(request))
+        return hostedModels.streamSimple(model)
+      },
+    } as unknown as Models
+    const registry = createRegistry()
+    const turn = await registerHostedTurn(registry, {
+      port,
+      mode: "agent",
+      canExec: false,
+      project: null,
       prompt: "/hello world",
-      create: true,
-      model: { provider: "hosted", modelId: "hosted" },
-      onView: () => undefined,
     })
-
-    const request = requests.at(-1) ?? ""
-    expect(request).toContain("WORKSPACE-RULES-MARKER")
-    expect(request).toContain("PREFERENCE-MARKER")
-    expect(request).toContain("SKILL-MARKER")
-    expect(request).toContain("TEMPLATE-MARKER for world")
-  })
-
-  it("offers file tools without a shell in the built-in workspace mode", async () => {
-    const port = createScriptedSandboxPort(createHostedTrace(), {
-      "AGENTS.md": "STORE-RULES-MARKER",
-    })
-    const { models, requests } = capturingModels()
-    const harness = await openHostedHarness(
-      await storage(),
-      "workspace",
-      port,
+    expect(turn.agent.tools.map((tool) => tool.name)).toEqual([
+      "read",
+      "search",
+      "write",
+      "edit",
+    ])
+    const context = BACKGROUND_CONTEXT
+    const harness = await Harness.open(
+      new MemoryStorage(),
       {
+        registry,
         models,
-        codemode: true,
-        extensions: ["workspace-status"],
-      }
+        env: () => turn.environment,
+      },
+      context
     )
-
-    // Only file tools: no shell, code mode, or placeholder extension tools.
-    expect(harness.toolNames).toHaveLength(4)
-    expect(harness.toolNames).toEqual(
-      expect.arrayContaining(["read", "search", "write", "edit"])
-    )
-
-    await harness.runAgentTurn({
-      prompt: "hi",
-      create: true,
-      model: { provider: "hosted", modelId: "hosted" },
-      onView: () => undefined,
-    })
-    expect(requests.at(-1) ?? "").toContain("STORE-RULES-MARKER")
-  })
-
-  it("adds no workspace context on a model-only turn", async () => {
-    const port = createScriptedSandboxPort(createHostedTrace(), {
-      "AGENTS.md": "WORKSPACE-RULES-MARKER",
-    })
-    const { models, requests } = capturingModels()
-    const harness = await openHostedHarness(
-      await storage(),
-      "model-only",
-      port,
-      { models }
-    )
-
-    await harness.runAgentTurn({
-      prompt: "hi",
-      create: true,
-      model: { provider: "hosted", modelId: "hosted" },
-      onView: () => undefined,
-    })
-
-    expect(requests.at(-1) ?? "").not.toContain("WORKSPACE-RULES-MARKER")
+    try {
+      const session = await harness.createConversation(
+        {
+          ownership: { kind: "ownerless" },
+          agent: {
+            ...turn.agent,
+            model: { provider: "hosted", modelId: "hosted" },
+          },
+        },
+        context
+      )
+      const submission = await session.submit(
+        { type: "input", content: await turn.expandPrompt("/hello world") },
+        context
+      )
+      await submission.wait(context)
+      expect(requests[0]).toContain("WORKSPACE-RULES-MARKER")
+      expect(requests[0]).toContain("PREFERENCE-MARKER")
+      expect(requests[0]).toContain("SKILL-MARKER")
+      expect(requests[0]).toContain("TEMPLATE-MARKER for world")
+    } finally {
+      await harness.close(context)
+    }
   })
 })

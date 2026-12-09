@@ -1,6 +1,6 @@
 # Deployment
 
-Cloudflare Workers is the primary host. The `fleet-pi-web` Worker serves the web UI, Settings, and catalog APIs. New hosted Agent turns stream from the signed-in user's Durable Object (`UserPiDurable`). That object's SQLite storage is the transcript. The Daytona volume holds the harness and artifacts. Neon keeps Managed Auth, `pi_user_settings`, and an optional session projection. There is no Neon Object Storage bucket and no R2 binding.
+Cloudflare Workers is the primary host. The `fleet-pi-web` Worker serves the web UI and APIs. Each signed-in user's `UserPiDurable` object runs Cloudflare Agents SDK `PiHarness` and stores hosted transcripts in SQLite. Daytona stores workspace files and artifacts. Neon supplies Managed Auth, per-user settings and credentials, the AI Gateway, and read-only pre-Durable chat history.
 
 Vercel is not a deployment target; `docs/adr/0002-vercel-neon-deployment-trust-zones.md` records that earlier host.
 
@@ -163,9 +163,11 @@ CircleCI is the only **production** deployer. One pipeline owns the
 
 - `deploy-readiness` runs on every push, with the same prod-shaped and
   preview-shaped `verify-deployment-readiness` placeholders as the GitHub Actions
-  release gate. It needs no credentials; the migration probes self-skip.
+  release gate. It also runs the Durable Object tests and builds the private
+  Code Mode Worker. It needs no credentials. The migration probes self-skip.
 - `deploy-production` runs automatically on `main` once `deploy-readiness`
-  passes, rebuilds, runs `wrangler deploy`, and records a deployment in the
+  passes. It deploys the private `fleet-pi-codemode` Worker first, deploys
+  `fleet-pi-web` with the `pi-storage-v3` version tag, and records the deployment in the
   Deploys UI (`fleet-pi-web` in `production`, version = short SHA) with
   `circleci run release plan/update`. It needs the `fleet-pi-deploy` context:
   `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `VITE_NEON_AUTH_URL`.
@@ -181,7 +183,8 @@ app that silently falls back to local anonymous auth.
 
 GitHub Actions keeps **preview** deploys only
 (`.github/workflows/cloudflare.yml`, PRs labelled `cloudflare-preview`). PR
-previews and Neon preview branches stay entirely on GitHub Actions.
+previews bind the private `fleet-pi-codemode-preview` Worker and use their
+own Durable Object namespace and Neon preview branch.
 
 `.github/workflows/neon_workflow.yml` manages one Neon preview branch per same-repo PR (Dependabot and fork PRs are skipped; they have no secrets):
 

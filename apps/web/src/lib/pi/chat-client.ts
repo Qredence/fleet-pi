@@ -1,8 +1,4 @@
 import {
-  clearChatAuthBearerTokenCache,
-  getChatAuthBearerToken,
-} from "@/lib/auth/use-auth"
-import {
   ChatCommandsResponseSchema,
   ChatModelsDiscoverRequestSchema,
   ChatModelsDiscoverResponseSchema,
@@ -21,11 +17,10 @@ import {
 } from "@workspace/pi-protocol/chat-protocol.zod"
 
 import {
-  ChatRequestError,
+  fetchChatStream,
   fetchJson,
   fetchValidatedJson,
   metadataUrl,
-  readChatStream,
 } from "./chat-fetch"
 
 import type {
@@ -57,7 +52,8 @@ export type ChatClient = {
   answerQuestion: (
     request: ChatQuestionAnswerRequest
   ) => Promise<ChatQuestionAnswerResponse>
-  createSession: () => Promise<ChatSessionResponse>
+  createSession: (signal?: AbortSignal) => Promise<ChatSessionResponse>
+  deleteSession: (metadata: ChatSessionMetadata) => Promise<void>
   getModels: (options?: {
     scope?: "enabled" | "all"
   }) => Promise<ChatModelsResponse>
@@ -78,6 +74,11 @@ export type ChatClient = {
     request: ChatRequest,
     onEvent: (event: ChatStreamEvent) => void,
     signal?: AbortSignal
+  ) => Promise<void>
+  attachSession: (
+    sessionId: string,
+    onEvent: (event: ChatStreamEvent) => void,
+    signal: AbortSignal
   ) => Promise<void>
   getProviders: () => Promise<{ providers: Array<ChatProviderInfo> }>
   updateProvider: (
@@ -117,9 +118,16 @@ export const chatClient: ChatClient = {
     )
   },
 
-  async createSession() {
+  async createSession(signal) {
     return fetchValidatedJson("/api/chat/new", ChatSessionResponseSchema, {
       method: "POST",
+      signal,
+    })
+  },
+
+  async deleteSession(metadata) {
+    await fetchJson("/api/chat/session?" + metadataUrl(metadata), {
+      method: "DELETE",
     })
   },
 
@@ -207,34 +215,24 @@ export const chatClient: ChatClient = {
   },
 
   async streamMessage(request, onEvent, signal) {
-    const attempt = async (allowRetry: boolean): Promise<void> => {
-      const headers = new Headers({ "Content-Type": "application/json" })
-      const bearer = await getChatAuthBearerToken()
-      if (bearer) {
-        headers.set("Authorization", `Bearer ${bearer}`)
-      }
-
-      const response = await fetch("/api/chat", {
+    return fetchChatStream(
+      "/api/chat",
+      {
         method: "POST",
-        headers,
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(request),
         signal,
-      })
+      },
+      onEvent
+    )
+  },
 
-      if (response.status === 401 && allowRetry) {
-        clearChatAuthBearerTokenCache()
-        return attempt(false)
-      }
-
-      if (!response.ok) {
-        const body = await response.text()
-        throw new ChatRequestError(response.status, body)
-      }
-
-      await readChatStream(response, onEvent)
-    }
-
-    await attempt(true)
+  async attachSession(sessionId, onEvent, signal) {
+    return fetchChatStream(
+      "/api/chat/stream?" + metadataUrl({ sessionId }),
+      { signal },
+      onEvent
+    )
   },
 
   async getProviders() {

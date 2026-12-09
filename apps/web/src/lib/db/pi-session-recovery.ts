@@ -122,7 +122,7 @@ export async function recoverOwnedSessionFile(input: {
   }
 }
 
-async function fetchMirrorEntries(
+export async function fetchMirrorEntries(
   pool: NonNullable<ReturnType<typeof getChatPostgresPool>>,
   sessionId: string,
   userId: string

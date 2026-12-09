@@ -56,6 +56,7 @@ allowBuilds:
   "@openuidev/lang-core": false
   better-sqlite3: true
   core-js: false
+  core-js-pure: false
   esbuild: true
   koffi: true
   msw: true
@@ -104,7 +105,3 @@ minimumReleaseAgeExclude:
   - "@types/node"
   - "better-sqlite3"
   - "jscpd"
-  - "@earendil-works/chord@1.2.0"
-  - "@earendil-works/pi-codemode@1.2.0"
-  - "@earendil-works/pi-durable@1.2.0"
-  - "@earendil-works/pi-telemetry@1.2.0"

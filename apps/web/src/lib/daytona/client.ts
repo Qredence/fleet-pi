@@ -144,7 +144,7 @@ export async function createSandbox(
     })
   } catch (error) {
     if (error instanceof DaytonaError) {
-      throw new Error(`Daytona error: ${error.message}`)
+      throw new Error(`Daytona error: ${error.message}`, { cause: error })
     }
     throw error
   }
@@ -174,31 +174,7 @@ export async function executeCommand(
     }
   } catch (error) {
     if (error instanceof DaytonaError) {
-      throw new Error(`Daytona execute error: ${error.message}`)
-    }
-    throw error
-  }
-}
-
-/**
- * Run code in the sandbox's language runtime.
- * Language is set at sandbox creation time via the 'language' property.
- */
-export async function runCode(
-  sandbox: Sandbox,
-  code: string,
-  timeout?: number
-): Promise<ExecuteResult> {
-  try {
-    const response = await sandbox.process.codeRun(code, undefined, timeout)
-
-    return {
-      result: response.result,
-      exitCode: response.exitCode,
-    }
-  } catch (error) {
-    if (error instanceof DaytonaError) {
-      throw new Error(`Daytona code run error: ${error.message}`)
+      throw new Error(`Daytona execute error: ${error.message}`, { cause: error })
     }
     throw error
   }
@@ -218,7 +194,7 @@ export async function uploadFile(
     await sandbox.fs.uploadFile(buffer, path)
   } catch (error) {
     if (error instanceof DaytonaError) {
-      throw new Error(`Daytona upload error: ${error.message}`)
+      throw new Error(`Daytona upload error: ${error.message}`, { cause: error })
     }
     throw error
   }
@@ -235,7 +211,7 @@ export async function downloadFile(
     return await sandbox.fs.downloadFile(path)
   } catch (error) {
     if (error instanceof DaytonaError) {
-      throw new Error(`Daytona download error: ${error.message}`)
+      throw new Error(`Daytona download error: ${error.message}`, { cause: error })
     }
     throw error
   }
@@ -258,7 +234,7 @@ export async function listFiles(
     }))
   } catch (error) {
     if (error instanceof DaytonaError) {
-      throw new Error(`Daytona list files error: ${error.message}`)
+      throw new Error(`Daytona list files error: ${error.message}`, { cause: error })
     }
     throw error
   }
@@ -272,7 +248,7 @@ export async function stopSandbox(sandbox: Sandbox): Promise<void> {
     await sandbox.stop()
   } catch (error) {
     if (error instanceof DaytonaError) {
-      throw new Error(`Daytona stop error: ${error.message}`)
+      throw new Error(`Daytona stop error: ${error.message}`, { cause: error })
     }
     throw error
   }
@@ -286,7 +262,7 @@ export async function startSandbox(sandbox: Sandbox): Promise<void> {
     await sandbox.start()
   } catch (error) {
     if (error instanceof DaytonaError) {
-      throw new Error(`Daytona start error: ${error.message}`)
+      throw new Error(`Daytona start error: ${error.message}`, { cause: error })
     }
     throw error
   }
@@ -300,7 +276,7 @@ export async function deleteSandbox(sandbox: Sandbox): Promise<void> {
     await sandbox.delete(60)
   } catch (error) {
     if (error instanceof DaytonaError) {
-      throw new Error(`Daytona delete error: ${error.message}`)
+      throw new Error(`Daytona delete error: ${error.message}`, { cause: error })
     }
     throw error
   }
@@ -321,45 +297,7 @@ export async function getSandboxStatus(
     }
   } catch (error) {
     if (error instanceof DaytonaError) {
-      throw new Error(`Daytona get status error: ${error.message}`)
-    }
-    throw error
-  }
-}
-
-/**
- * Create a snapshot from an image definition.
- */
-export async function createSnapshot(
-  client: Daytona,
-  name: string,
-  image: string
-): Promise<{ name: string }> {
-  try {
-    const snapshot = await client.snapshot.create({ name, image })
-    return { name: snapshot.name }
-  } catch (error) {
-    if (error instanceof DaytonaError) {
-      throw new Error(`Daytona create snapshot error: ${error.message}`)
-    }
-    throw error
-  }
-}
-
-/**
- * Delete a snapshot.
- */
-export async function deleteSnapshot(
-  client: Daytona,
-  name: string
-): Promise<void> {
-  try {
-    // Get the snapshot object first, then delete it
-    const snapshot = await client.snapshot.get(name)
-    await client.snapshot.delete(snapshot)
-  } catch (error) {
-    if (error instanceof DaytonaError) {
-      throw new Error(`Daytona delete snapshot error: ${error.message}`)
+      throw new Error(`Daytona get status error: ${error.message}`, { cause: error })
     }
     throw error
   }
@@ -417,34 +355,7 @@ export async function getOrCreateVolume(
     return volume
   } catch (error) {
     if (error instanceof DaytonaError) {
-      throw new Error(`Daytona get volume error: ${error.message}`)
-    }
-    throw error
-  }
-}
-
-export async function listVolumes(client: Daytona): Promise<Array<VolumeInfo>> {
-  try {
-    const volumes = await client.volume.list()
-    return volumes.map(toVolumeInfo)
-  } catch (error) {
-    if (error instanceof DaytonaError) {
-      throw new Error(`Daytona list volumes error: ${error.message}`)
-    }
-    throw error
-  }
-}
-
-export async function deleteVolume(
-  client: Daytona,
-  name: string
-): Promise<void> {
-  try {
-    const volume = await client.volume.get(name)
-    await client.volume.delete(volume)
-  } catch (error) {
-    if (error instanceof DaytonaError) {
-      throw new Error(`Daytona delete volume error: ${error.message}`)
+      throw new Error(`Daytona get volume error: ${error.message}`, { cause: error })
     }
     throw error
   }

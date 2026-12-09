@@ -34,21 +34,31 @@ function readWrangler(): {
 describe("UserPiDurable binding", () => {
   it("binds one sqlite class in wrangler.jsonc", () => {
     const wrangler = readWrangler()
-    expect(wrangler.durable_objects.bindings).toEqual([
-      { name: "USER_PI_DURABLE", class_name: "UserPiDurable" },
-    ])
+    expect(wrangler.durable_objects.bindings).toContainEqual({
+      name: "USER_PI_DURABLE",
+      class_name: "UserPiDurable",
+    })
     expect(wrangler.exports.UserPiDurable).toEqual({
       type: "durable-object",
       storage: "sqlite",
     })
-    expect(wrangler.previews?.durable_objects).toEqual({
-      bindings: [{ name: "USER_PI_DURABLE", class_name: "UserPiDurable" }],
+    expect(wrangler.previews?.durable_objects).toMatchObject({
+      bindings: expect.arrayContaining([
+        { name: "USER_PI_DURABLE", class_name: "UserPiDurable" },
+        {
+          name: "CODEMODE_SANDBOX",
+          class_name: "CodemodeSandbox",
+          script_name: "fleet-pi-codemode-preview",
+        },
+      ]),
     })
   })
 
   it("opens Pi Durable storage only inside the Durable Object", () => {
-    const importers = productionSources(webSrc).filter((path) =>
-      readFileSync(path, "utf8").includes("openDurableObjectSqliteStorage")
+    const importers = productionSources(webSrc).filter(
+      (path) =>
+        readFileSync(path, "utf8").includes('from "agents/harness/pi"') &&
+        readFileSync(path, "utf8").includes("new PiHarness")
     )
     expect(importers.map((path) => relative(webSrc, path))).toEqual([
       "lib/pi/durable/user-pi-durable.ts",
@@ -60,13 +70,13 @@ describe("UserPiDurable binding", () => {
       join(webSrc, "lib/pi/durable/user-pi-durable.ts"),
       "utf8"
     )
-    const server = readFileSync(join(webSrc, "server.ts"), "utf8")
+    const server = readFileSync(join(webSrc, "worker.ts"), "utf8")
     for (const source of [owner, server]) {
       expect(source).not.toContain("AgentSession")
       expect(source).not.toContain("createAgentSessionServices")
     }
     expect(server).toContain(
-      'export { UserPiDurable } from "@/lib/pi/durable/user-pi-durable"'
+      'export { UserPiDurable } from "./lib/pi/durable/user-pi-durable"'
     )
     expect(server).not.toContain("USER_PI_DURABLE")
   })
