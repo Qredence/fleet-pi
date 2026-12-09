@@ -154,13 +154,7 @@ function loadSecretsInput(
   })
 }
 
-function uploadPreviewSecrets(
-  prNumber: string,
-  secrets: Record<string, string>
-) {
-  const previewName = previewWorkerName(prNumber)
-  const sha = readEnv("GITHUB_SHA").slice(0, 7)
-  const message = `PR #${prNumber} preview secrets${sha ? ` @ ${sha}` : ""}`
+function runPreviewWrangler(args: readonly string[], input?: string) {
   const wrangler = resolve(webRoot, "node_modules/wrangler/bin/wrangler.js")
   // Isolation inputs are for this validator, not for the Cloudflare CLI.
   const env: NodeJS.ProcessEnv = {}
@@ -178,28 +172,33 @@ function uploadPreviewSecrets(
     if (process.env[name] !== undefined) env[name] = process.env[name]
   }
 
+  return execFileSync(
+    process.execPath,
+    [wrangler, "preview", "secret", ...args],
+    {
+      cwd: webRoot,
+      encoding: "utf8",
+      env,
+      input,
+      stdio: [input === undefined ? "ignore" : "pipe", "pipe", "ignore"],
+    }
+  )
+}
+
+function uploadPreviewSecrets(
+  prNumber: string,
+  secrets: Record<string, string>
+) {
+  const previewName = previewWorkerName(prNumber)
+  const sha = readEnv("GITHUB_SHA").slice(0, 7)
+  const message = `PR #${prNumber} preview secrets${sha ? ` @ ${sha}` : ""}`
   try {
-    execFileSync(
-      process.execPath,
-      [
-        wrangler,
-        "preview",
-        "secret",
-        "bulk",
-        "--name",
-        previewName,
-        "--message",
-        message,
-      ],
-      {
-        cwd: webRoot,
-        input: JSON.stringify(secrets) + "\n",
-        env,
-        // Report only a safe diagnostic if the secret-consuming command fails.
-        stdio: ["pipe", "ignore", "ignore"],
-      }
+    runPreviewWrangler(
+      ["bulk", "--name", previewName, "--message", message],
+      `${JSON.stringify(secrets)}\n`
     )
   } catch {
+    // Report only a safe diagnostic if the secret-consuming command fails.
     throw new PreviewWorkerIsolationError(
       `Failed to upload validated secrets for preview ${previewName}.`
     )
@@ -244,45 +243,23 @@ function parseSecretListJson(stdout: string): Array<string> {
 
 function runAudit(prNumber: string) {
   const previewName = previewWorkerName(prNumber)
-  const stdout = execFileSync(
-    "pnpm",
-    [
-      "exec",
-      "wrangler",
-      "preview",
-      "secret",
-      "list",
-      "--name",
-      previewName,
-      "--json",
-    ],
-    {
-      cwd: webRoot,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
+  const run = (args: readonly string[]) => {
+    try {
+      return runPreviewWrangler(args)
+    } catch {
+      throw new PreviewWorkerIsolationError(
+        `Failed to audit preview secrets for ${previewName}.`
+      )
     }
+  }
+  const names = parseSecretListJson(
+    run(["list", "--name", previewName, "--json"])
   )
-
-  const names = parseSecretListJson(stdout)
   const extras = findDisallowedPreviewSecretNames(names)
 
   if (extras.length > 0) {
     for (const extra of extras) {
-      execFileSync(
-        "pnpm",
-        [
-          "exec",
-          "wrangler",
-          "preview",
-          "secret",
-          "delete",
-          extra,
-          "--name",
-          previewName,
-          "--skip-confirmation",
-        ],
-        { cwd: webRoot, stdio: "inherit" }
-      )
+      run(["delete", extra, "--name", previewName, "--skip-confirmation"])
     }
     throw new PreviewWorkerIsolationError(
       `Removed disallowed preview secrets: ${extras.join(", ")}. Re-run preview secret bulk.`
