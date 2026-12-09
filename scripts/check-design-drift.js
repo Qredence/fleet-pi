@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import { execFileSync } from "node:child_process"
 /**
  * Design-system drift checker.
  *
@@ -35,28 +34,26 @@ function report(rule, file, line, match) {
   console.error(`    ${match.trim().slice(0, 120)}`)
 }
 
-function grep(pattern, cwd, glob) {
-  try {
-    const result = execFileSync(
-      "grep",
-      ["-rn", `--include=${glob}`, "-E", pattern, "."],
-      { cwd, encoding: "utf-8", stdio: ["pipe", "pipe", "pipe"] }
-    )
-    return result
-      .trim()
-      .split("\n")
-      .filter(Boolean)
-      .map((line) => {
-        const [file, lineNum, ...rest] = line.split(":")
-        return {
-          file: path.resolve(cwd, file),
-          line: lineNum,
-          text: rest.join(":"),
-        }
-      })
-  } catch {
-    return []
+function* sourceFiles(dir, extension) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const file = path.join(dir, entry.name)
+    if (entry.isDirectory() && entry.name !== "node_modules") {
+      yield* sourceFiles(file, extension)
+    } else if (entry.isFile() && entry.name.endsWith(extension)) {
+      yield file
+    }
   }
+}
+
+function scanLines(pattern, dir) {
+  const hits = []
+  for (const file of sourceFiles(dir, ".tsx")) {
+    const lines = fs.readFileSync(file, "utf8").split("\n")
+    for (const [index, text] of lines.entries()) {
+      if (pattern.test(text)) hits.push({ file, line: index + 1, text })
+    }
+  }
+  return hits
 }
 
 // ─── Rule 1: --an-* namespace in fleet-pi chrome ────────────────────────────
@@ -64,11 +61,7 @@ console.log(
   "\n\x1b[1mRule 1:\x1b[0m agent-elements token namespace (--an-*) in fleet-pi chrome"
 )
 {
-  const hits = grep(
-    "text-an-|bg-an-|border-an-|var\\(--an-",
-    FLEET_PI_DIR,
-    "*.tsx"
-  )
+  const hits = scanLines(/text-an-|bg-an-|border-an-|var\(--an-/, FLEET_PI_DIR)
   for (const h of hits) {
     // Allow CSS variable definitions and comments
     if (h.text.includes("//") && h.text.indexOf("//") < h.text.indexOf("an-"))
@@ -84,8 +77,8 @@ console.log(
 )
 {
   const palettePattern =
-    "(text|bg|border|ring|shadow|outline)-(red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-[0-9]"
-  const hits = grep(palettePattern, FLEET_PI_DIR, "*.tsx")
+    /(text|bg|border|ring|shadow|outline)-(red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-[0-9]/
+  const hits = scanLines(palettePattern, FLEET_PI_DIR)
   for (const h of hits) {
     report("raw-palette", h.file, h.line, h.text)
   }
@@ -95,7 +88,7 @@ console.log(
 // ─── Rule 3: rounded-[100px] should be rounded-full ─────────────────────────
 console.log("\n\x1b[1mRule 3:\x1b[0m rounded-[100px] → rounded-full")
 {
-  const hits = grep("rounded-\\[100px\\]", HAX_SRC, "*.tsx")
+  const hits = scanLines(/rounded-\[100px\]/, HAX_SRC)
   for (const h of hits) {
     report("rounded-100px", h.file, h.line, h.text)
   }
@@ -105,7 +98,7 @@ console.log("\n\x1b[1mRule 3:\x1b[0m rounded-[100px] → rounded-full")
 // ─── Rule 4: Inline style props in fleet-pi components ──────────────────────
 console.log("\n\x1b[1mRule 4:\x1b[0m Inline style props in fleet-pi components")
 {
-  const hits = grep(" style=\\{", FLEET_PI_DIR, "*.tsx")
+  const hits = scanLines(/ style=\{/, FLEET_PI_DIR)
   for (const h of hits) {
     // Allow style={} that sets CSS custom properties, width from props, or computed layout objects
     if (
@@ -124,26 +117,13 @@ console.log(
   "\n\x1b[1mRule 5:\x1b[0m CSS files with animation/transition missing reduced-motion guard"
 )
 {
-  const cssFiles = execFileSync(
-    "find",
-    [".", "-name", "*.css", "-not", "-path", "*/node_modules/*"],
-    {
-      cwd: HAX_SRC,
-      encoding: "utf-8",
-    }
-  )
-    .trim()
-    .split("\n")
-    .filter(Boolean)
-
-  for (const rel of cssFiles) {
-    const filePath = path.join(HAX_SRC, rel)
+  for (const filePath of sourceFiles(HAX_SRC, ".css")) {
     const content = fs.readFileSync(filePath, "utf-8")
     const hasAnimation = /animation:|transition:/.test(content)
     const hasGuard = /prefers-reduced-motion/.test(content)
     if (hasAnimation && !hasGuard) {
       // Check if it's imported into a file that has the guard (agent-ui.css has global guard)
-      if (rel.includes("agent-ui.css")) continue // has its own guard now
+      if (path.basename(filePath) === "agent-ui.css") continue // has its own guard now
       report(
         "no-motion-guard",
         filePath,
