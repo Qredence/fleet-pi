@@ -17,6 +17,10 @@ type UseLocalSlashActionsArgs = {
   startNewSession: () => void
 }
 
+function unhandledAction(_action: never): false {
+  return false
+}
+
 export function useLocalSlashActions({
   models,
   openSettings,
@@ -55,11 +59,8 @@ export function useLocalSlashActions({
           })
           return true
         }
-        default: {
-          const exhaustiveCheck: never = action
-          void exhaustiveCheck
-          return false
-        }
+        default:
+          return unhandledAction(action)
       }
     },
     [

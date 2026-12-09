@@ -107,11 +107,7 @@ describe("handleChatTurn", () => {
       requestId,
     })
 
-    await expect(async () => {
-      for await (const event of generator) {
-        void event // drain
-      }
-    }).rejects.toThrow("Missing message")
+    await expect(generator.next()).rejects.toThrow("Missing message")
 
     const rejectLog = mockLogs.find((l) => l.msg === "prompt rejected")
     expect(rejectLog).toBeDefined()
