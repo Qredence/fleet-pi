@@ -1,525 +1,331 @@
+import { evictDurableObject } from "cloudflare:test"
 import { env } from "cloudflare:workers"
 import { describe, expect, it } from "vitest"
 
-import { HOSTED_HOLD_MODEL_ID } from "../hosted-harness"
-import { userPiDurableStub } from "../user-pi-durable"
+import {
+  HOSTED_DEFERRED_MODEL_ID,
+  HOSTED_DELAY_MODEL_ID,
+  HOSTED_HOLD_MODEL_ID,
+} from "./hosted-fixtures"
 
-function durableFetch(
-  stub: ReturnType<typeof userPiDurableStub>,
-  request: Request
-): Promise<Response> {
-  const target = stub as { fetch: (request: Request) => Promise<Response> }
-  return target.fetch.call(stub, request)
-}
+import type { ChatStreamEvent } from "@workspace/pi-protocol/chat-protocol"
 
-async function agentTurn(
-  stub: ReturnType<typeof userPiDurableStub>,
-  input: { create: boolean; conversationId?: string; modelId: string }
-): Promise<{ sessionId: string; body: string }> {
-  const response = await durableFetch(
-    stub,
-    new Request("https://user-pi-durable/agent", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        prompt: "hello",
-        create: input.create,
-        conversationId: input.conversationId,
-        model: {
-          provider: "hosted",
-          modelId: input.modelId,
-          apiKey: "test-key",
-          baseUrl: "http://localhost/v1",
-          api: "openai-completions",
-        },
-      }),
-    })
-  )
-  expect(response.ok).toBe(true)
-  const body = await response.text()
-  const done = body
-    .split("\n")
-    .filter((line) => line.startsWith('{"type":"done"'))
-    .map((line) => JSON.parse(line) as { sessionId: string })
-    .at(-1)
-  expect(done).toBeTruthy()
-  return { sessionId: done!.sessionId, body }
-}
-
-async function readUntilStart(response: Response): Promise<{
-  sessionId: string
-  drain: () => Promise<string>
-}> {
-  const reader = response.body?.getReader()
-  if (!reader) throw new Error("Agent turn response has no body")
-  const decoder = new TextDecoder()
-  let buffered = ""
-  let sessionId: string | undefined
-  while (!sessionId) {
-    const chunk = await reader.read()
-    if (chunk.done) break
-    buffered += decoder.decode(chunk.value, { stream: true })
-    for (const line of buffered.split("\n")) {
-      if (!line.startsWith("{")) continue
-      try {
-        const event = JSON.parse(line) as {
-          type?: string
-          sessionId?: string
-        }
-        if (event.type === "start" && event.sessionId) {
-          sessionId = event.sessionId
-        }
-      } catch {
-        // The last line can still be incomplete.
-      }
-    }
-  }
-  if (!sessionId) {
-    throw new Error(`Agent turn ended before start: ${buffered}`)
-  }
+function chat(user: string) {
+  const stub = env.USER_PI_DURABLE.getByName(user)
+  const request = (path: string, method = "GET", data?: object) =>
+    stub.fetch(
+      new Request("https://user-pi-durable" + path, {
+        method,
+        ...(data && {
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(data),
+        }),
+      })
+    )
   return {
-    sessionId,
-    drain: async () => {
-      for (;;) {
-        const chunk = await reader.read()
-        if (chunk.done) break
-        buffered += decoder.decode(chunk.value, { stream: true })
+    stub,
+    request,
+    async create() {
+      const response = await request("/sessions", "POST")
+      expect(response.status).toBe(200)
+      const { session } = (await response.json()) as {
+        session: { sessionId: string }
       }
-      return buffered + decoder.decode()
+      return session.sessionId.slice("durable:".length)
+    },
+    submit(
+      conversationId: string | undefined,
+      model = "hosted",
+      operationId = crypto.randomUUID(),
+      prompt = "hello"
+    ) {
+      return request("/agent", "POST", {
+        prompt,
+        conversationId,
+        operationId,
+        model: { provider: "hosted", id: model },
+      })
     },
   }
 }
 
-/** A hosted model that stays in flight until the turn is aborted. */
-const heldModel = {
-  provider: "hosted",
-  modelId: HOSTED_HOLD_MODEL_ID,
-  apiKey: "test",
-  baseUrl: "http://localhost",
-  api: "openai-completions" as const,
+async function events(response: Response) {
+  expect(response.status).toBe(200)
+  const body = await response.text()
+  return body
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line) as ChatStreamEvent)
 }
 
-/** Starts a turn on the held model and returns once it has streamed `start`. */
-async function startHeldTurn(stub: ReturnType<typeof userPiDurableStub>) {
-  const response = await durableFetch(
-    stub,
-    new Request("https://user-pi-durable/agent", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ prompt: "hello", create: true, model: heldModel }),
+async function disconnectAfterSnapshot(response: Response) {
+  expect(response.status).toBe(200)
+  const reader = response.body!.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ""
+  try {
+    while (!buffer.includes("\n")) {
+      const { done, value } = await reader.read()
+      if (done) throw new Error("Stream ended before its first snapshot")
+      buffer += decoder.decode(value, { stream: true })
+    }
+    expect(JSON.parse(buffer.slice(0, buffer.indexOf("\n")))).toMatchObject({
+      type: "snapshot",
+      replace: true,
+      isRunning: true,
     })
-  )
-  expect(response.ok).toBe(true)
-  return readUntilStart(response)
-}
-
-async function abortTurn(
-  stub: ReturnType<typeof userPiDurableStub>
-): Promise<boolean> {
-  const response = await durableFetch(
-    stub,
-    new Request("https://user-pi-durable/agent/abort", { method: "POST" })
-  )
-  return ((await response.json()) as { aborted?: boolean }).aborted === true
-}
-
-/** Sessions the user started; the harness root conversation has no prompt. */
-async function promptedSessions(
-  stub: ReturnType<typeof userPiDurableStub>
-): Promise<Array<{ id: string; firstMessage: string }>> {
-  const response = await durableFetch(
-    stub,
-    new Request("https://user-pi-durable/sessions")
-  )
-  const body = (await response.json()) as {
-    sessions: Array<{ id: string; firstMessage: string }>
+  } finally {
+    await reader.cancel()
   }
-  return body.sessions.filter((session) => session.firstMessage !== "")
 }
 
 describe("UserPiDurable", () => {
-  it("routes two requests for the same user to one object id", async () => {
-    const first = userPiDurableStub(env.USER_PI_DURABLE, "user-a")
-    const second = userPiDurableStub(env.USER_PI_DURABLE, "user-a")
-    const other = userPiDurableStub(env.USER_PI_DURABLE, "user-b")
-
-    expect(first.id.toString()).toBe(second.id.toString())
-    expect(first.id.toString()).not.toBe(other.id.toString())
-
-    const firstOwner = await first.storageOwner()
-    const secondOwner = await second.storageOwner()
-    const otherOwner = await other.storageOwner()
-
-    expect(firstOwner.objectId).toBe(secondOwner.objectId)
-    expect(firstOwner.objectId).toBe(first.id.toString())
-    expect(firstOwner.userId).toBe("user-a")
-    expect(secondOwner.userId).toBe("user-a")
-    expect(otherOwner.objectId).not.toBe(firstOwner.objectId)
-    expect(otherOwner.userId).toBe("user-b")
-  })
-
-  it("keeps a scripted bash echo on the same root after restart", async () => {
-    const stub = userPiDurableStub(env.USER_PI_DURABLE, "user-echo")
-    const echo = await stub.scriptedBashEcho()
-    const restarted = await stub.restart()
-
-    expect(restarted.rootId).toBe(echo.rootId)
-    expect(restarted.transcript).toContain("fleet-pi-hosted")
-    expect(echo.transcript).toContain("fleet-pi-hosted")
-  })
-
-  it("replays a read and interrupts bash inside the object", async () => {
-    const reader = userPiDurableStub(env.USER_PI_DURABLE, "user-read")
-    const started = await reader.beginHangingRead()
-    const replayed = await reader.replayRead()
-
-    const runner = userPiDurableStub(env.USER_PI_DURABLE, "user-bash")
-    await runner.beginHangingBash()
-    const interrupted = await runner.replayBash()
-
-    expect(started.reads).toBe(1)
-    expect(replayed.reads).toBe(2)
-    expect(replayed.rootId).toBe((await reader.rootConversation()).rootId)
-    expect(interrupted.bashes).toBe(1)
-    expect(interrupted.transcript).toContain(
-      "Tool bash was interrupted and may have partially run"
+  it("replays a first submission without a session ID in the original conversation", async () => {
+    const owner = chat("implicit-replay")
+    const operationId = crypto.randomUUID()
+    const first = await events(
+      await owner.submit(undefined, "hosted", operationId)
     )
-  })
-
-  it("returns a model reply without sandbox tools", async () => {
-    const stub = userPiDurableStub(env.USER_PI_DURABLE, "user-model")
-    const reply = await stub.modelOnlyReply("hello")
-
-    expect(reply.tools).not.toContain("bash")
-    expect(reply.tools).not.toContain("write")
-    expect(reply.tools).not.toContain("edit")
-    expect(reply.transcript).toContain("hosted model reply")
-  })
-
-  it("aborts an in-flight agent turn via POST /agent/abort", async () => {
-    const stub = userPiDurableStub(env.USER_PI_DURABLE, "user-agent-abort")
-    const started = await startHeldTurn(stub)
-    expect(await abortTurn(stub)).toBe(true)
-    const rest = await started.drain()
-    expect(rest).toContain('"stopReason":"aborted"')
-
-    const secondTurn = await durableFetch(
-      stub,
-      new Request("https://user-pi-durable/agent", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          prompt: "again",
-          create: true,
-          model: { ...heldModel, modelId: "hosted" },
-        }),
-      })
+    const snapshot = first.find((event) => event.type === "snapshot")
+    expect(snapshot?.sessionId).toMatch(/^durable:\d+$/)
+    await evictDurableObject(owner.stub)
+    const replay = await events(
+      await owner.submit(undefined, "hosted", operationId)
     )
-    expect(secondTurn.status).not.toBe(409)
-    await secondTurn.text()
-  })
-
-  it("forks the latest entry into a new conversation", async () => {
-    const stub = userPiDurableStub(env.USER_PI_DURABLE, "user-fork-latest")
-    const turn = await agentTurn(stub, { create: true, modelId: "hosted" })
-    const conversationId = turn.sessionId.slice("durable:".length)
-    const source = await durableFetch(
-      stub,
-      new Request(
-        `https://user-pi-durable/session?id=${encodeURIComponent(conversationId)}`
-      )
-    )
-    const sourceBody = (await source.json()) as { messages: Array<unknown> }
-
-    const fork = await durableFetch(
-      stub,
-      new Request("https://user-pi-durable/fork", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ conversationId }),
-      })
-    )
-    expect(fork.status).toBe(200)
-    const forked = (await fork.json()) as {
-      sessionId: string
-      conversationId: string
-    }
-    expect(forked.conversationId).not.toBe(conversationId)
-    expect(forked.sessionId).toBe(`durable:${forked.conversationId}`)
-
-    const copy = await durableFetch(
-      stub,
-      new Request(
-        `https://user-pi-durable/session?id=${encodeURIComponent(forked.conversationId)}`
-      )
-    )
-    const copyBody = (await copy.json()) as { messages: Array<unknown> }
-    expect(copyBody.messages.length).toBeGreaterThan(0)
-    expect(copyBody.messages).toEqual(sourceBody.messages)
-  })
-
-  it("refuses to fork while an agent turn is active", async () => {
-    const stub = userPiDurableStub(env.USER_PI_DURABLE, "user-fork-busy")
-    const started = await startHeldTurn(stub)
-    const conversationId = started.sessionId.replace(/^durable:/, "")
-    const fork = await durableFetch(
-      stub,
-      new Request("https://user-pi-durable/fork", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ conversationId }),
-      })
-    )
-    expect(fork.status).toBe(409)
-    expect(await abortTurn(stub)).toBe(true)
-    await started.drain()
-  })
-
-  it("refuses to fork a tombstoned conversation", async () => {
-    const stub = userPiDurableStub(env.USER_PI_DURABLE, "user-fork-deleted")
-    const turn = await agentTurn(stub, { create: true, modelId: "hosted" })
-    const conversationId = turn.sessionId.replace(/^durable:/, "")
-    const deleted = await durableFetch(
-      stub,
-      new Request(
-        `https://user-pi-durable/session?id=${encodeURIComponent(conversationId)}`,
-        { method: "DELETE" }
-      )
-    )
-    expect(deleted.status).toBe(200)
-
-    const fork = await durableFetch(
-      stub,
-      new Request("https://user-pi-durable/fork", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ conversationId }),
-      })
-    )
-    expect(fork.status).toBe(404)
-
-    const resumed = await durableFetch(
-      stub,
-      new Request("https://user-pi-durable/agent", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          prompt: "should not revive deleted conversation",
-          create: false,
-          conversationId,
-          model: {
-            provider: "hosted",
-            modelId: "hosted",
-            apiKey: "test-key",
-            baseUrl: "http://localhost/v1",
-            api: "openai-completions",
-          },
-        }),
-      })
-    )
-    expect(resumed.status).toBe(404)
-    expect(await promptedSessions(stub)).toEqual([])
-  })
-
-  it("rejects busy steer/followUp prompts that target a different conversation", async () => {
-    const stub = userPiDurableStub(env.USER_PI_DURABLE, "user-busy-mismatch")
-    const started = await startHeldTurn(stub)
-
-    const wrongConversation = await durableFetch(
-      stub,
-      new Request("https://user-pi-durable/agent", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          prompt: "steer wrong conversation",
-          create: false,
-          conversationId: "different-conversation-id",
-          whenBusy: "steer",
-          model: heldModel,
-        }),
-      })
-    )
-    expect(wrongConversation.status).toBe(409)
-    expect(await abortTurn(stub)).toBe(true)
-    await started.drain()
-  })
-
-  it("returns aborted false when no agent turn is active", async () => {
-    const stub = userPiDurableStub(env.USER_PI_DURABLE, "user-agent-idle")
-    const response = await durableFetch(
-      stub,
-      new Request("https://user-pi-durable/agent/abort", { method: "POST" })
-    )
-    expect(await response.json()).toMatchObject({ aborted: false })
-  })
-
-  it("tombstones durable session deletes idempotently", async () => {
-    const stub = userPiDurableStub(env.USER_PI_DURABLE, "user-delete-session")
-    const agentResponse = await durableFetch(
-      stub,
-      new Request("https://user-pi-durable/agent", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          prompt: "hello durable delete",
-          create: true,
-          model: {
-            provider: "hosted",
-            modelId: "hosted",
-            apiKey: "test-key",
-            baseUrl: "http://localhost/v1",
-            api: "openai-completions",
-          },
-          workspace: {
-            toolsAvailable: false,
-            reason: "daytona_sandbox_not_ready",
-          },
-        }),
-      })
-    )
-    expect(agentResponse.ok).toBe(true)
-    const body = await agentResponse.text()
-    const startLine = body
-      .split("\n")
-      .map((line) => line.trim())
-      .find((line) => line.startsWith('{"type":"start"'))
-    expect(startLine).toBeTruthy()
-    const start = JSON.parse(startLine!) as {
-      sessionId: string
-      workspace?: { reason?: string }
-    }
-    expect(start.workspace?.reason).toBe("daytona_sandbox_not_ready")
-    const conversationId = start.sessionId.replace(/^durable:/, "")
-
-    const firstDelete = await durableFetch(
-      stub,
-      new Request(
-        `https://user-pi-durable/session?id=${encodeURIComponent(conversationId)}`,
-        { method: "DELETE" }
-      )
-    )
-    expect(firstDelete.status).toBe(200)
-
-    const readDeleted = await durableFetch(
-      stub,
-      new Request(
-        `https://user-pi-durable/session?id=${encodeURIComponent(conversationId)}`
-      )
-    )
-    expect(readDeleted.status).toBe(404)
-
-    const secondDelete = await durableFetch(
-      stub,
-      new Request(
-        `https://user-pi-durable/session?id=${encodeURIComponent(conversationId)}`,
-        { method: "DELETE" }
-      )
-    )
-    expect(secondDelete.status).toBe(200)
-  })
-
-  it("runs a resumed conversation on the model chosen for that turn", async () => {
-    const stub = userPiDurableStub(env.USER_PI_DURABLE, "user-model-switch")
-    const first = await agentTurn(stub, { create: true, modelId: "hosted" })
-    const conversationId = first.sessionId.replace(/^durable:/, "")
-
-    const second = await agentTurn(stub, {
-      create: false,
-      conversationId,
-      modelId: "hosted-b",
+    expect(replay).toMatchObject([
+      {
+        type: "snapshot",
+        sessionId: snapshot?.sessionId,
+        isRunning: false,
+        messages: [{ role: "user" }, { role: "assistant" }],
+      },
+    ])
+    expect(await (await owner.request("/sessions")).json()).toMatchObject({
+      sessions: [{ messageCount: 2 }],
     })
-
-    expect(second.sessionId).toBe(first.sessionId)
-    expect(second.body).toContain("hosted model reply from hosted-b")
   })
 
-  it("erases every hosted conversation on DELETE /data", async () => {
-    const stub = userPiDurableStub(env.USER_PI_DURABLE, "user-erase")
-    const before = await agentTurn(stub, { create: true, modelId: "hosted" })
-    const conversationId = before.sessionId.replace(/^durable:/, "")
-    expect(await promptedSessions(stub)).toHaveLength(1)
-
-    const erased = await durableFetch(
-      stub,
-      new Request("https://user-pi-durable/data", { method: "DELETE" })
+  it("continues after disconnect, reattaches to the same transcript, and deduplicates replayed submissions", async () => {
+    const owner = chat("reconnect")
+    const id = await owner.create()
+    const operationId = crypto.randomUUID()
+    await disconnectAfterSnapshot(
+      await owner.submit(id, HOSTED_DELAY_MODEL_ID, operationId)
     )
-    expect(await erased.json()).toEqual({ erased: true })
-    expect(await promptedSessions(stub)).toEqual([])
-    const readErased = await durableFetch(
-      stub,
-      new Request(
-        `https://user-pi-durable/session?id=${encodeURIComponent(conversationId)}`
-      )
-    )
-    expect(readErased.status).toBe(404)
+    const observed = await events(await owner.request("/stream?id=" + id))
 
-    const after = await agentTurn(stub, { create: true, modelId: "hosted" })
-    expect(after.body).toContain("hosted model reply")
-    expect(await promptedSessions(stub)).toHaveLength(1)
-  })
-
-  it("seeds a built-in workspace and serves it over /workspace/fs", async () => {
-    const stub = userPiDurableStub(env.USER_PI_DURABLE, "user-store-fs")
-    const fs = (body: Record<string, unknown>) =>
-      durableFetch(
-        stub,
-        new Request("https://user-pi-durable/workspace/fs", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        })
-      )
-
-    const agents = await fs({ op: "stat", path: "AGENTS.md" })
-    expect(await agents.json()).toMatchObject({ kind: "file" })
-    const root = (await (
-      await fs({ op: "readdir", path: "/home/daytona/agent-workspace" })
-    ).json()) as Array<{ name: string; isDirectory: boolean }>
-    expect(root).toContainEqual({ name: "memory", isDirectory: true })
-
-    const missing = await fs({ op: "read", path: "scratch/none.md" })
-    expect(missing.status).toBe(404)
-    expect(await missing.json()).toMatchObject({ code: "ENOENT" })
-    const escape = await fs({ op: "read", path: "../../etc/passwd" })
-    expect(await escape.json()).toMatchObject({ code: "EACCES" })
-  })
-
-  it("erases the built-in workspace with the account", async () => {
-    const stub = userPiDurableStub(env.USER_PI_DURABLE, "user-store-erase")
-    const fs = (body: Record<string, unknown>) =>
-      durableFetch(
-        stub,
-        new Request("https://user-pi-durable/workspace/fs", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        })
-      )
-    await fs({ op: "write", path: "scratch/private.md", content: "secret" })
+    expect(observed[0]).toMatchObject({
+      type: "snapshot",
+      sessionId: "durable:" + id,
+      isRunning: true,
+    })
+    expect(observed.at(-1)).toMatchObject({
+      type: "snapshot",
+      isRunning: false,
+    })
+    expect(JSON.stringify(observed)).toContain("hosted model reply")
     expect(
-      await (await fs({ op: "read", path: "scratch/private.md" })).json()
-    ).toEqual({ content: "secret" })
-
-    await durableFetch(
-      stub,
-      new Request("https://user-pi-durable/data", { method: "DELETE" })
-    )
-
-    expect((await fs({ op: "read", path: "scratch/private.md" })).status).toBe(
+      (
+        await events(await owner.submit(id, HOSTED_DELAY_MODEL_ID, operationId))
+      )[0]
+    ).toMatchObject({
+      type: "snapshot",
+      isRunning: false,
+      messages: [{ role: "user" }, { role: "assistant" }],
+    })
+    expect((await chat("other-owner").request("/stream?id=" + id)).status).toBe(
       404
     )
-    // The erased object reseeds a fresh template workspace.
+
+    await evictDurableObject(owner.stub)
     expect(
-      await (await fs({ op: "stat", path: "AGENTS.md" })).json()
-    ).toMatchObject({ kind: "file" })
+      await (await owner.request("/session?id=" + id)).json()
+    ).toMatchObject({
+      messages: [{ role: "user" }, { role: "assistant" }],
+    })
   })
 
-  it("rejects an empty or oversized user id", () => {
-    expect(() => userPiDurableStub(env.USER_PI_DURABLE, "")).toThrow(
-      /non-empty user id/
+  it("serializes turns per user, scopes Stop to its conversation, and accepts a new turn after Stop", async () => {
+    const owner = chat("stop")
+    const first = await owner.create()
+    const second = await owner.create()
+    await disconnectAfterSnapshot(
+      await owner.submit(first, HOSTED_HOLD_MODEL_ID)
     )
-    expect(() =>
-      userPiDurableStub(env.USER_PI_DURABLE, "a".repeat(1025))
-    ).toThrow(/1024 bytes/)
+    expect((await owner.submit(second)).status).toBe(409)
+    const queued = await owner.request("/agent", "POST", {
+      prompt: "later",
+      conversationId: first,
+      operationId: crypto.randomUUID(),
+      whenBusy: "followUp",
+    })
+    expect(await events(queued)).toEqual([
+      { type: "queue", steering: [], followUp: ["later"] },
+    ])
+    expect(
+      await (await owner.request("/agent/abort?id=" + second, "POST")).json()
+    ).toEqual({ aborted: false })
+    const watch = await owner.request("/stream?id=" + first)
+    expect(
+      await (await owner.request("/agent/abort?id=" + first, "POST")).json()
+    ).toEqual({ aborted: true })
+    expect((await events(watch)).at(-1)).toMatchObject({
+      type: "snapshot",
+      isRunning: false,
+    })
+    expect(JSON.stringify(await events(await owner.submit(second)))).toContain(
+      "hosted model reply"
+    )
+  })
+
+  it("admits a follow-up that arrives after the turn is already idle", async () => {
+    const owner = chat("idle-follow-up")
+    const id = await owner.create()
+    await events(await owner.submit(id))
+    const followUp = await owner.request("/agent", "POST", {
+      prompt: "and then",
+      conversationId: id,
+      operationId: crypto.randomUUID(),
+      whenBusy: "followUp",
+      model: { provider: "hosted", id: "hosted" },
+    })
+    expect(followUp.status).toBe(200)
+    const transcript = JSON.stringify(await events(followUp))
+    expect(transcript).toContain("and then")
+    expect(
+      await (await owner.request("/session?id=" + id)).json()
+    ).toMatchObject({
+      messages: [
+        { role: "user" },
+        { role: "assistant" },
+        { role: "user" },
+        { role: "assistant" },
+      ],
+    })
+  })
+
+  it("restores the selected model and resumes a sleeping run after object eviction", async () => {
+    const owner = chat("alarm-resume")
+    const id = await owner.create()
+    await disconnectAfterSnapshot(
+      await owner.submit(id, HOSTED_DEFERRED_MODEL_ID)
+    )
+    await expect.poll(() => owner.stub.hasSleepingPoll()).toBe(true)
+    await evictDurableObject(owner.stub)
+
+    await expect
+      .poll(() => owner.stub.hasAnswered(), { timeout: 3500 })
+      .toBe(true)
+    const stream = await events(await owner.request("/stream?id=" + id))
+    expect(stream.at(-1)).toMatchObject({ type: "snapshot", isRunning: false })
+    expect(JSON.stringify(stream)).toContain(
+      "hosted model reply from " + HOSTED_DEFERRED_MODEL_ID
+    )
+  })
+
+  it("migrates a Pi 1.2 database in place and preserves its conversation ID, workspace, and tombstones", async () => {
+    const owner = chat("upgrade")
+    await owner.stub.seedPi12()
+    await evictDurableObject(owner.stub)
+    expect(await (await owner.request("/session?id=2")).json()).toMatchObject({
+      id: "2",
+      messages: [
+        { id: "user-3", parts: [{ type: "text", text: "From Pi 1.2" }] },
+      ],
+    })
+    expect(await owner.stub.schemaState()).toMatchObject({
+      versions: [{ version: 3 }],
+      legacyTables: [],
+      workspace: [{ content: "original" }],
+      prefixedIndexes: expect.any(Number),
+    })
+    expect((await owner.request("/session?id=4")).status).toBe(404)
+    expect(await owner.create()).toBe("5")
+    expect(JSON.stringify(await events(await owner.submit("2")))).toContain(
+      "From Pi 1.2"
+    )
+  })
+
+  it("forks and tombstones sessions, and erases transcripts and workspace on account deletion", async () => {
+    const owner = chat("erase")
+    const id = await owner.create()
+    await events(await owner.submit(id))
+    const fork = await owner.request("/fork?id=" + id, "POST")
+    expect(fork.status).toBe(200)
+    const { conversationId } = (await fork.json()) as { conversationId: string }
+    expect(conversationId).not.toBe(id)
+    expect(
+      await (await owner.request("/session?id=" + conversationId)).json()
+    ).toMatchObject({
+      messages: [{ role: "user" }, { role: "assistant" }],
+    })
+    expect((await owner.request("/session?id=" + id, "DELETE")).status).toBe(
+      200
+    )
+    expect((await owner.request("/session?id=" + id)).status).toBe(404)
+    expect((await owner.request("/data", "DELETE")).status).toBe(200)
+    expect(await (await owner.request("/sessions")).json()).toEqual({
+      sessions: [],
+    })
+    expect((await owner.request("/session?id=" + conversationId)).status).toBe(
+      404
+    )
+  })
+
+  it("erases a sleeping turn after eviction with project settings unavailable", async () => {
+    const owner = chat("erase-sleeping-turn")
+    const id = await owner.create()
+    await disconnectAfterSnapshot(
+      await owner.submit(id, HOSTED_DEFERRED_MODEL_ID)
+    )
+    await expect.poll(() => owner.stub.hasSleepingPoll()).toBe(true)
+    await owner.stub.disableFixtureSettings()
+    await evictDurableObject(owner.stub)
+
+    const erased = await owner.request("/data", "DELETE")
+    expect(erased.status).toBe(200)
+    expect(await erased.json()).toEqual({ erased: true })
+    expect((await owner.request("/session?id=" + id)).status).toBe(404)
+    expect(await (await owner.request("/sessions")).json()).toEqual({
+      sessions: [],
+    })
+  })
+
+  it("reads the stored sandbox id without starting the harness", async () => {
+    const owner = chat("sandbox-id")
+    await owner.stub.reportSandboxNotReady()
+    const response = await owner.request("/hosted-sandbox-id")
+    expect(response.status).toBe(200)
+    await expect(response.json()).resolves.toEqual({ sandboxId: null })
+  })
+
+  it("returns 503 when the hosted sandbox is not ready to start", async () => {
+    const owner = chat("not-ready")
+    await owner.stub.reportSandboxNotReady()
+    const id = await owner.create()
+    const response = await owner.submit(id)
+    expect(response.status).toBe(503)
+    await expect(response.json()).resolves.toEqual({
+      message: "daytona_sandbox_not_ready",
+    })
+  })
+
+  it("retries a failed workspace handover on the next turn", async () => {
+    const owner = chat("volume")
+    const path = "scratch/note.md"
+    expect(
+      (
+        await owner.request("/workspace/fs", "POST", {
+          op: "write",
+          path,
+          content: "keep me",
+        })
+      ).status
+    ).toBe(200)
+    await owner.stub.enableFixtureVolume()
+    const id = await owner.create()
+    await events(await owner.submit(id))
+    await events(await owner.submit(id))
+    await expect.poll(() => owner.stub.readFixtureVolume(path)).toBe("keep me")
   })
 })

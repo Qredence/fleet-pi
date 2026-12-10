@@ -20,7 +20,7 @@ import {
 import { createSessionServices } from "../session-factory"
 
 import type { AppRuntimeContext } from "../../../app-runtime"
-import type { Sandbox } from "@daytona/sdk"
+import type { Sandbox } from "@daytona/sdk/v2"
 import type {
   AgentSessionRuntime,
   AgentSessionServices,
@@ -123,6 +123,7 @@ function createServices(
       agentDir: join(root, "agent"),
       settingsManager: callerManager,
       modelRuntime: {
+        getError: () => undefined,
         refresh: vi.fn(() => Promise.resolve()),
         unregisterProvider: vi.fn(),
         getRegisteredProviderIds: vi.fn(() => []),

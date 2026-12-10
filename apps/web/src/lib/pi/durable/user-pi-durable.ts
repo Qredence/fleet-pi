@@ -1,812 +1,766 @@
-import { openDurableObjectSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/cloudflare"
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context"
+import { createModels } from "@earendil-works/pi-ai"
+import { RemoteCodemodeSandbox } from "@earendil-works/pi-codemode/portable"
+import {
+  AgentDoc,
+  ConversationBusy,
+  ConversationIdle,
+  Harness,
+  InboxDoc,
+  createRegistry,
+} from "@earendil-works/pi-durable"
+import { PiHarness } from "agents/harness/pi"
+import { Lifecycle } from "agents/lifecycle"
 import { DurableObject } from "cloudflare:workers"
+
+import { loadUserProjectSettings } from "../../db/user-settings"
+import { bindWorkerEnv, runInRequestScope } from "../../runtime/request-scope"
+import { readMcpServers } from "../runtime/mcp-settings"
 
 import {
   createDoWorkspaceStore,
   handleWorkspaceFsRequest,
 } from "./do-workspace-store"
 import {
-  createDurableViewDiff,
-  eventsFromConversationView,
+  countMessagesFromEntryPages,
   messagesFromEntries,
 } from "./durable-events"
-import { hostedHarnessKey } from "./durable-loop-settings"
-import { createDurableModels, sameDurableModelConfig } from "./durable-model"
-import { openDaytonaSandboxPort } from "./durable-sandbox-port"
-import { durableSessionId } from "./durable-session"
 import {
-  DurableConversationEmpty,
-  DurableConversationMissing,
-  createHostedTrace,
-  createScriptedSandboxPort,
-  hostedModels,
-  openHostedHarness,
-  waitForCount,
-} from "./hosted-harness"
+  durableLoopSettingsFromProject,
+  harnessSettingsFromLoop,
+} from "./durable-loop-settings"
+import { createDurableModels } from "./durable-model"
+import { resolveDurableAgentModel } from "./durable-model-resolve"
+import {
+  HostedSandboxNotReadyError,
+  hostedSandboxWarmUp,
+  lookupHostedSandbox,
+  prepareHostedSandbox,
+} from "./durable-sandbox"
+import { durableSessionId } from "./durable-session"
+import { hostedChatStream, readHostedEntries } from "./hosted-chat-stream"
+import { registerHostedTurn } from "./hosted-harness"
+import { daytonaSandboxPort } from "./hosted-sandbox"
+import { HOSTED_SANDBOX_ID_KEY } from "./hosted-sandbox-record"
+import { migratePiStorage } from "./migrate-pi-storage"
 import { bundledSeedTemplate } from "./seed-template-bundle"
+import { awaitPendingWorkspaceCopy } from "./workspace-handover"
 
+import type { McpServerSetting } from "../runtime/mcp-settings"
 import type { DoWorkspaceStore, WorkspaceFsRequest } from "./do-workspace-store"
 import type { DurableLoopSettings } from "./durable-loop-settings"
-import type { DurableAgentModelConfig } from "./durable-model"
-import type { DurableSandboxConnection } from "./durable-sandbox-port"
 import type {
-  HostedHarnessOptions,
-  HostedToolMode,
-  HostedTrace,
-  OpenHostedHarness,
-} from "./hosted-harness"
+  HostedSessionSummary,
+  HostedTurnRequest,
+} from "./hosted-agent-turn"
 import type { HostedSandboxPort } from "./hosted-sandbox-env"
+import type { Models } from "@earendil-works/pi-ai"
+import type { CodemodeRemote } from "@earendil-works/pi-codemode/portable"
+import type {
+  Conversation,
+  ConversationId,
+  Cursor,
+  HarnessSettings,
+  ModelRef,
+} from "@earendil-works/pi-durable"
 import type {
   ChatMode,
-  ChatStreamEvent,
+  ChatModelSelection,
   ChatThinkingLevel,
-  ChatWorkspaceStatus,
 } from "@workspace/pi-protocol/chat-protocol"
-import type { ChatToolPart } from "@workspace/pi-protocol/chat-types"
 import type { DurableObjectState } from "cloudflare:workers"
 
-export { userPiDurableStub } from "./durable-binding"
+const context = BACKGROUND_CONTEXT
+const deletedConversationsKey = "fleet-pi:deleted-conversations"
+const turnKey = "fleet-pi:active-turn"
 
-export type UserPiDurableStorageOwner = {
-  objectId: string
-  userId: string | undefined
+type HostedBindings = {
+  CODEMODE_SANDBOX?: { getByName: (name: string) => CodemodeRemote }
 }
 
-export type UserPiDurableEcho = {
-  rootId: string
-  transcript: string
+type TurnConfiguration = {
+  conversationId: string
+  model?: ModelRef
+  mode: ChatMode
+  useDaytona: boolean
+  loop: DurableLoopSettings
+  /** Prompt for this turn. Missing only on an in-flight Pi 1.2 record. */
+  prompt?: string
+  /** MCP servers admitted with this turn. Missing only on an older record. */
+  mcpServers?: Array<McpServerSetting>
 }
 
-type PiDurableStorage = Awaited<
-  ReturnType<typeof openDurableObjectSqliteStorage>
->
-
-type AgentTurnBody = {
-  prompt: string
-  create: boolean
-  conversationId?: string
-  model: DurableAgentModelConfig
-  sandbox?: DurableSandboxConnection
-  workspace?: ChatWorkspaceStatus
-  whenBusy?: "steer" | "followUp"
-  mode?: ChatMode
-  loop?: DurableLoopSettings
-  extensions?: Array<string>
-  codemode?: boolean
-  mcpServers?: Array<{
-    name: string
-    url: string
-    headers?: Record<string, string>
-  }>
+type TurnRuntime = Awaited<ReturnType<typeof registerHostedTurn>> & {
+  models: Models
+  settings: HarnessSettings | undefined
 }
 
-const DELETED_CONVERSATIONS_KEY = "fleet-pi:deleted-conversations"
+const noModel = createModels()
 
-type TurnClaim = {
-  kind: "turn"
-  phase: "pending" | "active"
-  conversationId: string | undefined
-  /** The stream owns release once the response has been returned. */
-  handedOff: boolean
-  abortController: AbortController
-  /** Settles when the turn has stopped writing. */
-  settled: Promise<void>
-  settle: () => void
-}
-
-type AgentGate = TurnClaim | { kind: "fork" }
-
-/** One SQLite Durable Object per user id. */
-export class UserPiDurable extends DurableObject {
-  #storage: PiDurableStorage | undefined
-  #harness: OpenHostedHarness | undefined
+/** One SQLite Durable Object per authenticated user. */
+export class UserPiDurable extends DurableObject<HostedBindings> {
+  #lifecycle: Lifecycle<HostedBindings>
+  #harness: PiHarness
+  #registry = createRegistry()
+  #runtime: TurnRuntime | undefined
   #store: DoWorkspaceStore | undefined
-  #trace: HostedTrace = createHostedTrace()
-  #port: HostedSandboxPort = createScriptedSandboxPort(this.#trace)
-  #mode: HostedToolMode = "sandbox"
-  #sandboxConnectionKey: string | undefined
-  /** Store-to-volume handover; runs beside the turn, ordered across ports. */
-  #workspaceSync: Promise<void> = Promise.resolve()
-  #options: HostedHarnessOptions | undefined
-  #modelConfig: DurableAgentModelConfig | undefined
-  #loopKey = ""
-  #queue: { steering: Array<string>; followUp: Array<string> } = {
-    steering: [],
-    followUp: [],
-  }
-  /** Held for the whole turn or fork, including the time before the first await. */
-  #gate: AgentGate | undefined
+  #workspaceSync = Promise.resolve()
+  #mutations = Promise.resolve()
+  #ready: Promise<void>
 
-  constructor(ctx: DurableObjectState, env: unknown) {
+  constructor(ctx: DurableObjectState, env: HostedBindings) {
     super(ctx, env)
-    void ctx.blockConcurrencyWhile(() => {
-      this.#openWorkspaceStore()
-      return this.#open("sandbox")
+    this.#ready = ctx.blockConcurrencyWhile(() => migratePiStorage(ctx))
+    this.#harness = this.#newHarness()
+    this.#lifecycle = new Lifecycle(this).use(this.#harness)
+  }
+
+  #newHarness() {
+    return new PiHarness({
+      harness: async ({ storage, context, instrument }) => {
+        const pi = await Harness.open(
+          storage,
+          instrument({
+            registry: this.#registry,
+            models: () => this.#runtime?.models ?? noModel,
+            settings: () => this.#runtime?.settings,
+            env: () => this.#runtime?.environment,
+          }),
+          context
+        )
+        try {
+          await this.#restoreRuntime(pi)
+        } catch (error) {
+          await pi.close(context)
+          throw error
+        }
+        return pi
+      },
     })
   }
 
-  /** Opens and seeds the built-in workspace; a seed failure never blocks chat. */
-  #openWorkspaceStore(): DoWorkspaceStore {
+  #scoped<T>(run: () => T) {
+    return runInRequestScope(() => {
+      bindWorkerEnv(this.env)
+      return run()
+    })
+  }
+
+  async alarm() {
+    return this.#scoped(async () => {
+      await this.#ready
+      return this.#lifecycle.alarm()
+    })
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    return this.#scoped(async () => {
+      await this.#ready
+      const url = new URL(request.url)
+      const id = url.searchParams.get("id")
+      if (url.pathname === "/hosted-sandbox-id" && request.method === "GET") {
+        const sandboxId = await this.ctx.storage.get<string>(
+          HOSTED_SANDBOX_ID_KEY
+        )
+        return Response.json({ sandboxId: sandboxId ?? null })
+      }
+      if (url.pathname === "/workspace/fs" && request.method === "POST") {
+        return this.#mutate(async () =>
+          handleWorkspaceFsRequest(
+            this.#workspaceStore(),
+            (await request.json()) as Partial<WorkspaceFsRequest>
+          )
+        )
+      }
+      if (url.pathname === "/data" && request.method === "DELETE") {
+        return this.#mutate(() =>
+          this.ctx.blockConcurrencyWhile(() => this.#eraseAll())
+        )
+      }
+      try {
+        await this.#lifecycle.start()
+        switch (request.method + " " + url.pathname) {
+          case "POST /agent":
+            return await this.#mutate(() => this.#submit(request))
+          case "POST /agent/abort":
+            return await this.#mutate(() => this.#abort(id))
+          case "POST /sessions":
+            return await this.#mutate(() => this.#newSession())
+          case "GET /sessions":
+            return await this.#listSessions()
+          case "GET /session":
+            return await this.#readSession(id)
+          case "GET /stream":
+            return await this.#stream(id, request.signal)
+          case "DELETE /session":
+            return await this.#mutate(() => this.#deleteSession(id))
+          case "POST /fork":
+            return await this.#mutate(() => this.#fork(id))
+          default:
+            return new Response("Not found", { status: 404 })
+        }
+      } catch (error) {
+        if (isHostedSandboxNotReady(error)) {
+          return Response.json(
+            { message: "daytona_sandbox_not_ready" },
+            { status: 503 }
+          )
+        }
+        throw error
+      }
+    })
+  }
+
+  #mutate(operation: () => Promise<Response>) {
+    const next = this.#mutations.then(operation)
+    this.#mutations = next.then(
+      () => undefined,
+      () => undefined
+    )
+    return next
+  }
+
+  #workspaceStore() {
+    if (this.#store) return this.#store
     const store = createDoWorkspaceStore(this.ctx.storage.sql)
     try {
       store.seed(bundledSeedTemplate())
     } catch (error) {
-      console.error("[user-pi-durable] Workspace store seed failed:", error)
+      console.error("Could not seed the hosted workspace", error)
     }
     this.#store = store
     return store
   }
 
-  #workspaceStore(): DoWorkspaceStore {
-    return this.#store ?? this.#openWorkspaceStore()
+  protected loadProjectSettings() {
+    return loadUserProjectSettings(this.ctx.id.name)
   }
 
-  storageOwner(): Promise<UserPiDurableStorageOwner> {
-    if (this.#storage === undefined) {
-      return Promise.reject(new Error("Pi Durable storage is not open"))
-    }
-    return Promise.resolve({
-      objectId: this.ctx.id.toString(),
-      userId: this.ctx.id.name,
-    })
-  }
-
-  async rootConversation() {
-    const harness = await this.#requireHarness()
-    return { rootId: await harness.rootId() }
-  }
-
-  async scriptedBashEcho(): Promise<UserPiDurableEcho> {
-    const harness = await this.#requireHarness()
-    return harness.runEcho()
-  }
-
-  async restart() {
-    const harness = await this.#reopen()
-    return {
-      rootId: await harness.rootId(),
-      transcript: await harness.transcript(),
-    }
-  }
-
-  async beginHangingRead() {
-    this.#trace.hang = true
-    const harness = await this.#requireHarness()
-    await harness.beginHanging("read")
-    await waitForCount(() => this.#trace.reads, 1)
-    return { reads: this.#trace.reads }
-  }
-
-  async beginHangingBash() {
-    this.#trace.hang = true
-    const harness = await this.#requireHarness()
-    await harness.beginHanging("bash")
-    await waitForCount(() => this.#trace.bashes, 1)
-    return { bashes: this.#trace.bashes }
-  }
-
-  async replayRead() {
-    const harness = await this.#reopen()
-    harness.resume()
-    await waitForCount(() => this.#trace.reads, 2)
-    return { reads: this.#trace.reads, rootId: await harness.rootId() }
-  }
-
-  async replayBash() {
-    const harness = await this.#reopen()
-    harness.resume()
-    const transcript = await harness.transcript()
-    const started = Date.now()
-    let latest = transcript
-    while (!latest.includes("interrupted") && Date.now() - started < 4000) {
-      await new Promise((resolve) => setTimeout(resolve, 20))
-      latest = await harness.transcript()
-    }
-    return { bashes: this.#trace.bashes, transcript: latest }
-  }
-
-  async modelOnlyReply(prompt: string) {
-    this.#mode = "model-only"
-    const harness = await this.#reopen()
-    const transcript = await harness.modelReply(prompt)
-    return { tools: harness.toolNames, transcript }
-  }
-
-  async fetch(request: Request): Promise<Response> {
-    const url = new URL(request.url)
-    if (request.method === "POST" && url.pathname === "/agent") {
-      return this.#startAgentTurn(request)
-    }
-    if (request.method === "POST" && url.pathname === "/agent/abort") {
-      return this.#abortAgentTurn()
-    }
-    if (request.method === "GET" && url.pathname === "/sessions") {
-      return this.#listSessions()
-    }
-    if (request.method === "GET" && url.pathname === "/session") {
-      return this.#readSession(url.searchParams.get("id"))
-    }
-    if (request.method === "DELETE" && url.pathname === "/session") {
-      return this.#deleteSession(url.searchParams.get("id"))
-    }
-    if (request.method === "POST" && url.pathname === "/fork") {
-      if (this.#gate) return agentTurnBusyResponse()
-      this.#gate = { kind: "fork" }
-      return this.#forkSession(request).finally(() => {
-        if (this.#gate?.kind === "fork") this.#gate = undefined
-      })
-    }
-    if (request.method === "DELETE" && url.pathname === "/data") {
-      return this.#eraseAll()
-    }
-    if (request.method === "POST" && url.pathname === "/workspace/fs") {
-      return this.#workspaceFs(request)
-    }
-    return new Response("Not found", { status: 404 })
-  }
-
-  /**
-   * Account erasure. The Durable Object holds the hosted transcript, so this
-   * drops every conversation and tombstone, not only the Neon projection.
-   */
-  async #eraseAll(): Promise<Response> {
-    const active = this.#gate
-    if (active?.kind === "turn") {
-      active.abortController.abort()
-      await active.settled
-    }
-    // A handover still uses this store's SQL rows after the turn settles.
-    // Finish it before deleting those rows or opening the replacement store.
-    await this.#workspaceSync
-    this.#harness = undefined
-    this.#storage = undefined
-    this.#queue = { steering: [], followUp: [] }
-    await this.ctx.storage.deleteAll()
-    this.#store = undefined
-    this.#port = createScriptedSandboxPort(this.#trace)
-    this.#sandboxConnectionKey = undefined
-    this.#openWorkspaceStore()
-    await this.#open("sandbox")
-    return Response.json({ erased: true })
-  }
-
-  /**
-   * Reserves the gate before the first await so a fork cannot pass the idle
-   * check while this turn is still reading its body.
-   */
-  #startAgentTurn(request: Request): Promise<Response> {
-    if (this.#gate) return this.#agentTurnWhileBusy(request)
-    const claim = createTurnClaim()
-    this.#gate = claim
-    return this.#agentTurn(request, claim).finally(() => {
-      if (this.#gate === claim && !claim.handedOff) {
-        this.#releaseTurn(claim)
+  protected async resolveModel(
+    selection: ChatModelSelection | undefined
+  ): Promise<
+    | {
+        ref: ModelRef
+        models: Models
       }
+    | undefined
+  > {
+    const config = await resolveDurableAgentModel(this.ctx.id.name, selection)
+    return (
+      config && {
+        ref: { provider: config.provider, modelId: config.modelId },
+        models: createDurableModels(config),
+      }
+    )
+  }
+
+  protected async resolveSandbox(): Promise<HostedSandboxPort | undefined> {
+    const userId = this.ctx.id.name
+    if (!userId) throw new Error("The hosted workspace has no owner.")
+    const storedSandboxId = await this.ctx.storage.get<string>(
+      HOSTED_SANDBOX_ID_KEY
+    )
+    const lookup = await lookupHostedSandbox(userId, {
+      storedSandboxId,
+      rememberSandboxId: (sandboxId) =>
+        this.ctx.storage.put(HOSTED_SANDBOX_ID_KEY, sandboxId),
+      forgetSandboxId: async () => {
+        await this.ctx.storage.delete(HOSTED_SANDBOX_ID_KEY)
+      },
     })
+    const warmUp = hostedSandboxWarmUp(lookup)
+    if (warmUp) this.ctx.waitUntil(warmUp.catch(() => undefined))
+    const sandbox = await prepareHostedSandbox(lookup)
+    return sandbox ? daytonaSandboxPort(sandbox) : undefined
   }
 
-  #releaseTurn(claim: TurnClaim) {
-    if (this.#gate !== claim) return
-    this.#gate = undefined
-    claim.settle()
+  async #prepareRuntime(
+    config: TurnConfiguration,
+    prompt: string,
+    project: Record<string, unknown> | null,
+    models: Models,
+    volume: HostedSandboxPort | undefined
+  ): Promise<TurnRuntime> {
+    const binding = this.env.CODEMODE_SANDBOX
+    const sandbox =
+      binding &&
+      new RemoteCodemodeSandbox({
+        remote: () =>
+          binding.getByName(
+            this.ctx.id.toString() + "-" + config.conversationId
+          ),
+      })
+    if (volume) {
+      await awaitPendingWorkspaceCopy(this.#workspaceSync, () =>
+        this.#copyWorkspaceToVolume(volume)
+      )
+    } else {
+      await this.#workspaceSync
+    }
+    const port = volume ?? this.#workspaceStore()
+    const turn = await registerHostedTurn(this.#registry, {
+      port,
+      mode: config.mode,
+      canExec: Boolean(volume),
+      prompt,
+      project,
+      sandbox,
+      mcpServers: config.mcpServers,
+    })
+    return {
+      ...turn,
+      models,
+      settings: {
+        ...harnessSettingsFromLoop(config.loop),
+        afterFailedRun: "withdraw",
+      },
+    }
   }
 
-  async #forkSession(request: Request): Promise<Response> {
-    const body = (await request.json()) as { conversationId?: string }
-    if (!body.conversationId) {
+  async #copyWorkspaceToVolume(volume: HostedSandboxPort) {
+    const store = this.#workspaceStore()
+    try {
+      const result = await store.syncToVolume(volume)
+      if (result.failed.length)
+        console.warn("Hosted workspace sync left files pending", {
+          count: result.failed.length,
+        })
+    } catch {
+      console.warn("Hosted workspace sync will retry on the next turn")
+    }
+  }
+
+  async #restoreRuntime(pi: Harness) {
+    const active = await this.#activeConversation(pi)
+    if (!active) return
+    const id = String(active)
+    const saved = await this.ctx.storage.get<TurnConfiguration>(turnKey)
+    const agent = await pi.snapshot(AgentDoc, active, context)
+    const config: TurnConfiguration =
+      saved?.conversationId === id
+        ? saved
+        : {
+            conversationId: id,
+            model: agent?.model,
+            // Pi 1.2 stored tool selections but no mode or credentials. Resume that
+            // run with the read-only workspace policy until the user sends again.
+            mode: "plan",
+            useDaytona: false,
+            loop: {},
+          }
+    const model = config.model
+    const [resolved, project, volume] = await Promise.all([
+      model &&
+        this.resolveModel({ provider: model.provider, id: model.modelId }),
+      this.loadProjectSettings(),
+      config.useDaytona ? this.resolveSandbox() : undefined,
+    ])
+    const usable =
+      resolved &&
+      model &&
+      resolved.ref.provider === model.provider &&
+      resolved.ref.modelId === model.modelId
+    const conversation = await pi.conversation(active, context)
+    const prompt =
+      config.prompt ??
+      (conversation ? await promptFromRecentHistory(conversation) : "")
+    if (config.useDaytona && !volume) throw new HostedSandboxNotReadyError()
+    this.#runtime = await this.#prepareRuntime(
+      config,
+      prompt,
+      project,
+      usable ? resolved.models : noModel,
+      volume
+    )
+  }
+
+  async #activeConversation(pi: Harness) {
+    const { submissions, tasks } = await pi.inspect(context)
+    const active = submissions.find((item) => item.status === "placed")
+    return (
+      active?.conversationId ??
+      tasks.find((task) => !task.record.background)?.record.conversationId
+    )
+  }
+
+  async #conversation(id: string | null | undefined) {
+    const numericId = Number(id)
+    if (
+      !id ||
+      String(numericId) !== id ||
+      !Number.isSafeInteger(numericId) ||
+      numericId < 1
+    )
+      return undefined
+    if (await this.#isDeleted(id)) return undefined
+    const conversation = await (
+      await this.#harness.pi()
+    ).conversation(numericId as ConversationId, context)
+    return conversation
+  }
+
+  async #submit(request: Request) {
+    const body = (await request.json()) as Partial<HostedTurnRequest>
+    if (!body.prompt?.trim() || !body.operationId) {
       return Response.json(
-        { message: "conversationId is required" },
+        { message: "A prompt and operation ID are required." },
         { status: 400 }
       )
     }
-    if ((await this.#readDeletedConversations()).has(body.conversationId)) {
-      return Response.json({ message: "Session not found" }, { status: 404 })
-    }
-    if (this.#harness === undefined) {
-      await this.#open(this.#mode, this.#options, this.#modelConfig)
-    }
-    const harness = await this.#requireHarness()
-    if (this.#gate?.kind !== "fork") return agentTurnBusyResponse()
-    try {
-      const conversationId = await harness.forkConversation(body.conversationId)
-      return Response.json({
-        sessionId: durableSessionId(conversationId),
-        conversationId,
-      })
-    } catch (error) {
-      if (error instanceof DurableConversationMissing) {
-        return Response.json({ message: "Session not found" }, { status: 404 })
+    const pi = await this.#harness.pi()
+    const operationKey = body.conversationId
+      ? undefined
+      : "fleet-pi:initial-operation:" + body.operationId
+    const conversationId = operationKey
+      ? await this.ctx.storage.get<string>(operationKey)
+      : body.conversationId
+    let conversation = await this.#conversation(conversationId)
+    if (conversationId && !conversation) return notFound()
+    if (conversation) {
+      const stored = await (
+        await this.#harness.storage()
+      ).submissionByRequest(conversation.id, body.operationId, context)
+      if (stored) {
+        return body.whenBusy
+          ? this.#queueResponse(pi, conversation)
+          : this.#stream(String(conversation.id), request.signal)
       }
-      if (error instanceof DurableConversationEmpty) {
-        return Response.json(
-          { message: "Conversation has no entries to fork." },
-          { status: 400 }
-        )
-      }
-      throw error
     }
-  }
 
-  #abortAgentTurn(): Response {
-    const active = this.#gate
-    if (active?.kind !== "turn") {
-      return Response.json({ aborted: false })
-    }
-    active.abortController.abort()
-    return Response.json({ aborted: true })
-  }
-
-  async #agentTurnWhileBusy(request: Request): Promise<Response> {
-    const body = (await request.json()) as Partial<AgentTurnBody>
-    const claim = this.#gate?.kind === "turn" ? this.#gate : undefined
-    const sameConversation =
-      !body.create &&
-      (!body.conversationId ||
-        !claim?.conversationId ||
-        body.conversationId === claim.conversationId)
+    const active = await this.#activeConversation(pi)
     if (
-      claim?.phase === "active" &&
-      sameConversation &&
-      this.#harness &&
-      body.prompt &&
-      (body.whenBusy === "steer" || body.whenBusy === "followUp")
+      active &&
+      (!conversation || conversation.id !== active || !body.whenBusy)
     ) {
-      try {
-        await this.#harness.submitBusy({
-          prompt: body.prompt,
-          whenBusy: body.whenBusy,
-        })
-      } catch {
-        return agentTurnBusyResponse()
-      }
-      const next = {
-        steering: [...this.#queue.steering],
-        followUp: [...this.#queue.followUp],
-      }
-      next[body.whenBusy === "steer" ? "steering" : "followUp"].push(
-        body.prompt
-      )
-      this.#queue = next
-      return new Response(`${JSON.stringify({ type: "queue", ...next })}\n`, {
-        headers: {
-          "Content-Type": "application/x-ndjson; charset=utf-8",
-        },
-      })
+      return busy()
     }
-    return agentTurnBusyResponse()
-  }
+    if (active && conversation && body.whenBusy) {
+      const prompt =
+        (await this.#runtime?.expandPrompt(body.prompt)) ?? body.prompt
+      try {
+        await this.#harness.session(String(conversation.id)).submit(prompt, {
+          operationId: body.operationId,
+          whenBusy: body.whenBusy,
+          whenIdle: "reject",
+        })
+      } catch (error) {
+        if (
+          error instanceof ConversationIdle ||
+          error instanceof ConversationBusy
+        )
+          return busy()
+        throw error
+      }
+      return this.#queueResponse(pi, conversation)
+    }
 
-  async #agentTurn(request: Request, claim: TurnClaim): Promise<Response> {
-    const body = (await request.json()) as Partial<AgentTurnBody>
-    const model = body.model
-    const prompt = body.prompt
-    if (!model?.apiKey || !model.modelId || !prompt) {
+    const [model, project, volume] = await Promise.all([
+      this.resolveModel(body.model),
+      this.loadProjectSettings(),
+      this.resolveSandbox(),
+    ])
+    if (!model)
       return Response.json(
         { message: "Choose a model in Settings." },
         { status: 400 }
       )
+    if (!conversation) {
+      const session = await this.#harness.sessions.create()
+      conversation = await this.#harness.conversation(session.id)
+      if (operationKey) await this.ctx.storage.put(operationKey, session.id)
     }
-    if (
-      !body.create &&
-      body.conversationId &&
-      (await this.#readDeletedConversations()).has(body.conversationId)
-    ) {
-      return Response.json({ message: "Session not found" }, { status: 404 })
+    const mode = body.mode ?? "agent"
+    const loop = durableLoopSettingsFromProject(project)
+    const config: TurnConfiguration = {
+      conversationId: String(conversation.id),
+      model: model.ref,
+      mode,
+      useDaytona: Boolean(volume),
+      loop,
+      prompt: body.prompt,
+      mcpServers: readMcpServers(project?.mcpServers) ?? [],
     }
-    claim.conversationId = body.create ? undefined : body.conversationId
-    claim.phase = "active"
-    this.#queue = { steering: [], followUp: [] }
-    const abortController = claim.abortController
-    // Without a sandbox the agent works in the built-in Durable Object store.
-    const turnMode: HostedToolMode = body.sandbox ? "sandbox" : "workspace"
-    let portChanged = false
-    if (body.sandbox) {
-      const connectionKey = sandboxConnectionKey(body.sandbox)
-      if (connectionKey !== this.#sandboxConnectionKey) {
-        const port = await openDaytonaSandboxPort(body.sandbox)
-        this.#port = port
-        this.#sandboxConnectionKey = connectionKey
-        portChanged = true
-      }
-      // Retry pending files on every sandbox turn, including a cached port.
-      // Never block the stream; the chain keeps handovers ordered.
-      const port = this.#port
-      this.#workspaceSync = this.#workspaceSync.then(() =>
-        this.#syncWorkspaceStore(port)
-      )
-    } else {
-      this.#sandboxConnectionKey = undefined
-      const store = this.#workspaceStore()
-      if (this.#port !== store) {
-        // Finish any handover before the store serves the agent again.
-        await this.#workspaceSync
-        this.#port = store
-        portChanged = true
-      }
-    }
-    this.#mode = turnMode
-    const modelRef = { provider: model.provider, modelId: model.modelId }
-    const models = modelsForAgentTurn(model)
-    const harness = await this.#ensureHarness(
-      turnMode,
+    const runtime = await this.#prepareRuntime(
+      config,
+      body.prompt,
+      project,
+      model.models,
+      volume
+    )
+    this.#runtime = runtime
+    await this.ctx.storage.put(turnKey, config)
+    await conversation.configure(
       {
-        models,
-        model: modelRef,
-        loop: body.loop,
-        extensions: body.extensions,
-        codemode: body.codemode,
-        mcpServers: body.mcpServers,
+        ...runtime.agent,
+        model: model.ref,
+        thinkingLevel:
+          requestedThinkingLevel(body.model) ?? loop.thinkingLevel ?? "off",
       },
-      model,
-      portChanged
+      context
     )
-    const onClientAbort = () => abortController.abort()
-    if (request.signal.aborted) {
-      abortController.abort()
-    } else {
-      request.signal.addEventListener("abort", onClientAbort, { once: true })
-    }
-    const encoder = new TextEncoder()
-    const readable = new ReadableStream<Uint8Array>({
-      start: async (controller) => {
-        const send = (event: ChatStreamEvent) => {
-          controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`))
-        }
-        const messageId = crypto.randomUUID()
-        const runId = crypto.randomUUID()
-        const diff = createDurableViewDiff()
-        const seenEntryIds = new Set<string>()
-        let baselined = false
-        let started = false
-        let streamedText = ""
-        let sessionId = body.conversationId
-          ? durableSessionId(body.conversationId)
-          : "durable:pending"
-        const streamedTools = new Map<string, ChatToolPart>()
-        const signal = abortController.signal
-        const flushClearedQueue = () => {
-          if (
-            this.#queue.steering.length > 0 ||
-            this.#queue.followUp.length > 0
-          ) {
-            this.#queue = { steering: [], followUp: [] }
-            send({ type: "queue", steering: [], followUp: [] })
-          }
-        }
-        try {
-          const result = await harness.runAgentTurn({
-            prompt,
-            conversationId: body.conversationId,
-            create: body.create === true,
-            whenBusy: body.whenBusy,
-            chatMode: body.mode,
-            model: {
-              provider: model.provider,
-              modelId: model.modelId,
-            },
-            signal,
-            onView: (view) => {
-              const activeConversationId = String(view.conversation.id)
-              claim.conversationId = activeConversationId
-              sessionId = durableSessionId(activeConversationId)
-              if (!started) {
-                started = true
-                send({
-                  type: "start",
-                  id: messageId,
-                  runId,
-                  sessionId,
-                  workspace: body.sandbox
-                    ? { toolsAvailable: true }
-                    : (body.workspace ?? {
-                        toolsAvailable: false,
-                        reason: "daytona_credential_required",
-                      }),
-                  ...thinkingLevelEvent(view),
-                })
-              }
-              const events = eventsFromConversationView(view, diff)
-              if (!baselined) {
-                for (const entry of view.entries) {
-                  seenEntryIds.add(String(entry.id))
-                }
-                baselined = true
-                return
-              }
-              let sawNewUserEntry = false
-              for (const entry of view.entries) {
-                const entryId = String(entry.id)
-                if (seenEntryIds.has(entryId)) continue
-                seenEntryIds.add(entryId)
-                if (entry.model?.some((message) => message.role === "user")) {
-                  sawNewUserEntry = true
-                }
-              }
-              if (sawNewUserEntry) {
-                flushClearedQueue()
-              }
-              for (const event of events) {
-                if (event.type === "delta") streamedText += event.text
-                if (
-                  event.type === "tool" &&
-                  typeof event.part.toolCallId === "string"
-                ) {
-                  streamedTools.set(event.part.toolCallId, event.part)
-                }
-                send(event)
-              }
-            },
-          })
-          flushClearedQueue()
-          send({
-            type: "done",
-            runId,
-            sessionId: durableSessionId(result.conversationId),
-            message: {
-              id: messageId,
-              role: "assistant",
-              parts: [
-                ...(streamedText
-                  ? [{ type: "text" as const, text: streamedText }]
-                  : []),
-                ...streamedTools.values(),
-              ],
-            },
-          })
-        } catch (error) {
-          if (error instanceof DOMException && error.name === "AbortError") {
-            flushClearedQueue()
-            send({
-              type: "done",
-              runId,
-              sessionId,
-              stopReason: "aborted",
-              message: {
-                id: messageId,
-                role: "assistant",
-                parts: [
-                  ...(streamedText
-                    ? [{ type: "text" as const, text: streamedText }]
-                    : []),
-                  ...streamedTools.values(),
-                ],
-              },
-            })
-            return
-          }
-          send({
-            type: "error",
-            message:
-              error instanceof Error ? error.message : "Agent turn failed",
-          })
-        } finally {
-          request.signal.removeEventListener("abort", onClientAbort)
-          controller.close()
-          this.#releaseTurn(claim)
-        }
-      },
+    const session = this.#harness.session(config.conversationId)
+    await session.submit(await runtime.expandPrompt(body.prompt), {
+      operationId: body.operationId,
+      whenBusy: "reject",
     })
-    claim.handedOff = true
-    return new Response(readable, {
-      headers: {
-        "Cache-Control": "no-cache",
-        "Content-Type": "application/x-ndjson; charset=utf-8",
-        "X-Content-Type-Options": "nosniff",
-      },
-    })
+    return hostedChatStream(
+      session,
+      conversation,
+      request.signal,
+      runtime.diagnostics
+    )
   }
 
-  /** Copies files the agent wrote in the built-in store onto the volume. */
-  async #syncWorkspaceStore(volume: HostedSandboxPort) {
-    try {
-      const result = await this.#workspaceStore().syncToVolume(volume)
-      if (result.conflicts.length > 0 || result.failed.length > 0) {
-        console.warn("[user-pi-durable] Workspace store sync:", {
-          copied: result.copied.length,
-          conflicts: result.conflicts,
-          failed: result.failed,
-        })
+  async #queueResponse(pi: Harness, conversation: Conversation) {
+    const inbox = await pi.snapshot(InboxDoc, conversation.id, context)
+    const pending = (inbox?.items ?? []).flatMap((item) =>
+      item.mode !== "write" && typeof item.content === "string"
+        ? [{ mode: item.mode, text: item.content }]
+        : []
+    )
+    return new Response(
+      JSON.stringify({
+        type: "queue",
+        steering: pending
+          .filter((item) => item.mode === "steer")
+          .map((item) => item.text),
+        followUp: pending
+          .filter((item) => item.mode === "followUp")
+          .map((item) => item.text),
+      }) + "\n",
+      {
+        headers: {
+          "Content-Type": "application/x-ndjson; charset=utf-8",
+          "Cache-Control": "no-store",
+        },
       }
-    } catch (error) {
-      console.error("[user-pi-durable] Workspace store sync failed:", error)
-    }
-  }
-
-  /** File operations for the Workspace panel when the user has no sandbox. */
-  async #workspaceFs(request: Request): Promise<Response> {
-    const body = (await request.json()) as Partial<WorkspaceFsRequest>
-    return handleWorkspaceFsRequest(this.#workspaceStore(), body)
-  }
-
-  async #listSessions(): Promise<Response> {
-    const harness = await this.#requireHarness()
-    const deleted = await this.#readDeletedConversations()
-    const sessions = (await harness.listConversations()).filter(
-      (session) => !deleted.has(session.id)
     )
+  }
+
+  async #stream(id: string | null, signal: AbortSignal) {
+    const conversation = await this.#conversation(id)
+    if (!conversation) return notFound()
+    const session = this.#harness.session(String(conversation.id))
+    const saved = await this.ctx.storage.get<TurnConfiguration>(turnKey)
+    return hostedChatStream(
+      session,
+      conversation,
+      signal,
+      saved?.conversationId === session.id
+        ? (this.#runtime?.diagnostics ?? [])
+        : []
+    )
+  }
+
+  async #newSession() {
+    const session = await this.#harness.sessions.create()
+    return Response.json({
+      session: { sessionId: durableSessionId(session.id) },
+      messages: [],
+    })
+  }
+
+  async #listSessions() {
+    const pi = await this.#harness.pi()
+    const deleted = await this.ctx.storage.get<Array<string>>(
+      deletedConversationsKey
+    )
+    const sessions: Array<HostedSessionSummary> = []
+    for (const session of await this.#harness.sessions.list()) {
+      if (deleted?.includes(session.id)) continue
+      const conversation = await pi.conversation(
+        Number(session.id) as ConversationId,
+        context
+      )
+      if (!conversation) continue
+      const summary = await summarizeHostedSession(conversation)
+      sessions.push({ id: session.id, ...summary })
+    }
     return Response.json({ sessions })
   }
 
-  async #deleteSession(conversationId: string | null): Promise<Response> {
-    if (!conversationId) {
-      return Response.json({ message: "Missing conversation" }, { status: 400 })
+  async #readSession(id: string | null) {
+    const conversation = await this.#conversation(id)
+    if (!conversation) return notFound()
+    return Response.json({
+      id,
+      messages: messagesFromEntries(await readHostedEntries(conversation)),
+    })
+  }
+
+  async #fork(id: string | null) {
+    if (await this.#activeConversation(await this.#harness.pi())) return busy()
+    const conversation = await this.#conversation(id)
+    if (!conversation) return notFound()
+    if (
+      (await conversation.entries({}, 1, undefined, context)).items.length === 0
+    ) {
+      return Response.json(
+        { message: "Conversation has no entries to fork." },
+        { status: 400 }
+      )
     }
-    const active = this.#gate
-    if (active?.kind === "turn" && active.conversationId === conversationId) {
-      active.abortController.abort()
-      await active.settled
-    }
-    const harness = await this.#requireHarness()
-    const existing = await harness.readConversation(conversationId)
-    const deleted = await this.#readDeletedConversations()
-    if (!existing && deleted.has(conversationId)) {
-      return Response.json({ deleted: true })
-    }
-    if (!existing) {
-      return Response.json({ message: "Session not found" }, { status: 404 })
-    }
-    deleted.add(conversationId)
-    await durableObjectKv(this.ctx.storage).put(DELETED_CONVERSATIONS_KEY, [
-      ...deleted,
-    ])
+    const forked = await this.#harness.sessions.fork(String(conversation.id))
+    return Response.json({
+      conversationId: forked.id,
+      sessionId: durableSessionId(forked.id),
+    })
+  }
+
+  async #abort(id: string | null) {
+    const active = await this.#activeConversation(await this.#harness.pi())
+    if (!active || (id && id !== String(active)))
+      return Response.json({ aborted: false })
+    const aborted = await this.#harness.session(String(active)).abort()
+    return Response.json({ aborted })
+  }
+
+  async #deleteSession(id: string | null) {
+    if (!id) return notFound()
+    const deleted =
+      (await this.ctx.storage.get<Array<string>>(deletedConversationsKey)) ?? []
+    if (deleted.includes(id)) return Response.json({ deleted: true })
+    const conversation = await this.#conversation(id)
+    if (!conversation) return notFound()
+    await this.#harness.session(id).abort()
+    await this.ctx.storage.put(deletedConversationsKey, [...deleted, id])
     return Response.json({ deleted: true })
   }
 
-  async #readSession(conversationId: string | null): Promise<Response> {
-    if (!conversationId) {
-      return Response.json({ message: "Missing conversation" }, { status: 400 })
-    }
-    if ((await this.#readDeletedConversations()).has(conversationId)) {
-      return Response.json({ message: "Session not found" }, { status: 404 })
-    }
-    const harness = await this.#requireHarness()
-    try {
-      const view = await harness.readConversation(conversationId)
-      if (!view) {
-        return Response.json({ message: "Session not found" }, { status: 404 })
-      }
-      return Response.json({
-        id: conversationId,
-        messages: messagesFromEntries(view.entries),
-      })
-    } catch (error) {
-      if (error instanceof DurableConversationMissing) {
-        return Response.json({ message: "Session not found" }, { status: 404 })
-      }
-      throw error
-    }
-  }
-
-  async #open(
-    mode: HostedToolMode,
-    options?: HostedHarnessOptions,
-    modelConfig?: DurableAgentModelConfig
-  ): Promise<OpenHostedHarness> {
-    this.#mode = mode
-    this.#options = options
-    this.#modelConfig = modelConfig
-    this.#loopKey = hostedHarnessKey(options ?? {})
-    const storage = await openDurableObjectSqliteStorage(this.ctx.storage)
-    this.#storage = storage
-    this.#harness = await openHostedHarness(storage, mode, this.#port, options)
-    return this.#harness
-  }
-
-  async #ensureHarness(
-    mode: HostedToolMode,
-    options: HostedHarnessOptions,
-    modelConfig: DurableAgentModelConfig,
-    portChanged: boolean
-  ): Promise<OpenHostedHarness> {
-    const loopKey = hostedHarnessKey(options)
-    if (
-      !portChanged &&
-      this.#harness !== undefined &&
-      this.#mode === mode &&
-      sameDurableModelConfig(this.#modelConfig, modelConfig) &&
-      this.#loopKey === loopKey
-    ) {
-      return this.#harness
-    }
-    return this.#open(mode, options, modelConfig)
-  }
-
-  /** Reopen with the last options so a restart keeps the turn's real models. */
-  async #reopen() {
-    await this.#open(this.#mode, this.#options, this.#modelConfig)
-    return this.#requireHarness()
-  }
-
-  #requireHarness() {
-    if (this.#harness === undefined) {
-      return Promise.reject(new Error("Pi Durable harness is not open"))
-    }
-    return Promise.resolve(this.#harness)
-  }
-
-  async #readDeletedConversations(): Promise<Set<string>> {
-    const stored = await durableObjectKv(this.ctx.storage).get<Array<string>>(
-      DELETED_CONVERSATIONS_KEY
+  async #isDeleted(id: string) {
+    const deleted = await this.ctx.storage.get<Array<string>>(
+      deletedConversationsKey
     )
-    return new Set(stored ?? [])
+    return deleted?.includes(id) ?? false
+  }
+
+  async #eraseAll() {
+    // Close any live work without recovering an evicted turn or loading its settings.
+    await this.#lifecycle.disableAlarms()
+    await this.#lifecycle.dispose()
+    await this.#workspaceSync
+    await this.ctx.storage.deleteAll()
+    this.#store = undefined
+    this.#runtime = undefined
+    this.#registry = createRegistry()
+    this.#harness = this.#newHarness()
+    this.#lifecycle = new Lifecycle(this).use(this.#harness)
+    return Response.json({ erased: true })
   }
 }
 
-const THINKING_LEVELS = new Set<ChatThinkingLevel>([
-  "off",
-  "minimal",
-  "low",
-  "medium",
-  "high",
-  "xhigh",
-  "max",
-])
-
-function createTurnClaim(): TurnClaim {
-  let resolveSettled = () => {}
-  const settled = new Promise<void>((resolve) => {
-    resolveSettled = resolve
-  })
-  let settledOnce = false
-  return {
-    kind: "turn",
-    phase: "pending",
-    conversationId: undefined,
-    handedOff: false,
-    abortController: new AbortController(),
-    settled,
-    settle: () => {
-      if (settledOnce) return
-      settledOnce = true
-      resolveSettled()
-    },
-  }
+function notFound() {
+  return Response.json({ message: "Session not found" }, { status: 404 })
 }
 
-function agentTurnBusyResponse(): Response {
+function busy() {
   return Response.json(
-    { message: "An agent turn is already in progress." },
+    { message: "An agent turn is already in progress or has just ended." },
     { status: 409 }
   )
 }
 
-function thinkingLevelEvent(view: {
-  docs?: Readonly<Record<string, unknown>>
-}): { thinkingLevel?: ChatThinkingLevel } {
-  const agent = view.docs?.["pi.agent"]
-  if (!agent || typeof agent !== "object" || Array.isArray(agent)) return {}
-  const level = (agent as { thinkingLevel?: unknown }).thinkingLevel
-  if (
-    typeof level !== "string" ||
-    !THINKING_LEVELS.has(level as ChatThinkingLevel)
-  ) {
-    return {}
+function requestedThinkingLevel(
+  model: ChatModelSelection | undefined
+): ChatThinkingLevel | undefined {
+  return typeof model === "object" ? model.thinkingLevel : undefined
+}
+
+const SESSION_SUMMARY_PAGE = 8
+const SESSION_COUNT_PAGE = 200
+const SESSION_FALLBACK_LABEL = "New chat"
+
+async function summarizeHostedSession(
+  conversation: Conversation
+): Promise<Omit<HostedSessionSummary, "id">> {
+  const [first, latest, messageCount] = await Promise.all([
+    conversation.entries(
+      { order: "ascending" },
+      SESSION_SUMMARY_PAGE,
+      undefined,
+      context
+    ),
+    conversation.entries({ order: "descending" }, 1, undefined, context),
+    countMessagesFromEntryPages<Cursor>((cursor) =>
+      conversation.entries(
+        { order: "ascending" },
+        SESSION_COUNT_PAGE,
+        cursor,
+        context
+      )
+    ),
+  ])
+  const messages = messagesFromEntries(first.items)
+  const textPart = messages
+    .find((message) => message.role === "user")
+    ?.parts.find((part) => part.type === "text")
+  const firstMessage =
+    textPart &&
+    "text" in textPart &&
+    typeof textPart.text === "string" &&
+    textPart.text.trim()
+      ? textPart.text
+      : SESSION_FALLBACK_LABEL
+  return {
+    firstMessage,
+    messageCount,
+    created: entryDate(first.items[0]),
+    modified: entryDate(latest.items[0] ?? first.items[0]),
   }
-  return { thinkingLevel: level as ChatThinkingLevel }
 }
 
-function modelsForAgentTurn(model: DurableAgentModelConfig) {
-  if (model.provider === "hosted") {
-    return hostedModels
+async function promptFromRecentHistory(
+  conversation: Conversation
+): Promise<string> {
+  const history = await conversation.entries(
+    { order: "descending" },
+    20,
+    undefined,
+    context
+  )
+  const lastPrompt = history.items
+    .flatMap((entry) => entry.model ?? [])
+    .find((message) => message.role === "user")?.content
+  return textPrompt(lastPrompt)
+}
+
+function textPrompt(content: unknown): string {
+  if (typeof content === "string") return content
+  if (!Array.isArray(content)) return ""
+  return content
+    .flatMap((part) => {
+      if (!part || typeof part !== "object") return []
+      if (
+        "type" in part &&
+        part.type === "text" &&
+        "text" in part &&
+        typeof part.text === "string"
+      ) {
+        return [part.text]
+      }
+      return []
+    })
+    .join("\n")
+}
+
+function entryDate(
+  entry: { model?: ReadonlyArray<{ timestamp?: number }> } | undefined
+) {
+  const timestamp = entry?.model?.[0]?.timestamp ?? Date.now()
+  return new Date(timestamp).toISOString()
+}
+
+function isHostedSandboxNotReady(error: unknown, depth = 0): boolean {
+  if (depth > 5) return false
+  if (error instanceof HostedSandboxNotReadyError) return true
+  if (error instanceof Error && error.message === "daytona_sandbox_not_ready") {
+    return true
   }
-  return createDurableModels(model)
-}
-
-function sandboxConnectionKey(connection: DurableSandboxConnection) {
-  return [
-    connection.sandboxId,
-    connection.apiUrl ?? "",
-    connection.target ?? "",
-  ].join("\0")
-}
-
-type DurableObjectKv = {
-  get: <T>(key: string) => Promise<T | undefined>
-  put: (key: string, value: unknown) => Promise<void>
-}
-
-function durableObjectKv(
-  storage: DurableObjectState["storage"]
-): DurableObjectKv {
-  return storage as unknown as DurableObjectKv
+  if (error !== null && typeof error === "object" && "cause" in error) {
+    return isHostedSandboxNotReady(
+      (error as { cause?: unknown }).cause,
+      depth + 1
+    )
+  }
+  return false
 }

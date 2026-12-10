@@ -2,34 +2,26 @@ import { isCloudflareDeployment } from "@/lib/deployment/environment"
 import { withAuthorizedChatSessionRequest } from "@/lib/pi/chat-runtime/session-request"
 import { isLegacyChatSession } from "@/lib/pi/durable/durable-session"
 import { abortHostedAgentTurn } from "@/lib/pi/durable/hosted-agent-turn"
-import {
-  abortActiveSession,
-  hasLiveSessionRuntime,
-  notLiveSessionResponse,
-} from "@/lib/pi/server"
+import { abortActiveSession } from "@/lib/pi/server"
 
 export async function abortChatHandler(request: Request) {
   return withAuthorizedChatSessionRequest(
     request,
     async ({ log, metadata, userId }) => {
       log.info({ sessionId: metadata.sessionId }, "abort request received")
-      if (isCloudflareDeployment() && !isLegacyChatSession(metadata)) {
+      if (isCloudflareDeployment()) {
         if (!userId) {
           return Response.json({ message: "Unauthorized" }, { status: 401 })
         }
-        const response = await abortHostedAgentTurn(userId)
+        if (isLegacyChatSession(metadata))
+          return Response.json({ aborted: false })
+        const response = await abortHostedAgentTurn(userId, metadata.sessionId)
         if (!response.ok) {
           return response
         }
         const body = (await response.json()) as { aborted?: boolean }
         log.info({ aborted: body.aborted ?? false }, "abort request completed")
         return Response.json({ aborted: body.aborted ?? false })
-      }
-      if (
-        isCloudflareDeployment() &&
-        !hasLiveSessionRuntime({ ...metadata, userId })
-      ) {
-        return notLiveSessionResponse()
       }
       const aborted = await abortActiveSession({ ...metadata, userId })
       log.info({ aborted }, "abort request completed")

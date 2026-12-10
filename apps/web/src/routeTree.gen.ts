@@ -31,6 +31,7 @@ import { Route as ApiChatRunsRouteImport } from './routes/api/chat/runs'
 import { Route as ApiChatSessionRouteImport } from './routes/api/chat/session'
 import { Route as ApiChatSessionsRouteImport } from './routes/api/chat/sessions'
 import { Route as ApiChatSettingsRouteImport } from './routes/api/chat/settings'
+import { Route as ApiChatStreamRouteImport } from './routes/api/chat/stream'
 import { Route as ApiSandboxPreviewRouteImport } from './routes/api/sandbox/preview'
 import { Route as ApiSandboxSettingsRouteImport } from './routes/api/sandbox/settings'
 import { Route as ApiWebhooksDaytonaRouteImport } from './routes/api/webhooks/daytona'
@@ -153,6 +154,11 @@ const ApiChatSettingsRoute = ApiChatSettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => ApiChatRoute,
 } as any)
+const ApiChatStreamRoute = ApiChatStreamRouteImport.update({
+  id: '/stream',
+  path: '/stream',
+  getParentRoute: () => ApiChatRoute,
+} as any)
 const ApiSandboxPreviewRoute = ApiSandboxPreviewRouteImport.update({
   id: '/api/sandbox/preview',
   path: '/api/sandbox/preview',
@@ -232,6 +238,7 @@ export interface FileRoutesByFullPath {
   '/api/chat/session': typeof ApiChatSessionRoute
   '/api/chat/sessions': typeof ApiChatSessionsRoute
   '/api/chat/settings': typeof ApiChatSettingsRoute
+  '/api/chat/stream': typeof ApiChatStreamRoute
   '/api/sandbox/preview': typeof ApiSandboxPreviewRoute
   '/api/sandbox/settings': typeof ApiSandboxSettingsRoute
   '/api/webhooks/daytona': typeof ApiWebhooksDaytonaRoute
@@ -267,6 +274,7 @@ export interface FileRoutesByTo {
   '/api/chat/session': typeof ApiChatSessionRoute
   '/api/chat/sessions': typeof ApiChatSessionsRoute
   '/api/chat/settings': typeof ApiChatSettingsRoute
+  '/api/chat/stream': typeof ApiChatStreamRoute
   '/api/sandbox/preview': typeof ApiSandboxPreviewRoute
   '/api/sandbox/settings': typeof ApiSandboxSettingsRoute
   '/api/webhooks/daytona': typeof ApiWebhooksDaytonaRoute
@@ -303,6 +311,7 @@ export interface FileRoutesById {
   '/api/chat/session': typeof ApiChatSessionRoute
   '/api/chat/sessions': typeof ApiChatSessionsRoute
   '/api/chat/settings': typeof ApiChatSettingsRoute
+  '/api/chat/stream': typeof ApiChatStreamRoute
   '/api/sandbox/preview': typeof ApiSandboxPreviewRoute
   '/api/sandbox/settings': typeof ApiSandboxSettingsRoute
   '/api/webhooks/daytona': typeof ApiWebhooksDaytonaRoute
@@ -340,6 +349,7 @@ export interface FileRouteTypes {
     | '/api/chat/session'
     | '/api/chat/sessions'
     | '/api/chat/settings'
+    | '/api/chat/stream'
     | '/api/sandbox/preview'
     | '/api/sandbox/settings'
     | '/api/webhooks/daytona'
@@ -375,6 +385,7 @@ export interface FileRouteTypes {
     | '/api/chat/session'
     | '/api/chat/sessions'
     | '/api/chat/settings'
+    | '/api/chat/stream'
     | '/api/sandbox/preview'
     | '/api/sandbox/settings'
     | '/api/webhooks/daytona'
@@ -410,6 +421,7 @@ export interface FileRouteTypes {
     | '/api/chat/session'
     | '/api/chat/sessions'
     | '/api/chat/settings'
+    | '/api/chat/stream'
     | '/api/sandbox/preview'
     | '/api/sandbox/settings'
     | '/api/webhooks/daytona'
@@ -598,6 +610,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiChatSettingsRouteImport
       parentRoute: typeof ApiChatRoute
     }
+    '/api/chat/stream': {
+      id: '/api/chat/stream'
+      path: '/stream'
+      fullPath: '/api/chat/stream'
+      preLoaderRoute: typeof ApiChatStreamRouteImport
+      parentRoute: typeof ApiChatRoute
+    }
     '/api/sandbox/preview': {
       id: '/api/sandbox/preview'
       path: '/api/sandbox/preview'
@@ -707,6 +726,7 @@ interface ApiChatRouteChildren {
   ApiChatSessionRoute: typeof ApiChatSessionRoute
   ApiChatSessionsRoute: typeof ApiChatSessionsRoute
   ApiChatSettingsRoute: typeof ApiChatSettingsRoute
+  ApiChatStreamRoute: typeof ApiChatStreamRoute
 }
 
 const ApiChatRouteChildren: ApiChatRouteChildren = {
@@ -726,6 +746,7 @@ const ApiChatRouteChildren: ApiChatRouteChildren = {
   ApiChatSessionRoute: ApiChatSessionRoute,
   ApiChatSessionsRoute: ApiChatSessionsRoute,
   ApiChatSettingsRoute: ApiChatSettingsRoute,
+  ApiChatStreamRoute: ApiChatStreamRoute,
 }
 
 const ApiChatRouteWithChildren =

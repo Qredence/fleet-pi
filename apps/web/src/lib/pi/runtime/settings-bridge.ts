@@ -15,6 +15,7 @@ import {
   hotReloadActiveRuntimes,
   hotReloadActiveRuntimesForUser,
 } from "./hot-reload"
+import { protectHostedMcpServers, readMcpServers } from "./mcp-settings"
 import {
   PROJECT_SETTINGS_PATH,
   projectSettingsPath,
@@ -81,7 +82,7 @@ export async function updateChatSettings(
     patchProjectSettingsOverrides(currentOverrides, parsedUpdate)
   )
   const migrated = await prepareProjectSettingsOverridesForPersist(
-    patchedOverrides,
+    prepareHostedMcpSettings(patchedOverrides, currentOverrides),
     options?.userId
   )
   const toPersist = prepareProjectSettingsForPersist(migrated.overrides)
@@ -119,7 +120,7 @@ export async function saveProjectSettingsOverrides(
 ) {
   const settingsPath = projectSettingsPath(context.projectRoot)
   const migrated = await prepareProjectSettingsOverridesForPersist(
-    overrides,
+    prepareHostedMcpSettings(overrides, overrides),
     options?.userId
   )
   const toPersist = prepareProjectSettingsForPersist(migrated.overrides)
@@ -220,6 +221,7 @@ export function patchProjectSettingsOverrides(
     next.mcpServers = update.mcpServers.map((server) => ({
       name: server.name,
       url: server.url,
+      ...(server.protocol && { protocol: server.protocol }),
       ...(server.headers ? { headers: { ...server.headers } } : {}),
     }))
   }
@@ -369,27 +371,27 @@ function parseCodemodeSetting(
 function parseMcpServersSetting(
   value: unknown
 ): ChatPiSettings["mcpServers"] | undefined {
-  if (!Array.isArray(value)) return undefined
-  return value.flatMap((item) => {
-    if (!isRecord(item)) return []
-    if (typeof item.name !== "string" || typeof item.url !== "string") {
-      return []
-    }
-    const headers = isRecord(item.headers)
-      ? Object.fromEntries(
-          Object.entries(item.headers).filter(
-            (entry): entry is [string, string] => typeof entry[1] === "string"
-          )
-        )
-      : undefined
-    return [
-      {
-        name: item.name,
-        url: item.url,
-        ...(headers && Object.keys(headers).length > 0 ? { headers } : {}),
-      },
-    ]
-  })
+  return readMcpServers(value)?.map(({ name, url, protocol, headers }) => ({
+    name,
+    url,
+    ...(protocol && { protocol }),
+    ...(!usesDatabaseBackedProjectSettings() && headers && { headers }),
+  }))
+}
+
+function prepareHostedMcpSettings(
+  overrides: Record<string, unknown>,
+  previous: Record<string, unknown>
+) {
+  const servers = readMcpServers(overrides.mcpServers)
+  if (!servers || !usesDatabaseBackedProjectSettings()) return overrides
+  return {
+    ...overrides,
+    mcpServers: protectHostedMcpServers(
+      servers,
+      readMcpServers(previous.mcpServers) ?? []
+    ),
+  }
 }
 
 function assignString(

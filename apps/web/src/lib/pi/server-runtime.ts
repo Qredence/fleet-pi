@@ -151,21 +151,6 @@ export function retainPiRuntime(runtime: AgentSessionRuntime, userId?: string) {
   }
 }
 
-export function hasLiveSessionRuntime(metadata: ChatRuntimeMetadata) {
-  return Boolean(findRuntimeRecord(metadata))
-}
-
-export function notLiveSessionResponse() {
-  return Response.json(
-    {
-      error: "not-live",
-      aborted: false,
-      message: "This isolate has no live session for that chat.",
-    },
-    { status: 409 }
-  )
-}
-
 export async function abortActiveSession(metadata: ChatRuntimeMetadata) {
   const active = findRuntimeRecord(metadata)
   if (!active) return false
@@ -400,6 +385,9 @@ async function resolveDaytonaWorkspaceForUser(
   context: AppRuntimeContext,
   metadata: ChatRuntimeMetadata
 ): Promise<{ enabled: boolean; warmUp: Promise<unknown> | undefined }> {
+  if (isHostedDeployment()) {
+    return { enabled: false, warmUp: undefined }
+  }
   const daytonaApiKey = await resolveDaytonaRuntimeApiKey(metadata.userId)
   const enabled = isDaytonaEnabled(metadata.userId, daytonaApiKey)
   if (!enabled || context.workspaceFS || !metadata.userId) {

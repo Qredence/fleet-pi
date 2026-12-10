@@ -17,7 +17,7 @@ import { SANDBOX_WORKSPACE_ROOT } from "./sandbox-prepare"
 import { resolveDaytonaToolUser } from "./tool-context"
 
 import type { ResolveReadySandboxDeps } from "./resolve-ready-sandbox"
-import type { Sandbox } from "@daytona/sdk"
+import type { Sandbox } from "@daytona/sdk/v2"
 
 const HOST_WRITE_REFUSED =
   "Private workspace writes need your Daytona sandbox. Chat and settings still work without it."

@@ -65,6 +65,7 @@ describe("hosted package install", () => {
         agentDir: join(root, "agent"),
         cwd: root,
         modelRuntime: {
+          getError: () => undefined,
           refresh: vi.fn(() => Promise.resolve()),
           unregisterProvider: vi.fn(),
           getRegisteredProviderIds: vi.fn(() => []),

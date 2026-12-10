@@ -10,7 +10,7 @@ import {
 } from "../resource-cache-path"
 import { createSandboxReadOperations } from "../sandbox-operations"
 
-import type { Sandbox } from "@daytona/sdk"
+import type { Sandbox } from "@daytona/sdk/v2"
 
 vi.mock("../client", () => ({ downloadFile: vi.fn(), listFiles: vi.fn() }))
 afterEach(() => vi.clearAllMocks())

@@ -4,7 +4,6 @@ import {
   captureChatSessionStarted,
   captureConversationSaved,
   identifyAnalyticsUser,
-  isAnalyticsEnabled,
   resetAnalytics,
 } from "../posthog"
 
@@ -24,13 +23,12 @@ describe("posthog analytics", () => {
 
   it("stays disabled and never captures when no key is configured", () => {
     // No VITE_PUBLIC_POSTHOG_KEY is set in the test env, so analytics is off.
-    expect(isAnalyticsEnabled()).toBe(false)
-
     captureChatSessionStarted({ promptLength: 12, sessionId: "s1" })
     captureConversationSaved({ messageCount: 4, sessionId: "s1" })
     identifyAnalyticsUser({ id: "u1", email: "a@b.co" })
     resetAnalytics()
 
+    expect(posthogMock.init).not.toHaveBeenCalled()
     expect(posthogMock.capture).not.toHaveBeenCalled()
     expect(posthogMock.identify).not.toHaveBeenCalled()
     expect(posthogMock.reset).not.toHaveBeenCalled()

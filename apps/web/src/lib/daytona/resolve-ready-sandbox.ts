@@ -1,3 +1,4 @@
+import { isHostedDeployment } from "../deployment/environment"
 import { resolveDaytonaRuntimeApiKey } from "../pi/runtime/user-provider-secrets"
 
 import { resolveUserSandboxContext } from "./resolve-user-sandbox-context"
@@ -28,6 +29,15 @@ export async function resolveReadySandbox(
   userId: string,
   deps: ResolveReadySandboxDeps = {}
 ): Promise<ReadySandbox> {
+  if (isHostedDeployment() && deps.startWarmUp === undefined) {
+    const cached = getCachedUserSandbox(userId)
+    if (cached) return { status: "ready", handle: cached }
+    const inFlight = getInFlightUserSandbox(userId)
+    const timeoutMs = deps.timeoutMs ?? SANDBOX_WARMUP_TIMEOUT_MS
+    if (inFlight) return settleHandle(inFlight, timeoutMs)
+    return { status: "missing" }
+  }
+
   const cached = getCachedUserSandbox(userId)
   if (cached) return { status: "ready", handle: cached }
 

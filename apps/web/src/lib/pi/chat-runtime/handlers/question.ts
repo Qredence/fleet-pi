@@ -4,7 +4,9 @@ import {
   enforceChatSessionOwnership,
   withAuthenticatedChatRequest,
 } from "@/lib/auth/chat-api-auth"
+import { isCloudflareDeployment } from "@/lib/deployment/environment"
 import { createRequestLogger } from "@/lib/logger"
+import { isLegacyChatSession } from "@/lib/pi/durable/durable-session"
 import { answerChatQuestion } from "@/lib/pi/server"
 import { ChatQuestionAnswerRequestSchema } from "@workspace/pi-protocol/chat-protocol.zod"
 
@@ -19,6 +21,12 @@ export async function questionChatHandler(request: Request) {
       withAuthenticatedChatRequest(request, async ({ userId }) => {
         resolveAppRuntimeContext()
         const body = ChatQuestionAnswerRequestSchema.parse(await request.json())
+        if (isCloudflareDeployment() && isLegacyChatSession(body)) {
+          return Response.json(
+            { ok: false, message: "Archived chats are read-only." },
+            { status: 409 }
+          )
+        }
         const ownership = await enforceChatSessionOwnership({
           sessionId: body.sessionId,
           sessionFile: body.sessionFile,

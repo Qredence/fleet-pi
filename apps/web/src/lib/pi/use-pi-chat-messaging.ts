@@ -6,8 +6,12 @@ import {
   captureConversationSaved,
 } from "@/lib/analytics/posthog"
 
+import { ChatRequestError } from "./chat-fetch"
 import { createTextMessage } from "./chat-message-helpers"
-import { applyChatStreamEvent } from "./chat-stream-state"
+import {
+  DAYTONA_SANDBOX_NOT_READY_MESSAGE,
+  applyChatStreamEvent,
+} from "./chat-stream-state"
 import { hostedWhenBusy } from "./hosted-busy-delivery"
 import { failChatRequest } from "./use-pi-chat-forbidden-session"
 
@@ -18,6 +22,7 @@ import type { ChatStateSetters } from "./use-pi-chat-forbidden-session"
 import type {
   ChatMode,
   ChatModelSelection,
+  ChatRequest,
   ChatSessionMetadata,
   ChatStreamEvent,
 } from "@workspace/pi-protocol/chat-protocol"
@@ -103,7 +108,14 @@ export function usePiChatMessaging({
 
       if (event.type === "done") {
         setStatus("ready")
-        void refreshSessions()
+        void refreshSessions().catch(() => undefined)
+      }
+      if (event.type === "snapshot") {
+        setError(event.failure ? new Error(event.failure) : null)
+        setStatus(
+          event.isRunning ? "streaming" : event.failure ? "error" : "ready"
+        )
+        if (!event.isRunning) void refreshSessions().catch(() => undefined)
       }
     },
     [
@@ -114,12 +126,72 @@ export function usePiChatMessaging({
       refreshSessions,
       sessionMetadataRef,
       setActivityLabelSynced,
+      setError,
       setMessagesSynced,
       setPlanLabelSynced,
       setQueueSynced,
       setSessionMetadataSynced,
       setStatus,
     ]
+  )
+
+  const observeHostedSession = useCallback(
+    async (sessionId: string, signal: AbortSignal, request?: ChatRequest) => {
+      const assistantId = { current: null as string | null }
+      const progress = { acknowledged: false, settled: false }
+      const cancelled = () => signal.aborted
+      const onEvent = (event: ChatStreamEvent) => {
+        if (cancelled()) return
+        handleStreamEvent(event, assistantId)
+        if (event.type === "snapshot") {
+          progress.acknowledged = true
+          progress.settled = !event.isRunning
+        }
+      }
+
+      let sandboxRetryDeadline: number | undefined
+      let reconnectAttempt = 0
+      while (!cancelled()) {
+        try {
+          if (request && !progress.acknowledged) {
+            // A lost response can race admission. Retry with the same operation ID.
+            await client.streamMessage(request, onEvent, signal)
+          } else {
+            await client.attachSession(sessionId, onEvent, signal)
+          }
+          sandboxRetryDeadline = undefined
+          if (progress.settled || cancelled()) return
+        } catch (error) {
+          if (progress.settled || cancelled()) return
+          if (
+            error instanceof ChatRequestError &&
+            error.status < 500 &&
+            error.status !== 429
+          ) {
+            throw error
+          }
+          if (isDaytonaSandboxNotReady(error)) {
+            sandboxRetryDeadline ??= Date.now() + SANDBOX_NOT_READY_RETRY_MS
+            if (Date.now() >= sandboxRetryDeadline) throw error
+            setActivityLabelSynced(DAYTONA_SANDBOX_NOT_READY_MESSAGE)
+            await waitForReconnect(signal, 1_000)
+            continue
+          }
+          reconnectAttempt += 1
+          if (reconnectAttempt >= 4) throw error
+          setActivityLabelSynced("Reconnecting to hosted chat…")
+          await waitForReconnect(signal, 250 * reconnectAttempt)
+          continue
+        }
+        reconnectAttempt += 1
+        if (reconnectAttempt >= 4) break
+        setActivityLabelSynced("Reconnecting to hosted chat…")
+        await waitForReconnect(signal, 250 * reconnectAttempt)
+      }
+      if (!cancelled())
+        throw new Error("Chat disconnected. Reopen this chat to reconnect.")
+    },
+    [client, handleStreamEvent, setActivityLabelSynced]
   )
 
   const queueFollowUp = useCallback(
@@ -129,7 +201,8 @@ export function usePiChatMessaging({
       behavior: "steer" | "followUp"
     ) => {
       const userMessage = createTextMessage("user", trimmed)
-      setMessagesSynced((current) => [...current, userMessage])
+      if (!hostedAgentOnly)
+        setMessagesSynced((current) => [...current, userMessage])
       setError(null)
 
       const controller = new AbortController()
@@ -145,6 +218,7 @@ export function usePiChatMessaging({
             sessionFile: sessionMetadataRef.current.sessionFile,
             sessionId: sessionMetadataRef.current.sessionId,
             streamingBehavior: behavior,
+            operationId: hostedAgentOnly ? crypto.randomUUID() : undefined,
           },
           (event) => {
             if (event.type === "queue") {
@@ -174,6 +248,7 @@ export function usePiChatMessaging({
     [
       client,
       followUpAbortRef,
+      hostedAgentOnly,
       model,
       sessionMetadataRef,
       setActivityLabelSynced,
@@ -186,7 +261,12 @@ export function usePiChatMessaging({
   const sendMessage = useCallback(
     async ({ text, mode: requestedMode, planAction }: SendMessageInput) => {
       const trimmed = text.trim()
-      if (!trimmed || status === "submitted") return
+      if (
+        !trimmed ||
+        status === "submitted" ||
+        sessionMetadataRef.current.archived
+      )
+        return
       const requestMode = requestedMode ?? mode
 
       if (status === "streaming") {
@@ -225,20 +305,32 @@ export function usePiChatMessaging({
       const assistantIdRef = { current: null as string | null }
 
       try {
-        await client.streamMessage(
-          {
-            message: trimmed,
-            model,
-            mode: requestMode,
-            planAction,
-            sessionFile: sessionMetadataRef.current.sessionFile,
-            sessionId: sessionMetadataRef.current.sessionId,
-          },
-          (event) => handleStreamEvent(event, assistantIdRef),
-          controller.signal
-        )
-
-        setStatus("ready")
+        if (hostedAgentOnly && !sessionMetadataRef.current.sessionId) {
+          const created = await client.createSession(controller.signal)
+          if (controller.signal.aborted) return
+          setSessionMetadataSynced(created.session)
+        }
+        const request: ChatRequest = {
+          message: trimmed,
+          model,
+          mode: requestMode,
+          planAction,
+          sessionFile: sessionMetadataRef.current.sessionFile,
+          sessionId: sessionMetadataRef.current.sessionId,
+        }
+        if (hostedAgentOnly && request.sessionId) {
+          await observeHostedSession(request.sessionId, controller.signal, {
+            ...request,
+            operationId: crypto.randomUUID(),
+          })
+        } else {
+          await client.streamMessage(
+            request,
+            (event) => handleStreamEvent(event, assistantIdRef),
+            controller.signal
+          )
+          setStatus("ready")
+        }
         captureConversationSaved({
           messageCount: messagesRef.current.length,
           sessionId: sessionMetadataRef.current.sessionId,
@@ -264,17 +356,43 @@ export function usePiChatMessaging({
       messagesRef,
       mode,
       model,
+      observeHostedSession,
       queueFollowUp,
       recoverFromForbiddenSession,
       sessionMetadataRef,
       setActivityLabelSynced,
       setError,
       setMessagesSynced,
+      setSessionMetadataSynced,
       setStatus,
       status,
       steeringMode,
     ]
   )
 
-  return { handleStreamEvent, queueFollowUp, sendMessage }
+  return { handleStreamEvent, queueFollowUp, sendMessage, observeHostedSession }
+}
+
+const SANDBOX_NOT_READY_RETRY_MS = 90_000
+
+function isDaytonaSandboxNotReady(error: unknown): boolean {
+  return (
+    error instanceof ChatRequestError &&
+    error.status === 503 &&
+    error.body.includes("daytona_sandbox_not_ready")
+  )
+}
+
+function waitForReconnect(signal: AbortSignal, delayMs: number): Promise<void> {
+  if (signal.aborted) return Promise.resolve()
+  return new Promise((resolve) => {
+    const timer = setTimeout(finish, delayMs)
+    signal.addEventListener("abort", finish, { once: true })
+
+    function finish() {
+      clearTimeout(timer)
+      signal.removeEventListener("abort", finish)
+      resolve()
+    }
+  })
 }

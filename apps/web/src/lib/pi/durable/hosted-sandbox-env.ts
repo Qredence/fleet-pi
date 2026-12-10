@@ -1,6 +1,6 @@
 import { FileError, err, ok } from "@earendil-works/pi-durable/env"
 
-import type { Context } from "@earendil-works/chord"
+import type { Context } from "@earendil-works/chord/context"
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env"
 
 export type HostedCommandResult = {
@@ -35,6 +35,7 @@ const unsupportedFileMethods = [
   "appendFile",
   "truncateFile",
   "flushFile",
+  "flushDir",
   "renameFile",
   "fileInfo",
   "listDir",
@@ -52,10 +53,7 @@ function unsupported(method: string) {
   return () => Promise.resolve(err(new FileError("not_supported", method)))
 }
 
-/**
- * One execution environment for every hosted tool. Daytona and the scripted
- * echo both implement `HostedSandboxPort`, so replay sees the same shell.
- */
+/** Exposes the selected workspace's file and shell operations to Pi tools. */
 export function createHostedExecutionEnv(
   id: string,
   port: HostedSandboxPort

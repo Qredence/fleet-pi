@@ -1,6 +1,6 @@
 # Deployment
 
-Cloudflare Workers is the primary host. The `fleet-pi-web` Worker serves the web UI, Settings, and catalog APIs. New hosted Agent turns stream from the signed-in user's Durable Object (`UserPiDurable`). That object's SQLite storage is the transcript. The Daytona volume holds the harness and artifacts. Neon keeps Managed Auth, `pi_user_settings`, and an optional session projection. There is no Neon Object Storage bucket and no R2 binding.
+Cloudflare Workers is the primary host. The `fleet-pi-web` Worker serves the web UI and APIs. Each signed-in user's `UserPiDurable` object runs Cloudflare Agents SDK `PiHarness` and stores hosted transcripts in SQLite. Daytona stores workspace files and artifacts. Neon supplies Managed Auth, per-user settings and credentials, the AI Gateway, and read-only pre-Durable chat history.
 
 Vercel is not a deployment target; `docs/adr/0002-vercel-neon-deployment-trust-zones.md` records that earlier host.
 
@@ -57,7 +57,7 @@ branch pin is gitignored.
 
 Users need BYOK `daytona` in `pi_user_providers`. Do **not** set org `DAYTONA_API_KEY` for end-user sandboxes on Cloudflare.
 
-Optional: `DAYTONA_TARGET`, `DAYTONA_API_URL`, `DAYTONA_WEBHOOK_SECRET`, `FLEET_PI_REPOSITORY_URL`
+Optional: `DAYTONA_WEBHOOK_SECRET`, `FLEET_PI_REPOSITORY_URL`
 
 ## Cloudflare Workers (`apps/web/wrangler.jsonc`)
 
@@ -69,8 +69,10 @@ Worker `fleet-pi-web` via the official `@cloudflare/vite-plugin` and
   which enables the Cloudflare plugin in `vite.config.ts`). Local workerd
   preview: `pnpm --filter web preview:cloudflare` with secrets in
   `apps/web/.dev.vars` (gitignored).
-- Deploy: `pnpm --filter web deploy:cloudflare` (or the `Cloudflare Workers`
-  workflow on `main`) → `https://fleet-pi-web.<account-subdomain>.workers.dev`.
+- Production deploy is the CircleCI `deploy-production` job on `main`. It
+  deploys the private `fleet-pi-codemode` Worker, then `fleet-pi-web`.
+  `pnpm --filter web deploy:cloudflare` updates only `fleet-pi-web` and must
+  not be used to ship production.
 - PR previews: label `cloudflare-preview` runs `wrangler preview` (not
   `versions upload`) with secrets scoped to the Neon branch
   `preview/pr-<number>` on `vars.NEON_PROJECT_ID` (soft-art). CI refuses
@@ -163,9 +165,11 @@ CircleCI is the only **production** deployer. One pipeline owns the
 
 - `deploy-readiness` runs on every push, with the same prod-shaped and
   preview-shaped `verify-deployment-readiness` placeholders as the GitHub Actions
-  release gate. It needs no credentials; the migration probes self-skip.
+  release gate. It also runs the Durable Object tests and builds the private
+  Code Mode Worker. It needs no credentials. The migration probes self-skip.
 - `deploy-production` runs automatically on `main` once `deploy-readiness`
-  passes, rebuilds, runs `wrangler deploy`, and records a deployment in the
+  passes. It deploys the private `fleet-pi-codemode` Worker first, deploys
+  `fleet-pi-web` with the `pi-storage-v3` version tag, and records the deployment in the
   Deploys UI (`fleet-pi-web` in `production`, version = short SHA) with
   `circleci run release plan/update`. It needs the `fleet-pi-deploy` context:
   `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `VITE_NEON_AUTH_URL`.
@@ -181,7 +185,9 @@ app that silently falls back to local anonymous auth.
 
 GitHub Actions keeps **preview** deploys only
 (`.github/workflows/cloudflare.yml`, PRs labelled `cloudflare-preview`). PR
-previews and Neon preview branches stay entirely on GitHub Actions.
+previews each deploy a private `fleet-pi-codemode-pr-<number>` Worker and
+bind that preview to it. They use their own Durable Object namespace and Neon
+preview branch.
 
 `.github/workflows/neon_workflow.yml` manages one Neon preview branch per same-repo PR (Dependabot and fork PRs are skipped; they have no secrets):
 

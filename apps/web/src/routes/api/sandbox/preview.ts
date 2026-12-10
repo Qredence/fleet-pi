@@ -50,7 +50,7 @@ export const Route = createFileRoute("/api/sandbox/preview")({
         }
 
         try {
-          const preview = await handle.sandbox.getPreviewLink(port)
+          const preview = await handle.sandbox.ports.previewLink(port)
           return Response.json({
             url: preview.url,
             token: preview.token,

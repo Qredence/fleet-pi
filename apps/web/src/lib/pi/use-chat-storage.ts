@@ -38,10 +38,14 @@ export function useChatStorage() {
   const setSessionMetadata = useCallback(
     (metadata: ChatSessionMetadata, modeOverride?: ChatMode) => {
       const scope = getChatSessionScope(modeOverride ?? modeRef.current)
-      setSessionMetadataByScope((current) => ({
-        ...current,
-        [scope]: metadata,
-      }))
+      setSessionMetadataByScope((current) => {
+        const next = {
+          ...(hasBrowserStorage() ? readStoredBrowserSessions() : current),
+          [scope]: metadata,
+        }
+        storeBrowserSessions(next)
+        return next
+      })
     },
     []
   )
@@ -59,10 +63,6 @@ export function useChatStorage() {
   }, [mode])
 
   useEffect(() => {
-    storeBrowserSessions(sessionMetadataByScope)
-  }, [sessionMetadataByScope])
-
-  useEffect(() => {
     if (!hasHydratedMode) return
     storeMode(mode)
   }, [hasHydratedMode, mode])
@@ -77,6 +77,11 @@ export function useChatStorage() {
 
 export function getChatSessionScope(mode: ChatMode): ChatSessionScope {
   return mode === "harness" ? "harness" : "normal"
+}
+
+function hasBrowserStorage() {
+  // oxlint-disable-next-line typescript/no-unnecessary-condition -- `window` and `localStorage` are absent during SSR; the DOM lib types do not model that.
+  return typeof window !== "undefined" && Boolean(window.localStorage)
 }
 
 function readStoredBrowserSessions(): StoredChatSessions {

@@ -2,6 +2,8 @@
 import { act, renderHook } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 
+import { ChatRequestError } from "../chat-fetch"
+import { DAYTONA_SANDBOX_NOT_READY_MESSAGE } from "../chat-stream-state"
 import { usePiChatMessaging } from "../use-pi-chat-messaging"
 
 import type { ChatClient } from "../chat-client"
@@ -23,7 +25,10 @@ function deferredSignal() {
   }
 }
 
-function renderMessaging(streamMessage: ChatClient["streamMessage"]) {
+function renderMessaging(
+  streamMessage: ChatClient["streamMessage"],
+  attachSession?: ChatClient["attachSession"]
+) {
   const abortRef: MutableRefObject<AbortController | null> = { current: null }
   const followUpAbortRef: MutableRefObject<AbortController | null> = {
     current: null,
@@ -35,7 +40,8 @@ function renderMessaging(streamMessage: ChatClient["streamMessage"]) {
   const queueRef: MutableRefObject<QueueState> = {
     current: { followUp: [], steering: [] },
   }
-  const client = { streamMessage } as ChatClient
+  const client = { streamMessage, attachSession } as ChatClient
+  const setActivityLabelSynced = vi.fn()
 
   const hook = renderHook(() =>
     usePiChatMessaging({
@@ -51,7 +57,7 @@ function renderMessaging(streamMessage: ChatClient["streamMessage"]) {
       recoverFromForbiddenSession: () => Promise.resolve(),
       refreshSessions: () => Promise.resolve(),
       sessionMetadataRef,
-      setActivityLabelSynced: vi.fn(),
+      setActivityLabelSynced,
       setError: vi.fn(),
       setMessagesSynced: vi.fn(),
       setPlanLabelSynced: vi.fn(),
@@ -62,8 +68,211 @@ function renderMessaging(streamMessage: ChatClient["streamMessage"]) {
     })
   )
 
-  return { ...hook, abortRef, followUpAbortRef }
+  return { ...hook, abortRef, followUpAbortRef, setActivityLabelSynced }
 }
+
+it("keeps a completed hosted snapshot if the transport errors before EOF", async () => {
+  const attachSession = vi.fn<ChatClient["attachSession"]>(
+    async (_id, onEvent) => {
+      onEvent({
+        type: "snapshot",
+        sessionId: "durable:2",
+        replace: true,
+        isRunning: false,
+        messages: [],
+        steering: [],
+        followUp: [],
+      })
+      throw new Error("Transport closed after the completed snapshot")
+    }
+  )
+  const { result } = renderMessaging(vi.fn(), attachSession)
+
+  await act(() =>
+    result.current.observeHostedSession(
+      "durable:2",
+      new AbortController().signal
+    )
+  )
+
+  expect(attachSession).toHaveBeenCalledTimes(1)
+})
+
+it("does not submit again after Stop aborts the hosted reconnect delay", async () => {
+  vi.useFakeTimers()
+  try {
+    const streamMessage = vi.fn<ChatClient["streamMessage"]>(async () => {
+      throw new ChatRequestError(503, "unavailable")
+    })
+    const controller = new AbortController()
+    const { result } = renderMessaging(streamMessage)
+    let pending!: Promise<void>
+    act(() => {
+      pending = result.current.observeHostedSession(
+        "durable:2",
+        controller.signal,
+        {
+          message: "hello",
+          operationId: "op-1",
+          sessionId: "durable:2",
+        }
+      )
+    })
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(streamMessage).toHaveBeenCalledTimes(1)
+
+    act(() => {
+      controller.abort()
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000)
+      await pending
+    })
+
+    expect(streamMessage).toHaveBeenCalledTimes(1)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it("retries a sandbox that is not ready for up to 90 seconds", async () => {
+  vi.useFakeTimers()
+  try {
+    const streamMessage = vi.fn<ChatClient["streamMessage"]>(async () => {
+      throw new ChatRequestError(
+        503,
+        JSON.stringify({ message: "daytona_sandbox_not_ready" })
+      )
+    })
+    const { result, setActivityLabelSynced } = renderMessaging(streamMessage)
+    let pending!: Promise<void>
+    act(() => {
+      pending = result.current.observeHostedSession(
+        "durable:2",
+        new AbortController().signal,
+        {
+          message: "hello",
+          operationId: "op-1",
+          sessionId: "durable:2",
+        }
+      )
+    })
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(streamMessage).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000)
+    })
+    expect(streamMessage.mock.calls.length).toBeGreaterThan(1)
+    expect(setActivityLabelSynced).toHaveBeenCalledWith(
+      DAYTONA_SANDBOX_NOT_READY_MESSAGE
+    )
+
+    const rejected = expect(pending).rejects.toBeInstanceOf(ChatRequestError)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(90_000)
+    })
+    await rejected
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it("does not spend the sandbox retry window on a healthy stream", async () => {
+  vi.useFakeTimers()
+  try {
+    const streamMessage = vi.fn<ChatClient["streamMessage"]>(
+      async (_request, onEvent) => {
+        onEvent({
+          type: "snapshot",
+          sessionId: "durable:2",
+          replace: true,
+          isRunning: true,
+          messages: [],
+          steering: [],
+          followUp: [],
+        })
+        await new Promise((resolve) => {
+          setTimeout(resolve, 90_000)
+        })
+      }
+    )
+    let attaches = 0
+    const attachSession = vi.fn<ChatClient["attachSession"]>(
+      async (_sessionId, onEvent) => {
+        attaches += 1
+        if (attaches === 1) {
+          throw new ChatRequestError(
+            503,
+            JSON.stringify({ message: "daytona_sandbox_not_ready" })
+          )
+        }
+        onEvent({
+          type: "snapshot",
+          sessionId: "durable:2",
+          replace: true,
+          isRunning: false,
+          messages: [],
+          steering: [],
+          followUp: [],
+        })
+      }
+    )
+    const { result } = renderMessaging(streamMessage, attachSession)
+    let pending!: Promise<void>
+    act(() => {
+      pending = result.current.observeHostedSession(
+        "durable:2",
+        new AbortController().signal,
+        {
+          message: "hello",
+          operationId: "op-1",
+          sessionId: "durable:2",
+        }
+      )
+    })
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(90_000)
+    })
+    expect(streamMessage).toHaveBeenCalledTimes(1)
+    expect(attachSession).not.toHaveBeenCalled()
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_250)
+    })
+    await act(async () => {
+      await pending
+    })
+    expect(attachSession).toHaveBeenCalledTimes(2)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it("does not retry a hosted client error", async () => {
+  const streamMessage = vi.fn<ChatClient["streamMessage"]>(async () => {
+    throw new ChatRequestError(400, "bad request")
+  })
+  const { result } = renderMessaging(streamMessage)
+
+  await expect(
+    result.current.observeHostedSession(
+      "durable:2",
+      new AbortController().signal,
+      {
+        message: "hello",
+        operationId: "op-1",
+        sessionId: "durable:2",
+      }
+    )
+  ).rejects.toBeInstanceOf(ChatRequestError)
+  expect(streamMessage).toHaveBeenCalledTimes(1)
+})
 
 describe("queueFollowUp", () => {
   it("passes an abort signal and stays quiet when that signal aborts", async () => {

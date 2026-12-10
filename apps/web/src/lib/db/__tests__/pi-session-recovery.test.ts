@@ -71,6 +71,7 @@ describe("recoverOwnedSessionFile", () => {
       cwd: "/repo",
       version: 1,
       parent_session_file_path: null,
+      leaf_entry_id: null,
       name: null,
     })
 
@@ -115,6 +116,7 @@ describe("recoverOwnedSessionFile", () => {
       cwd: "/repo",
       version: 1,
       parent_session_file_path: null,
+      leaf_entry_id: null,
       name: null,
     })
 
@@ -154,6 +156,7 @@ describe("recoverOwnedSessionFile", () => {
       cwd: "/repo",
       version: 1,
       parent_session_file_path: null,
+      leaf_entry_id: null,
       name: null,
     })
 
@@ -209,6 +212,7 @@ describe("recoverOwnedSessionFile with Pi 1.x context_edit entries", () => {
       cwd: "/repo",
       version: 3,
       parent_session_file_path: null,
+      leaf_entry_id: null,
       name: null,
     })
 

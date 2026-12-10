@@ -12,7 +12,8 @@ import {
   resolveDaytonaSecretHosts,
 } from "./secret-hosts"
 
-import type { Daytona, Secret } from "@daytona/sdk"
+import type { DaytonaV2Client as Daytona } from "@daytona/sdk"
+import type { Secret } from "@daytona/sdk/v2"
 
 export type DaytonaSecretsSyncMode = "mounted" | "plaintext-fallback"
 
@@ -143,7 +144,7 @@ async function listSecretsByName(
   let cursor: string | undefined
 
   do {
-    const page = await client.secret.list({ cursor, limit: 100 })
+    const page = await client.secrets.list({ cursor, limit: 100 })
     for (const secret of page.items) {
       byName.set(secret.name, secret)
     }
@@ -163,23 +164,8 @@ async function upsertSecret(
     description: string
   }
 ): Promise<void> {
-  const existing = existingByName.get(params.name)
-  if (!existing) {
-    const created = await client.secret.create({
-      name: params.name,
-      value: params.value,
-      hosts: params.hosts,
-      description: params.description,
-    })
-    existingByName.set(created.name, created)
-    return
-  }
-
-  // Always update value + hosts so credential saves and allowlist drift apply.
-  // Daytona never returns plaintext, so we cannot short-circuit on equality.
-  const updated = await client.secret.update(existing.id, {
-    value: params.value,
-    hosts: params.hosts,
+  const updated = await client.secrets.set(params.name, params.value, {
+    allowedDomains: params.hosts,
     description: params.description,
   })
   existingByName.set(updated.name, updated)

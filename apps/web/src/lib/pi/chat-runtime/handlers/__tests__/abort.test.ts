@@ -35,12 +35,12 @@ describe("abortChatHandler", () => {
       })
     )
 
-    expect(abortHostedAgentTurn).toHaveBeenCalledWith("user-1")
+    expect(abortHostedAgentTurn).toHaveBeenCalledWith("user-1", "durable:42")
     expect(response.status).toBe(200)
     await expect(response.json()).resolves.toEqual({ aborted: true })
   })
 
-  it("returns not-live and does not report the turn as aborted when the runtime map is empty", async () => {
+  it("leaves archived conversations read-only", async () => {
     process.env.FLEET_PI_DEPLOYMENT = "cloudflare"
     const response = await abortChatHandler(
       new Request("https://fleet-pi.example/api/chat/abort", {
@@ -50,10 +50,8 @@ describe("abortChatHandler", () => {
       })
     )
 
-    expect(response.status).toBe(409)
-    await expect(response.json()).resolves.toMatchObject({
-      error: "not-live",
-      aborted: false,
-    })
+    expect(response.status).toBe(200)
+    await expect(response.json()).resolves.toEqual({ aborted: false })
+    expect(abortHostedAgentTurn).not.toHaveBeenCalled()
   })
 })

@@ -16,8 +16,6 @@ A Daytona sandbox is a microVM-backed container managed by the [Daytona](https:/
 ```
 # Deployed: user stores Daytona key as provider "daytona" in Settings
 DAYTONA_API_KEY      Optional local/dev fallback only
-DAYTONA_API_URL      Optional — overrides the default Daytona API endpoint
-DAYTONA_TARGET       Optional — Daytona target region/provider
 FLEET_PI_REPOSITORY_URL  Optional — HTTPS URL to sparse-seed agent-workspace
 DAYTONA_WEBHOOK_SECRET     Required for sandbox event webhooks to take effect
 ```
@@ -30,10 +28,9 @@ DAYTONA_WEBHOOK_SECRET     Required for sandbox event webhooks to take effect
 stateDiagram-v2
     [*] --> Creating : first request for user
     Creating --> Started : sandbox ready
-    Started --> Stopped : autoStopInterval (30 min idle)
+    Started --> Stopped : 30 min idle, or 24h wall clock
     Stopped --> Started : next request — startSandbox()
-    Stopped --> Archived : autoArchiveInterval
-    Archived --> Started : next request — startSandbox()
+    Paused --> Started : next request — startSandbox()
     Started --> [*] : destroyUserSandbox()
 ```
 
@@ -42,8 +39,8 @@ stateDiagram-v2
 1. Checks an in-memory cache keyed by `userId` and verifies the cached sandbox is still in `started` state.
 2. If the cache misses, looks up an existing Daytona sandbox by name (`fleet-pi-user-<userId>`).
 3. If the existing sandbox mounts anything other than `/home/daytona/agent-workspace` (legacy `/home/daytona/fleet-pi` layout), **deletes that sandbox and recreates** it — the durable `fleet-pi-ws-*` volume is kept and remounted at the new path.
-4. If a sandbox exists with the correct mount but is `stopped` or `archived`, calls `startSandbox()` to wake it.
-5. If no sandbox exists, creates one with volume mount at `/home/daytona/agent-workspace` and optional `fleet-pi-v*` snapshot.
+4. If a sandbox exists with the correct mount but is `stopped` or `paused`, calls `startSandbox()` to wake it.
+5. If no sandbox exists, creates a persistent sandbox from `node:22-bookworm` with the volume mounted at `/home/daytona/agent-workspace`. Snapshot create cannot attach that volume.
 6. Sparse-seeds the volume when `manifest.json` is missing; removes ephemeral leftover `/home/daytona/fleet-pi` trees that are not volume mounts.
 7. Stores the result in the in-memory map and returns a `UserSandboxHandle`.
 

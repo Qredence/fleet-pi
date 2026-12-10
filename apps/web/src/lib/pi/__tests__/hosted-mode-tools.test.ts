@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest"
 
-import { toolsForChatMode } from "../durable/hosted-harness"
 import {
   hostedBashBlock,
   hostedPathBlock,
+  hostedToolAllowed,
   hostedWriteBlock,
 } from "../durable/hosted-tool-registry"
 import { hostedWhenBusy } from "../hosted-busy-delivery"
@@ -20,10 +20,14 @@ describe("hosted mode tools", () => {
       { name: "docs_list" },
     ]
     expect(
-      toolsForChatMode(tools, "plan", true).map((tool) => tool.name)
+      tools
+        .filter(({ name }) => hostedToolAllowed(name, "plan"))
+        .map((tool) => tool.name)
     ).toEqual(["read", "search"])
     expect(
-      toolsForChatMode(tools, "agent", true).map((tool) => tool.name)
+      tools
+        .filter(({ name }) => hostedToolAllowed(name, "agent"))
+        .map((tool) => tool.name)
     ).toEqual(tools.map((tool) => tool.name))
     expect(
       hostedWriteBlock("harness", "system/identity.md", undefined)

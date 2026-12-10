@@ -30,10 +30,18 @@ import {
   ChatStreamEventSchema,
   ErrorResponseSchema,
   HealthResponseSchema,
+  HostedChatSnapshotSchema,
   WorkspaceFileResponseSchema,
 } from "@workspace/pi-protocol/chat-protocol.zod"
 
 const registry = new OpenAPIRegistry()
+
+function jsonError(description: string) {
+  return {
+    description,
+    content: { "application/json": { schema: ErrorResponseSchema } },
+  }
+}
 
 registry.registerPath({
   method: "post",
@@ -81,14 +89,7 @@ registry.registerPath({
         },
       },
     },
-    500: {
-      description: "Server error",
-      content: {
-        "application/json": {
-          schema: ErrorResponseSchema,
-        },
-      },
-    },
+    500: jsonError("Server error"),
   },
 })
 
@@ -105,14 +106,7 @@ registry.registerPath({
         },
       },
     },
-    500: {
-      description: "Server error",
-      content: {
-        "application/json": {
-          schema: ErrorResponseSchema,
-        },
-      },
-    },
+    500: jsonError("Server error"),
   },
 })
 
@@ -132,14 +126,7 @@ registry.registerPath({
         },
       },
     },
-    500: {
-      description: "Server error",
-      content: {
-        "application/json": {
-          schema: ErrorResponseSchema,
-        },
-      },
-    },
+    500: jsonError("Server error"),
   },
 })
 
@@ -287,14 +274,7 @@ registry.registerPath({
         },
       },
     },
-    500: {
-      description: "Server error",
-      content: {
-        "application/json": {
-          schema: ErrorResponseSchema,
-        },
-      },
-    },
+    500: jsonError("Server error"),
   },
 })
 
@@ -311,14 +291,7 @@ registry.registerPath({
         },
       },
     },
-    500: {
-      description: "Server error",
-      content: {
-        "application/json": {
-          schema: ErrorResponseSchema,
-        },
-      },
-    },
+    500: jsonError("Server error"),
   },
 })
 
@@ -404,13 +377,29 @@ registry.registerPath({
         },
       },
     },
-    500: {
-      description: "Server error",
-      content: {
-        "application/json": {
-          schema: ErrorResponseSchema,
-        },
-      },
+    500: jsonError("Server error"),
+  },
+})
+
+registry.registerPath({
+  method: "get",
+  path: "/api/chat/stream",
+  description: "Attach to a hosted conversation's transcript and live turn",
+  request: {
+    query: z.object({ sessionId: z.string().startsWith("durable:") }),
+  },
+  responses: {
+    200: {
+      description: "NDJSON snapshots and transcript updates",
+      content: { "application/x-ndjson": { schema: HostedChatSnapshotSchema } },
+    },
+    401: {
+      description: "Authentication required",
+      content: { "application/json": { schema: ErrorResponseSchema } },
+    },
+    404: {
+      description: "Hosted session not found",
+      content: { "application/json": { schema: ErrorResponseSchema } },
     },
   },
 })
@@ -437,14 +426,7 @@ registry.registerPath({
         },
       },
     },
-    500: {
-      description: "Server error",
-      content: {
-        "application/json": {
-          schema: ErrorResponseSchema,
-        },
-      },
-    },
+    500: jsonError("Server error"),
   },
 })
 

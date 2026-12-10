@@ -13,9 +13,84 @@ const SessionManager = {
   open: vi.fn(),
 }
 
-vi.mock("@earendil-works/pi-coding-agent", () => ({
-  SessionManager,
+vi.mock("@earendil-works/pi-coding-agent", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@earendil-works/pi-coding-agent")>()
+  return {
+    SessionManager: {
+      ...SessionManager,
+      inMemory: actual.SessionManager.inMemory,
+    },
+  }
+})
+
+const archive = vi.hoisted(() => ({
+  findSession: vi.fn(),
+  fetchEntries: vi.fn(),
 }))
+
+vi.mock("@/lib/db/pi-session-ownership-db", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/lib/db/pi-session-ownership-db")
+  >()),
+  resolveOwnedMirrorSession: archive.findSession,
+  getChatPostgresPool: () => ({}),
+}))
+
+vi.mock("@/lib/db/pi-session-recovery", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/db/pi-session-recovery")>()),
+  fetchMirrorEntries: archive.fetchEntries,
+}))
+
+describe("hosted archive", () => {
+  it("hydrates the recorded branch without exposing a filesystem path and rejects non-owners", async () => {
+    const { readArchivedChatSession } = await import("../server-sessions")
+    archive.findSession.mockImplementation(async ({ userId }) =>
+      userId === "owner"
+        ? {
+            id: "archive",
+            cwd: "/old/workspace",
+            leaf_entry_id: "old-leaf",
+          }
+        : undefined
+    )
+    const entry = (id: string, parentId: string | null, content: string) => ({
+      raw_entry: {
+        type: "message",
+        id,
+        parentId,
+        timestamp: "2026-01-01T00:00:00.000Z",
+        message: { role: "user", content, timestamp: 0 },
+      },
+    })
+    archive.fetchEntries.mockResolvedValue([
+      entry("start", null, "begin"),
+      entry("old-leaf", "start", "saved branch"),
+      entry("other-leaf", "start", "different branch"),
+    ])
+
+    await expect(
+      readArchivedChatSession("other-user", { sessionId: "archive" })
+    ).resolves.toBeUndefined()
+    expect(archive.fetchEntries).not.toHaveBeenCalled()
+    const result = await readArchivedChatSession("owner", {
+      sessionId: "archive",
+    })
+    expect(result).toMatchObject({
+      session: { sessionId: "archive", archived: true },
+      messages: [
+        { role: "user", parts: [{ type: "text", text: "begin" }] },
+        { role: "user", parts: [{ type: "text", text: "saved branch" }] },
+      ],
+    })
+    expect(result?.session.sessionFile).toBeUndefined()
+    expect(archive.fetchEntries).toHaveBeenCalledWith(
+      expect.anything(),
+      "archive",
+      "owner"
+    )
+  })
+})
 
 describe("createSessionManager", () => {
   let repoRoot = ""

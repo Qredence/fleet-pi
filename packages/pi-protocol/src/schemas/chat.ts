@@ -20,6 +20,7 @@ export const ChatModelSelectionSchema = z
 
 export const ChatSessionMetadataSchema = z
   .object({
+    archived: z.boolean().optional(),
     sessionFile: z
       .string()
       .optional()
@@ -33,6 +34,7 @@ export const ChatRequestSchema = z
     sessionFile: z.string().optional(),
     sessionId: z.string().optional(),
     message: z.string().optional().openapi({ description: "User message" }),
+    operationId: z.uuid().optional(),
     model: ChatModelSelectionSchema.optional(),
     mode: ChatModeSchema.optional(),
     planAction: ChatPlanActionSchema.optional(),
@@ -300,9 +302,25 @@ export const ChatErrorEventSchema = z
   })
   .openapi({ description: "Stream error event" })
 
+export const HostedChatSnapshotSchema = z
+  .object({
+    type: z.literal("snapshot"),
+    sessionId: z.string(),
+    replace: z.boolean(),
+    messages: z.array(ChatMessageSchema),
+    draft: ChatMessageSchema.optional(),
+    isRunning: z.boolean(),
+    steering: z.array(z.string()),
+    followUp: z.array(z.string()),
+    activityLabel: z.string().optional(),
+    failure: z.string().optional(),
+  })
+  .openapi("HostedChatSnapshot")
+
 export const ChatStreamEventSchema = z
   .union([
     ChatStartEventSchema,
+    HostedChatSnapshotSchema,
     ChatDeltaEventSchema,
     ChatToolEventSchema,
     ChatPlanEventSchema,
@@ -328,6 +346,7 @@ export const ChatSessionResponseSchema = z
 
 export const ChatSessionInfoSchema = z
   .object({
+    archived: z.boolean().optional(),
     path: z.string(),
     id: z.string(),
     cwd: z.string(),

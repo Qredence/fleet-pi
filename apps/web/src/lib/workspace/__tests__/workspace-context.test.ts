@@ -4,13 +4,18 @@ import { join } from "node:path"
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import { DaytonaCredentialRequiredError } from "@/lib/app-runtime"
+import {
+  DaytonaCredentialRequiredError,
+  DaytonaSandboxNotReadyError,
+} from "@/lib/app-runtime"
 
 import { resolveWorkspaceContext } from "../workspace-context"
 
 const {
   mockExecuteCommand,
   mockGetSession,
+  mockHostedSandboxWorkspaceFS,
+  mockLookupHostedSandbox,
   mockResolveUserSandboxContext,
   mockResolveDaytonaRuntimeApiKey,
   mockDurableWorkspaceFSForUser,
@@ -18,6 +23,8 @@ const {
   mockDurableWorkspaceFSForUser: vi.fn(),
   mockExecuteCommand: vi.fn(),
   mockGetSession: vi.fn(),
+  mockHostedSandboxWorkspaceFS: vi.fn(),
+  mockLookupHostedSandbox: vi.fn(),
   mockResolveUserSandboxContext: vi.fn(),
   mockResolveDaytonaRuntimeApiKey: vi.fn(),
 }))
@@ -34,6 +41,14 @@ vi.mock("@/lib/daytona/resolve-user-sandbox-context", () => ({
   resolveUserSandboxContext: mockResolveUserSandboxContext,
 }))
 
+vi.mock("@/lib/pi/durable/durable-sandbox", () => ({
+  lookupHostedSandbox: mockLookupHostedSandbox,
+}))
+
+vi.mock("@/lib/pi/durable/hosted-sandbox", () => ({
+  hostedSandboxWorkspaceFS: mockHostedSandboxWorkspaceFS,
+}))
+
 vi.mock("@/lib/pi/runtime/user-provider-secrets", () => ({
   resolveDaytonaRuntimeApiKey: mockResolveDaytonaRuntimeApiKey,
 }))
@@ -48,8 +63,8 @@ vi.mock("@/lib/daytona/client", () => ({
 }))
 
 vi.mock("@/lib/daytona/user-sandbox", () => ({
-  isDaytonaEnabled: (userId?: string) =>
-    Boolean(userId) && Boolean(process.env.DAYTONA_API_KEY),
+  isDaytonaEnabled: (userId?: string, apiKey?: string) =>
+    Boolean(userId) && Boolean(apiKey ?? process.env.DAYTONA_API_KEY),
 }))
 
 const originalAuthDatabaseUrl = process.env.FLEET_PI_AUTH_DATABASE_URL
@@ -64,6 +79,12 @@ beforeEach(() => {
   delete process.env.FLEET_PI_REPO_ROOT
   delete process.env.FLEET_PI_DEPLOYMENT
   mockExecuteCommand.mockReset()
+  mockHostedSandboxWorkspaceFS.mockReset()
+  mockLookupHostedSandbox.mockReset()
+  mockLookupHostedSandbox.mockResolvedValue({
+    kind: "noKey",
+    volumeName: "fleet-pi-ws-user-1",
+  })
   mockDurableWorkspaceFSForUser.mockReset()
   mockGetSession.mockReset()
   mockResolveUserSandboxContext.mockReset()
@@ -146,6 +167,144 @@ describe("resolveWorkspaceContext", () => {
     expect(context.workspaceFS).toBe(durableFS)
     expect(context.workspaceRoot).toBe("/home/daytona/agent-workspace")
     expect(mockResolveUserSandboxContext).not.toHaveBeenCalled()
+  })
+
+  it("uses Durable storage when the hosted sandbox does not exist yet", async () => {
+    process.env.FLEET_PI_DEPLOYMENT = "cloudflare"
+    mockGetSession.mockResolvedValue({
+      user: { email: "user@example.test", id: "user-1" },
+    })
+    mockResolveDaytonaRuntimeApiKey.mockResolvedValue("daytona-test-key")
+    mockLookupHostedSandbox.mockResolvedValue({
+      kind: "absent",
+      volumeName: "fleet-pi-ws-user-1",
+      apiKey: "daytona-test-key",
+      userId: "user-1",
+    })
+    const durableFS = { stat: vi.fn() }
+    mockDurableWorkspaceFSForUser.mockReturnValue(durableFS)
+
+    const context = await resolveWorkspaceContext(
+      new Request("http://localhost:3000/api/workspace/tree")
+    )
+
+    expect(mockLookupHostedSandbox).toHaveBeenCalledWith("user-1", {
+      storedSandboxId: undefined,
+    })
+    expect(mockDurableWorkspaceFSForUser).toHaveBeenCalledWith("user-1")
+    expect(context.workspaceFS).toBe(durableFS)
+    expect(mockResolveUserSandboxContext).not.toHaveBeenCalled()
+    expect(mockHostedSandboxWorkspaceFS).not.toHaveBeenCalled()
+  })
+
+  it("opens a started hosted sandbox without provisioning", async () => {
+    process.env.FLEET_PI_DEPLOYMENT = "cloudflare"
+    mockGetSession.mockResolvedValue({
+      user: { email: "user@example.test", id: "user-1" },
+    })
+    mockResolveDaytonaRuntimeApiKey.mockResolvedValue("daytona-test-key")
+    const sandbox = { id: "sandbox-1", state: "started" }
+    const workspaceFS = { stat: vi.fn() }
+    mockLookupHostedSandbox.mockResolvedValue({
+      kind: "started",
+      volumeName: "fleet-pi-ws-user-1",
+      sandboxId: "sandbox-1",
+      sandbox,
+    })
+    mockHostedSandboxWorkspaceFS.mockReturnValue(workspaceFS)
+
+    const context = await resolveWorkspaceContext(
+      new Request("http://localhost:3000/api/workspace/tree")
+    )
+
+    expect(mockHostedSandboxWorkspaceFS).toHaveBeenCalledWith(sandbox)
+    expect(context.workspaceFS).toBe(workspaceFS)
+    expect(context.workspaceRoot).toBe("/home/daytona/agent-workspace")
+    expect(mockDurableWorkspaceFSForUser).not.toHaveBeenCalled()
+    expect(mockResolveUserSandboxContext).not.toHaveBeenCalled()
+  })
+
+  it("does not read the built-in store while a hosted sandbox is stopped or unreachable", async () => {
+    process.env.FLEET_PI_DEPLOYMENT = "cloudflare"
+    mockGetSession.mockResolvedValue({
+      user: { email: "user@example.test", id: "user-1" },
+    })
+    mockLookupHostedSandbox.mockResolvedValue({
+      kind: "notReady",
+      volumeName: "fleet-pi-ws-user-1",
+      sandboxId: "sandbox-1",
+      sandbox: { id: "sandbox-1", state: "stopped" },
+    })
+
+    await expect(
+      resolveWorkspaceContext(
+        new Request("http://localhost:3000/api/workspace/tree")
+      )
+    ).rejects.toBeInstanceOf(DaytonaSandboxNotReadyError)
+    expect(mockDurableWorkspaceFSForUser).not.toHaveBeenCalled()
+    expect(mockResolveUserSandboxContext).not.toHaveBeenCalled()
+
+    mockLookupHostedSandbox.mockResolvedValue({
+      kind: "unavailable",
+      volumeName: "fleet-pi-ws-user-1",
+    })
+    await expect(
+      resolveWorkspaceContext(
+        new Request("http://localhost:3000/api/workspace/tree")
+      )
+    ).rejects.toBeInstanceOf(DaytonaSandboxNotReadyError)
+    expect(mockDurableWorkspaceFSForUser).not.toHaveBeenCalled()
+  })
+
+  it("uses the bundled context for optional reads when the hosted sandbox is not ready", async () => {
+    process.env.FLEET_PI_DEPLOYMENT = "cloudflare"
+    mockGetSession.mockResolvedValue({
+      user: { email: "user@example.test", id: "user-1" },
+    })
+    mockResolveDaytonaRuntimeApiKey.mockResolvedValue("daytona-test-key")
+    mockLookupHostedSandbox.mockResolvedValue({
+      kind: "notReady",
+      volumeName: "fleet-pi-ws-user-1",
+      sandboxId: "sandbox-1",
+      sandbox: { id: "sandbox-1", state: "stopped" },
+    })
+
+    const context = await resolveWorkspaceContext(
+      new Request("http://localhost:3000/api/chat/commands"),
+      undefined,
+      { requireDaytona: false }
+    )
+
+    expect(context.workspaceFS).toBeUndefined()
+    expect(mockDurableWorkspaceFSForUser).not.toHaveBeenCalled()
+    expect(mockHostedSandboxWorkspaceFS).not.toHaveBeenCalled()
+  })
+
+  it("does not provision a volume for hosted commands when a Daytona key is set", async () => {
+    process.env.FLEET_PI_DEPLOYMENT = "cloudflare"
+    mockGetSession.mockResolvedValue({
+      user: { email: "user@example.test", id: "user-1" },
+    })
+    mockResolveDaytonaRuntimeApiKey.mockResolvedValue("daytona-test-key")
+    const warmUp = vi.fn()
+    mockLookupHostedSandbox.mockResolvedValue({
+      kind: "absent",
+      volumeName: "fleet-pi-ws-user-1",
+      warmUp,
+    })
+    mockDurableWorkspaceFSForUser.mockReturnValue({ stat: vi.fn() })
+
+    await resolveWorkspaceContext(
+      new Request("http://localhost:3000/api/chat/commands"),
+      undefined,
+      { requireDaytona: false }
+    )
+
+    expect(mockResolveUserSandboxContext).not.toHaveBeenCalled()
+    expect(warmUp).not.toHaveBeenCalled()
+    expect(mockLookupHostedSandbox).toHaveBeenCalledWith("user-1", {
+      storedSandboxId: undefined,
+    })
   })
 
   it("does not gate chat-only surfaces (requireDaytona: false) on hosted deployments without BYOK", async () => {

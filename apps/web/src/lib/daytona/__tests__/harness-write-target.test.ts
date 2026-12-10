@@ -10,13 +10,14 @@ import {
   uploadAgentWorkspaceTree,
 } from "../harness-write-target"
 import { SANDBOX_WARMING_MESSAGE } from "../resolve-ready-sandbox"
+import * as userSandboxContext from "../resolve-user-sandbox-context"
 import {
   trackDaytonaToolSession,
   untrackDaytonaToolSession,
 } from "../tool-context"
 
 import type { UserSandboxHandle } from "../user-sandbox"
-import type { Sandbox } from "@daytona/sdk"
+import type { Sandbox } from "@daytona/sdk/v2"
 
 const getCachedUserSandbox = vi.hoisted(() => vi.fn())
 const getInFlightUserSandbox = vi.hoisted(() => vi.fn())
@@ -206,6 +207,25 @@ describe("resolveHarnessWriteTarget", () => {
     })
 
     untrackDaytonaToolSession("session-3", undefined)
+  })
+
+  it("does not provision a volume for a hosted harness write", async () => {
+    process.env.FLEET_PI_DEPLOYMENT = "cloudflare"
+    getCachedUserSandbox.mockReturnValue(undefined)
+    getInFlightUserSandbox.mockReturnValue(undefined)
+    trackDaytonaToolSession("session-hosted", undefined, "user-hosted")
+    const provision = vi.spyOn(userSandboxContext, "resolveUserSandboxContext")
+
+    await expect(
+      resolveHarnessWriteTarget({
+        cwd: "/repo",
+        sessionId: "session-hosted",
+      })
+    ).resolves.toMatchObject({ kind: "unavailable" })
+    expect(provision).not.toHaveBeenCalled()
+
+    provision.mockRestore()
+    untrackDaytonaToolSession("session-hosted", undefined)
   })
 
   it("does not start a sandbox when the user has no Daytona key", async () => {

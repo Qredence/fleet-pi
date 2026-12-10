@@ -3,7 +3,7 @@ import { dirname, isAbsolute, relative, resolve } from "node:path"
 import { downloadFile, executeCommand, listFiles, uploadFile } from "./client"
 import { resourceCachePathToSandbox } from "./resource-cache-path"
 
-import type { Sandbox } from "@daytona/sdk"
+import type { Sandbox } from "@daytona/sdk/v2"
 import type {
   BashOperations,
   EditOperations,
@@ -14,7 +14,7 @@ import type {
   WriteOperations,
 } from "@earendil-works/pi-coding-agent"
 
-export type { Sandbox } from "@daytona/sdk"
+export type { Sandbox } from "@daytona/sdk/v2"
 
 export function assertPathWithinWorkspaceBound(
   absolutePath: string,
@@ -131,9 +131,9 @@ export function createSandboxEditOperations(
 export function createSandboxGrepOperations(
   sandbox: Sandbox,
   boundRoot?: string
-): GrepOperations {
+) {
   return {
-    isDirectory: async (absolutePath) => {
+    isDirectory: async (absolutePath: string) => {
       absolutePath = guardPath(absolutePath, boundRoot)
       try {
         const entries = await listFiles(sandbox, dirname(absolutePath))
@@ -144,12 +144,12 @@ export function createSandboxGrepOperations(
         throw new Error(`ENOENT: ${absolutePath}`)
       }
     },
-    readFile: async (absolutePath) => {
+    readFile: async (absolutePath: string) => {
       absolutePath = guardPath(absolutePath, boundRoot)
       const buf = await downloadFile(sandbox, absolutePath)
       return buf.toString("utf-8")
     },
-  }
+  } satisfies GrepOperations
 }
 
 export function createSandboxFindOperations(

@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router"
+import { createServerFn } from "@tanstack/react-start"
 import { useCallback, useEffect, useMemo, useState } from "react"
 
 import { identifyAnalyticsUser } from "@/lib/analytics/posthog"
@@ -56,8 +57,12 @@ import type {
   ChatSettingsResponse,
 } from "@workspace/pi-protocol/chat-protocol"
 
+const loadChatDeployment = createServerFn().handler(() => ({
+  hostedAgentOnly: isCloudflareDeployment(),
+}))
+
 export const Route = createFileRoute("/")({
-  loader: () => ({ hostedAgentOnly: isCloudflareDeployment() }),
+  loader: () => loadChatDeployment(),
   component: Chat,
 })
 
@@ -171,6 +176,7 @@ function ChatWorkspaceShell() {
   const {
     activityLabel,
     answerQuestion,
+    deleteArchivedSession,
     error,
     messages,
     planLabel,
@@ -377,6 +383,10 @@ function ChatWorkspaceShell() {
             error={error ?? undefined}
             inputSuggestionItems={inputSuggestionItems}
             suppressQuestionTool={!!pendingQuestionBar}
+            archivedSessionId={
+              sessionMetadata.archived ? sessionMetadata.sessionId : undefined
+            }
+            onDeleteArchived={(id) => void deleteArchivedSession(id)}
             inputBar={{
               mode,
               modes: chatModes,

@@ -36,7 +36,7 @@ You can also save credentials from the chat UI **Settings → Providers** (write
 
 **Cause:** No Daytona API key resolved for the signed-in user. Fleet Pi checks the user's stored `daytona` provider secret on Cloudflare, then `DAYTONA_API_KEY`.
 
-**Fix:** On Cloudflare, save a Daytona API key in Settings for the signed-in user, or set org-level `DAYTONA_API_KEY`. Locally, set `DAYTONA_API_KEY` and optionally `DAYTONA_API_URL` in `.env`. If you don't need sandboxes, ignore the 503 — the rest of the app is unaffected.
+**Fix:** On Cloudflare, save a Daytona API key in Settings for the signed-in user. Locally, set `DAYTONA_API_KEY` in `.env`. If you don't need sandboxes, ignore the 503 — the rest of the app is unaffected.
 
 ### Session file path issues → fresh session fallback
 

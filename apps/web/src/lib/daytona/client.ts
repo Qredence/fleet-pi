@@ -1,18 +1,22 @@
 /**
  * Daytona client wrapper for Fleet Pi.
  *
- * Provides a type-safe interface to Daytona SDK operations,
- * using DAYTONA_API_KEY and DAYTONA_API_URL from environment.
+ * Uses the Daytona SDK 2.10 v2 client. The API key selects the project;
+ * the SDK's default host is api.daytona.com.
  */
 
-import { Daytona, DaytonaError } from "@daytona/sdk"
+import { Daytona } from "@daytona/sdk"
+import { DaytonaError } from "@daytona/sdk/v2"
 
+import type { DaytonaV2Client } from "@daytona/sdk"
 import type {
-  CreateSandboxBaseParams,
-  DaytonaConfig,
+  CreateRequestBaseOptions,
+  CreateSandboxOptions,
   Sandbox,
+  SandboxSecretAttachment,
+  Volume,
   VolumeMount,
-} from "@daytona/sdk"
+} from "@daytona/sdk/v2"
 
 const DEFAULT_RESOURCES = {
   cpu: 1,
@@ -26,7 +30,6 @@ export interface SandboxConfig {
   name?: string
   image?: string
   snapshot?: string
-  language?: string
   envVars?: Record<string, string>
   /**
    * Map of sandbox env var name → Daytona organization Secret name.
@@ -34,9 +37,7 @@ export interface SandboxConfig {
    */
   secrets?: Record<string, string>
   labels?: Record<string, string>
-  public?: boolean
   autoStopInterval?: number
-  autoArchiveInterval?: number
   autoDeleteInterval?: number
   volumes?: Array<VolumeMount>
   networkBlockAll?: boolean
@@ -73,78 +74,58 @@ export interface VolumeMountConfig {
 /**
  * Create a Daytona client using environment configuration or an explicitly provided key.
  */
-export function createDaytonaClient(explicitApiKey?: string): Daytona {
-  return new Daytona(resolveDaytonaConfig(process.env, explicitApiKey))
+export function createDaytonaClient(explicitApiKey?: string): DaytonaV2Client {
+  const { apiKey } = resolveDaytonaConfig(process.env, explicitApiKey)
+  return new Daytona({ apiKey }).v2
 }
 
 export function resolveDaytonaConfig(
-  env: Partial<
-    Pick<
-      NodeJS.ProcessEnv,
-      "DAYTONA_API_KEY" | "DAYTONA_API_URL" | "DAYTONA_TARGET"
-    >
-  >,
+  env: Partial<Pick<NodeJS.ProcessEnv, "DAYTONA_API_KEY">>,
   explicitApiKey?: string
-): DaytonaConfig {
+): DaytonaClientConfig {
   const apiKey = explicitApiKey || env.DAYTONA_API_KEY
-  const apiUrl = env.DAYTONA_API_URL?.trim()
-  const target = env.DAYTONA_TARGET?.trim()
 
   if (!apiKey) {
     throw new Error("DAYTONA_API_KEY is not set")
   }
 
-  return {
-    apiKey,
-    ...(apiUrl ? { apiUrl } : {}),
-    ...(target ? { target } : {}),
-  }
+  return { apiKey }
+}
+
+export interface DaytonaClientConfig {
+  apiKey: string
 }
 
 /**
  * Create a sandbox with the given configuration.
  */
 export async function createSandbox(
-  client: Daytona,
+  client: DaytonaV2Client,
   config: SandboxConfig = {}
 ): Promise<Sandbox> {
   try {
-    const { name, image, snapshot, cpu, memory, disk } = config
-    const baseConfig = toCreateSandboxBaseParams(config)
-
-    if (snapshot) {
-      // Create from snapshot - resources not supported in snapshot mode
-      return await client.create({ ...baseConfig, snapshot, name })
+    const options = toCreateSandboxOptions(config)
+    if (config.snapshot && !config.volumes?.length) {
+      return await client.createFromSnapshot(config.snapshot, options)
     }
 
-    if (image) {
-      // Create from image with resources
-      return await client.create({
-        ...baseConfig,
-        image,
-        name,
-        resources: {
-          cpu: cpu ?? DEFAULT_RESOURCES.cpu,
-          memory: memory ?? DEFAULT_RESOURCES.memory,
-          disk: disk ?? DEFAULT_RESOURCES.disk,
-        },
-      })
-    }
-
-    // Default: create with default image
-    return await client.create({
-      ...baseConfig,
-      image: DEFAULT_IMAGE,
-      name,
+    const secrets = toSandboxSecrets(config.secrets)
+    return await client.create(config.image ?? DEFAULT_IMAGE, {
+      ...options,
       resources: {
-        cpu: cpu ?? DEFAULT_RESOURCES.cpu,
-        memory: memory ?? DEFAULT_RESOURCES.memory,
-        disk: disk ?? DEFAULT_RESOURCES.disk,
+        cpu: config.cpu ?? DEFAULT_RESOURCES.cpu,
+        memory: config.memory ?? DEFAULT_RESOURCES.memory,
+        disk: config.disk ?? DEFAULT_RESOURCES.disk,
       },
+      ...(config.volumes ? { volumes: config.volumes } : {}),
+      ...(config.envVars ? { env: config.envVars } : {}),
+      ...(secrets ? { secrets } : {}),
+      persistent: config.ephemeral !== true,
+      ...toNetworkPolicy(config),
     })
   } catch (error) {
     if (error instanceof DaytonaError) {
-      throw new Error(`Daytona error: ${error.message}`)
+      throw new Error(`Daytona error: ${error.message}`, { cause: error })
     }
     throw error
   }
@@ -161,44 +142,27 @@ export async function executeCommand(
   timeout?: number
 ): Promise<ExecuteResult> {
   try {
-    const response = await sandbox.process.executeCommand(
-      command,
+    const timeoutSeconds =
+      timeout && timeout > 0
+        ? Math.max(1, Math.ceil(timeout / 1000))
+        : undefined
+    const response = await sandbox.process.run(command, {
       cwd,
       env,
-      timeout
-    )
+      ...(timeoutSeconds
+        ? { timeoutSeconds, executionTimeoutSeconds: timeoutSeconds }
+        : {}),
+    })
 
     return {
-      result: response.result,
-      exitCode: response.exitCode,
+      result: response.output,
+      exitCode: response.exitCode ?? 1,
     }
   } catch (error) {
     if (error instanceof DaytonaError) {
-      throw new Error(`Daytona execute error: ${error.message}`)
-    }
-    throw error
-  }
-}
-
-/**
- * Run code in the sandbox's language runtime.
- * Language is set at sandbox creation time via the 'language' property.
- */
-export async function runCode(
-  sandbox: Sandbox,
-  code: string,
-  timeout?: number
-): Promise<ExecuteResult> {
-  try {
-    const response = await sandbox.process.codeRun(code, undefined, timeout)
-
-    return {
-      result: response.result,
-      exitCode: response.exitCode,
-    }
-  } catch (error) {
-    if (error instanceof DaytonaError) {
-      throw new Error(`Daytona code run error: ${error.message}`)
+      throw new Error(`Daytona execute error: ${error.message}`, {
+        cause: error,
+      })
     }
     throw error
   }
@@ -213,12 +177,16 @@ export async function uploadFile(
   path: string
 ): Promise<void> {
   try {
-    const buffer =
-      typeof content === "string" ? Buffer.from(content, "utf-8") : content
-    await sandbox.fs.uploadFile(buffer, path)
+    const bytes =
+      typeof content === "string"
+        ? new TextEncoder().encode(content)
+        : new Uint8Array(content)
+    await sandbox.fs.writeBytes(path, bytes)
   } catch (error) {
     if (error instanceof DaytonaError) {
-      throw new Error(`Daytona upload error: ${error.message}`)
+      throw new Error(`Daytona upload error: ${error.message}`, {
+        cause: error,
+      })
     }
     throw error
   }
@@ -232,10 +200,12 @@ export async function downloadFile(
   path: string
 ): Promise<Buffer> {
   try {
-    return await sandbox.fs.downloadFile(path)
+    return Buffer.from(await sandbox.fs.readBytes(path))
   } catch (error) {
     if (error instanceof DaytonaError) {
-      throw new Error(`Daytona download error: ${error.message}`)
+      throw new Error(`Daytona download error: ${error.message}`, {
+        cause: error,
+      })
     }
     throw error
   }
@@ -249,16 +219,18 @@ export async function listFiles(
   path: string
 ): Promise<Array<FileListEntry>> {
   try {
-    const files = await sandbox.fs.listFiles(path)
+    const files = await sandbox.fs.list(path)
 
-    return files.map((f) => ({
+    return files.items.map((f) => ({
       name: f.name,
       size: f.size,
       isDir: f.isDir,
     }))
   } catch (error) {
     if (error instanceof DaytonaError) {
-      throw new Error(`Daytona list files error: ${error.message}`)
+      throw new Error(`Daytona list files error: ${error.message}`, {
+        cause: error,
+      })
     }
     throw error
   }
@@ -272,7 +244,7 @@ export async function stopSandbox(sandbox: Sandbox): Promise<void> {
     await sandbox.stop()
   } catch (error) {
     if (error instanceof DaytonaError) {
-      throw new Error(`Daytona stop error: ${error.message}`)
+      throw new Error(`Daytona stop error: ${error.message}`, { cause: error })
     }
     throw error
   }
@@ -286,7 +258,7 @@ export async function startSandbox(sandbox: Sandbox): Promise<void> {
     await sandbox.start()
   } catch (error) {
     if (error instanceof DaytonaError) {
-      throw new Error(`Daytona start error: ${error.message}`)
+      throw new Error(`Daytona start error: ${error.message}`, { cause: error })
     }
     throw error
   }
@@ -297,10 +269,12 @@ export async function startSandbox(sandbox: Sandbox): Promise<void> {
  */
 export async function deleteSandbox(sandbox: Sandbox): Promise<void> {
   try {
-    await sandbox.delete(60)
+    await sandbox.delete({ timeoutSeconds: 60 })
   } catch (error) {
     if (error instanceof DaytonaError) {
-      throw new Error(`Daytona delete error: ${error.message}`)
+      throw new Error(`Daytona delete error: ${error.message}`, {
+        cause: error,
+      })
     }
     throw error
   }
@@ -316,57 +290,21 @@ export async function getSandboxStatus(
     await sandbox.refreshData()
     return {
       id: sandbox.id,
-      name: sandbox.name,
-      state: sandbox.state ?? "unknown",
+      name: sandbox.name ?? "",
+      state: sandbox.state,
     }
   } catch (error) {
     if (error instanceof DaytonaError) {
-      throw new Error(`Daytona get status error: ${error.message}`)
-    }
-    throw error
-  }
-}
-
-/**
- * Create a snapshot from an image definition.
- */
-export async function createSnapshot(
-  client: Daytona,
-  name: string,
-  image: string
-): Promise<{ name: string }> {
-  try {
-    const snapshot = await client.snapshot.create({ name, image })
-    return { name: snapshot.name }
-  } catch (error) {
-    if (error instanceof DaytonaError) {
-      throw new Error(`Daytona create snapshot error: ${error.message}`)
-    }
-    throw error
-  }
-}
-
-/**
- * Delete a snapshot.
- */
-export async function deleteSnapshot(
-  client: Daytona,
-  name: string
-): Promise<void> {
-  try {
-    // Get the snapshot object first, then delete it
-    const snapshot = await client.snapshot.get(name)
-    await client.snapshot.delete(snapshot)
-  } catch (error) {
-    if (error instanceof DaytonaError) {
-      throw new Error(`Daytona delete snapshot error: ${error.message}`)
+      throw new Error(`Daytona get status error: ${error.message}`, {
+        cause: error,
+      })
     }
     throw error
   }
 }
 
 const VOLUME_READY_STATE = "ready"
-const VOLUME_PENDING_STATES = new Set(["pending_create", "creating"])
+const VOLUME_PENDING_STATE = "unknown"
 const DEFAULT_VOLUME_READY_TIMEOUT_MS = 60_000
 const DEFAULT_VOLUME_READY_POLL_MS = 1_000
 
@@ -383,11 +321,11 @@ const defaultSleep = (ms: number) =>
 /**
  * Get (or create) a volume and wait until it is ready to mount.
  *
- * A freshly created volume starts in `pending_create`; mounting it straight
- * away makes `client.create` fail with "Volume ... is not in a ready state".
+ * A freshly created volume reports `unknown` until it is ready. Mounting it
+ * before that makes sandbox create fail.
  */
 export async function getOrCreateVolume(
-  client: Daytona,
+  client: DaytonaV2Client,
   name: string,
   options: WaitForVolumeOptions = {}
 ): Promise<VolumeInfo> {
@@ -398,9 +336,9 @@ export async function getOrCreateVolume(
   const deadline = now() + timeoutMs
 
   try {
-    let volume = toVolumeInfo(await client.volume.get(name, true))
+    let volume = toVolumeInfo(await client.volumes.get(name, { create: true }))
     while (volume.state !== VOLUME_READY_STATE) {
-      if (!volume.state || !VOLUME_PENDING_STATES.has(volume.state)) {
+      if (volume.state !== VOLUME_PENDING_STATE) {
         throw new Error(
           `Daytona volume ${name} is not usable (state: ${volume.state ?? "unknown"})`
         )
@@ -412,39 +350,14 @@ export async function getOrCreateVolume(
         )
       }
       await sleep(pollIntervalMs)
-      volume = toVolumeInfo(await client.volume.get(name))
+      volume = toVolumeInfo(await client.volumes.get(volume.id))
     }
     return volume
   } catch (error) {
     if (error instanceof DaytonaError) {
-      throw new Error(`Daytona get volume error: ${error.message}`)
-    }
-    throw error
-  }
-}
-
-export async function listVolumes(client: Daytona): Promise<Array<VolumeInfo>> {
-  try {
-    const volumes = await client.volume.list()
-    return volumes.map(toVolumeInfo)
-  } catch (error) {
-    if (error instanceof DaytonaError) {
-      throw new Error(`Daytona list volumes error: ${error.message}`)
-    }
-    throw error
-  }
-}
-
-export async function deleteVolume(
-  client: Daytona,
-  name: string
-): Promise<void> {
-  try {
-    const volume = await client.volume.get(name)
-    await client.volume.delete(volume)
-  } catch (error) {
-    if (error instanceof DaytonaError) {
-      throw new Error(`Daytona delete volume error: ${error.message}`)
+      throw new Error(`Daytona get volume error: ${error.message}`, {
+        cause: error,
+      })
     }
     throw error
   }
@@ -469,44 +382,62 @@ export function createVolumeMount(config: VolumeMountConfig): VolumeMount {
   }
 }
 
-function toCreateSandboxBaseParams(
+function toCreateSandboxOptions(
   config: SandboxConfig
-): CreateSandboxBaseParams {
+): CreateRequestBaseOptions {
+  const idleMinutes = config.autoStopInterval ?? 30
   return {
-    ...(config.language ? { language: config.language } : {}),
-    ...(config.envVars ? { envVars: config.envVars } : {}),
-    ...(config.secrets && Object.keys(config.secrets).length > 0
-      ? { secrets: config.secrets }
-      : {}),
+    ...(config.name ? { name: config.name } : {}),
     ...(config.labels ? { labels: config.labels } : {}),
-    ...(config.public !== undefined ? { public: config.public } : {}),
-    ...(config.autoStopInterval !== undefined
-      ? { autoStopInterval: config.autoStopInterval }
-      : {}),
-    ...(config.autoArchiveInterval !== undefined
-      ? { autoArchiveInterval: config.autoArchiveInterval }
-      : {}),
+    lifecyclePolicy: {
+      wakeOnRequest: false,
+      timeoutSeconds: 24 * 60 * 60,
+      onTimeout: "stop",
+      idleExpirySeconds: idleMinutes * 60,
+      onIdleTimeout: "stop",
+    },
     ...(config.autoDeleteInterval !== undefined
-      ? { autoDeleteInterval: config.autoDeleteInterval }
+      ? { autoDelete: config.autoDeleteInterval > 0 }
       : {}),
-    ...(config.volumes ? { volumes: config.volumes } : {}),
-    ...(config.networkBlockAll !== undefined
-      ? { networkBlockAll: config.networkBlockAll }
-      : {}),
-    ...(config.networkAllowList
-      ? { networkAllowList: config.networkAllowList }
-      : {}),
-    ...(config.ephemeral !== undefined ? { ephemeral: config.ephemeral } : {}),
   }
 }
 
-function toVolumeInfo(
-  volume: Awaited<ReturnType<Daytona["volume"]["get"]>>
-): VolumeInfo {
+function toNetworkPolicy(
+  config: SandboxConfig
+): Pick<CreateSandboxOptions, "networkPolicy"> {
+  const allowDomains = config.networkAllowList
+    ?.split(",")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0)
+  if (config.networkBlockAll === undefined && !allowDomains?.length) {
+    return {}
+  }
+  return {
+    networkPolicy: {
+      ...(config.networkBlockAll !== undefined
+        ? { blockAll: config.networkBlockAll }
+        : {}),
+      ...(allowDomains?.length ? { allowDomains } : {}),
+    },
+  }
+}
+
+function toSandboxSecrets(
+  secrets: Record<string, string> | undefined
+): Array<SandboxSecretAttachment> | undefined {
+  if (!secrets) return undefined
+  const attachments = Object.entries(secrets).map(([env, name]) => ({
+    name,
+    env,
+  }))
+  return attachments.length > 0 ? attachments : undefined
+}
+
+function toVolumeInfo(volume: Volume): VolumeInfo {
   return {
     id: volume.id,
     name: volume.name,
-    state: volume.state,
+    state: volume.status,
   }
 }
 

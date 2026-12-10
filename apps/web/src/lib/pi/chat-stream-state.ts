@@ -58,6 +58,30 @@ export function applyChatStreamEvent(
 ): ChatStreamTransition {
   const { assistantId, snapshot } = transition
 
+  if (event.type === "snapshot") {
+    const messages = new Map<string, ChatMessage>()
+    if (!event.replace) {
+      for (const message of snapshot.messages) {
+        if (message.id !== assistantId) messages.set(message.id, message)
+      }
+    }
+    for (const message of event.messages) messages.set(message.id, message)
+    if (event.draft) messages.set(event.draft.id, event.draft)
+    return {
+      assistantId: event.draft?.id ?? null,
+      snapshot: {
+        ...snapshot,
+        messages: [...messages.values()],
+        activityLabel: event.activityLabel,
+        queue: { steering: event.steering, followUp: event.followUp },
+        sessionMetadata: {
+          ...snapshot.sessionMetadata,
+          sessionId: event.sessionId,
+        },
+      },
+    }
+  }
+
   if (event.type === "start") {
     return {
       assistantId: event.id,

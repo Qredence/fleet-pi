@@ -303,6 +303,12 @@ jobs:
             VITE_NEON_AUTH_URL: https://auth.ci.example
           no_output_timeout: 20m
       - run:
+          name: Verify the Durable Object and Code Mode Worker
+          command: |
+            cd apps/web
+            pnpm exec vitest run --config vitest.workers.config.ts
+            pnpm exec wrangler deploy --dry-run --config wrangler.codemode.jsonc --env ""
+      - run:
           name: Verify deployment readiness (env-only)
           command: pnpm verify-deployment-readiness
           environment:
@@ -430,7 +436,8 @@ jobs:
           # Run it from apps/web so `wrangler.jsonc` is found.
           command: |
             cd apps/web
-            pnpm exec wrangler deploy --message "${CIRCLE_SHA1:0:7}"
+            pnpm exec wrangler deploy --config wrangler.codemode.jsonc --env "" --message "${CIRCLE_SHA1:0:7}"
+            pnpm exec wrangler deploy --tag pi-storage-v3 --message "${CIRCLE_SHA1:0:7}"
           no_output_timeout: 20m
       - run:
           name: Mark the deployment successful

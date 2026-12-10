@@ -3,12 +3,18 @@
   "name": "fleet-pi-web",
   "compatibility_date": "2026-10-09",
   "compatibility_flags": ["nodejs_compat"],
-  "main": "./src/server.ts",
+  "main": "./src/worker.ts",
   "observability": { "enabled": true },
   // One SQLite Durable Object per user owns that user's Pi Durable storage.
-  // The spike route reads env.USER_PI_DURABLE, so previews bind the same class.
   "durable_objects": {
-    "bindings": [{ "name": "USER_PI_DURABLE", "class_name": "UserPiDurable" }],
+    "bindings": [
+      { "name": "USER_PI_DURABLE", "class_name": "UserPiDurable" },
+      {
+        "name": "CODEMODE_SANDBOX",
+        "class_name": "CodemodeSandbox",
+        "script_name": "fleet-pi-codemode",
+      },
+    ],
   },
   "exports": {
     "UserPiDurable": { "type": "durable-object", "storage": "sqlite" },
@@ -42,6 +48,11 @@
     "durable_objects": {
       "bindings": [
         { "name": "USER_PI_DURABLE", "class_name": "UserPiDurable" },
+        {
+          "name": "CODEMODE_SANDBOX",
+          "class_name": "CodemodeSandbox",
+          "script_name": "fleet-pi-codemode-preview",
+        },
       ],
     },
   },

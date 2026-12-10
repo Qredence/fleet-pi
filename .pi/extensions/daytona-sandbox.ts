@@ -153,12 +153,14 @@ export default function daytonaSandboxExtension(pi: ExtensionAPI) {
     }),
     async execute(_id, { port }, _signal, _onUpdate, ctx) {
       const handle = requireCachedHandle(ctx)
-      const link = await handle.sandbox.getPreviewLink(port)
-      // Never put preview tokens in model-visible tool text (transcript / mirror).
-      const text = handle.sandbox.public
-        ? `Preview URL for port ${port}: ${link.url}`
-        : `Preview URL for port ${port}: ${link.url}\n` +
-          `This sandbox is private. Open it via authenticated GET /api/sandbox/preview?port=${port} — do not paste preview tokens into chat.`
+      const link = await handle.sandbox.ports.previewLink(port)
+      // A public endpoint has an empty token. Never put a private token in
+      // model-visible tool text (transcript / mirror).
+      const text =
+        link.token === ""
+          ? `Preview URL for port ${port}: ${link.url}`
+          : `Preview URL for port ${port}: ${link.url}\n` +
+            `This sandbox is private. Open it via authenticated GET /api/sandbox/preview?port=${port} — do not paste preview tokens into chat.`
       return { content: [{ type: "text", text }], details: undefined }
     },
   })

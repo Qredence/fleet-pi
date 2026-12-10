@@ -83,8 +83,7 @@ describe("daytona sandbox extension", () => {
     const sandbox = {
       id: "sandbox-1",
       name: "fleet-pi-user-user-1",
-      public: false,
-      getPreviewLink: vi.fn(),
+      ports: { previewLink: vi.fn() },
     }
     mockResolveDaytonaToolUser.mockReturnValue("user-1")
     mockGetCachedUserSandbox.mockReturnValue({
@@ -158,8 +157,7 @@ describe("daytona sandbox extension", () => {
     const sandbox = {
       id: "sandbox-1",
       name: "fleet-pi-user-user-1",
-      public: false,
-      getPreviewLink: vi.fn(),
+      ports: { previewLink: vi.fn() },
     }
     mockGetCachedUserSandbox.mockReturnValue({
       sandbox,
@@ -178,11 +176,12 @@ describe("daytona sandbox extension", () => {
     const sandbox = {
       id: "sandbox-1",
       name: "fleet-pi-user-user-1",
-      public: false,
-      getPreviewLink: vi.fn().mockResolvedValue({
-        url: "https://preview.example/3000",
-        token: "secret-preview-token",
-      }),
+      ports: {
+        previewLink: vi.fn().mockResolvedValue({
+          url: "https://preview.example/3000",
+          token: "secret-preview-token",
+        }),
+      },
     }
     mockResolveDaytonaToolUser.mockReturnValue("user-1")
     mockGetCachedUserSandbox.mockReturnValue({

@@ -26,7 +26,9 @@ const mocks = vi.hoisted(() => {
     isUsableSessionFile: vi.fn(() => true),
     reconcileRuntimeOccModel: vi.fn(),
     releaseUserSandbox: vi.fn(() => Promise.resolve()),
-    resolveDaytonaRuntimeApiKey: vi.fn(() => Promise.resolve(undefined)),
+    resolveDaytonaRuntimeApiKey: vi.fn(() =>
+      Promise.resolve<string | undefined>(undefined)
+    ),
     resolveDaytonaWorkspace: vi.fn(),
     resolveModelSelection: vi.fn((): { model?: unknown } => ({})),
     resolveServerDefaultChatModel: vi.fn(),
@@ -459,10 +461,12 @@ function createMockRuntime(sessionId: string, sessionFile: string) {
     modelFallbackMessage: undefined,
     services: { marker: "runtime" },
     session: {
+      getActiveToolNames: () => [],
       isStreaming: false,
       prompt: vi.fn(() => Promise.resolve()),
       sessionFile,
       sessionId,
+      setActiveToolsByName: vi.fn(),
     },
   } as unknown as AgentSessionRuntime
 }
@@ -536,6 +540,19 @@ describe("createPiRuntime default model for new sessions", () => {
     const params = await runFactory({ messages: [], model: null }, picked)
     expect(mocks.resolveServerDefaultChatModel).not.toHaveBeenCalled()
     expect(params?.model).toBe(picked)
+  })
+
+  it("does not provision a sandbox during hosted session bootstrap", async () => {
+    process.env.FLEET_PI_DEPLOYMENT = "cloudflare"
+    try {
+      mocks.resolveDaytonaRuntimeApiKey.mockResolvedValue("byok-key")
+      mocks.isDaytonaEnabled.mockReturnValue(true)
+      await runFactory({ messages: [], model: null })
+      expect(mocks.resolveDaytonaWorkspace).not.toHaveBeenCalled()
+      expect(mocks.resolveDaytonaRuntimeApiKey).not.toHaveBeenCalled()
+    } finally {
+      delete process.env.FLEET_PI_DEPLOYMENT
+    }
   })
 
   it("surfaces a clear error when no model is available", async () => {

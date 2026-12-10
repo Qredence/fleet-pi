@@ -9,13 +9,13 @@ import {
   handleWorkspaceFsRequest,
   normalizeStorePath,
 } from "../do-workspace-store"
-import { createHostedTrace, createScriptedSandboxPort } from "../hosted-harness"
 import {
   createHostedWorkspaceContext,
   hostedWorkspaceReader,
 } from "../hosted-workspace-context"
 import { bundledSeedTemplate } from "../seed-template-bundle"
 
+import { createHostedTrace, createScriptedSandboxPort } from "./hosted-fixtures"
 import { nodeWorkspaceSql as nodeSql } from "./node-workspace-sql"
 
 import type { TemplateBundle } from "../do-workspace-store"

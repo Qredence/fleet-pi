@@ -1,14 +1,19 @@
 import {
   DaytonaCredentialRequiredError,
+  DaytonaSandboxNotReadyError,
   resolveAppRuntimeContext,
 } from "@/lib/app-runtime"
 import { resolveUserSandboxContext } from "@/lib/daytona/resolve-user-sandbox-context"
+import { SANDBOX_WORKSPACE_ROOT } from "@/lib/daytona/sandbox-prepare"
 import { isDaytonaEnabled } from "@/lib/daytona/user-sandbox"
 import { isHostedDeployment } from "@/lib/deployment/environment"
+import { lookupHostedSandbox } from "@/lib/pi/durable/durable-sandbox"
 import {
   DURABLE_WORKSPACE_ROOT,
   durableWorkspaceFSForUser,
 } from "@/lib/pi/durable/durable-workspace-fs"
+import { hostedSandboxWorkspaceFS } from "@/lib/pi/durable/hosted-sandbox"
+import { readStoredHostedSandboxId } from "@/lib/pi/durable/hosted-sandbox-record"
 import { resolveDaytonaRuntimeApiKey } from "@/lib/pi/runtime/user-provider-secrets"
 
 import type { AppRuntimeContext } from "@/lib/app-runtime"
@@ -42,8 +47,22 @@ export async function resolveWorkspaceContext(
     return context
   }
 
-  if (isHostedDeployment() && !resolvedDaytonaApiKey) {
-    // Without a Daytona key the panel shows the built-in Durable Object store.
+  if (isHostedDeployment()) {
+    // The panel never creates or starts a sandbox. A started sandbox is the
+    // volume. A stopped one is left alone so this request cannot write the
+    // built-in store over files that live on that volume.
+    const storedSandboxId = await readStoredHostedSandboxId(userId)
+    const lookup = await lookupHostedSandbox(userId, { storedSandboxId })
+    if (lookup.kind === "started") {
+      context.workspaceFS = hostedSandboxWorkspaceFS(lookup.sandbox)
+      context.workspaceRoot = SANDBOX_WORKSPACE_ROOT
+      return context
+    }
+    if (lookup.kind === "notReady" || lookup.kind === "unavailable") {
+      if (options.requireDaytona === false) return context
+      throw new DaytonaSandboxNotReadyError()
+    }
+
     const durableFS = durableWorkspaceFSForUser(userId)
     if (!durableFS) throw new DaytonaCredentialRequiredError()
     context.workspaceFS = durableFS

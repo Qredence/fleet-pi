@@ -6,7 +6,7 @@ import {
   syncDaytonaSecrets,
 } from "../sync-daytona-secrets"
 
-import type { Daytona } from "@daytona/sdk"
+import type { DaytonaV2Client as Daytona } from "@daytona/sdk"
 
 describe("syncDaytonaSecrets", () => {
   it("fingerprints Secrets-eligible values stably", () => {
@@ -22,19 +22,18 @@ describe("syncDaytonaSecrets", () => {
   })
 
   it("upserts secrets and returns env→name map", async () => {
-    const create = vi.fn().mockResolvedValue({
-      id: "sec-1",
+    const set = vi.fn().mockResolvedValue({
       name: "fleet_pi_google",
-      hosts: ["generativelanguage.googleapis.com"],
+      allowedDomains: ["generativelanguage.googleapis.com"],
+      createdAt: "2026-01-01T00:00:00Z",
+      updatedAt: "2026-01-01T00:00:00Z",
     })
-    const update = vi.fn()
     const list = vi.fn().mockResolvedValue({
       items: [],
-      total: 0,
-      nextCursor: null,
+      nextCursor: undefined,
     })
     const client = {
-      secret: { list, create, update },
+      secrets: { list, set },
     } as unknown as Daytona
 
     const result = await syncDaytonaSecrets(
@@ -42,11 +41,11 @@ describe("syncDaytonaSecrets", () => {
       new Map([["google", "gem-key"]])
     )
 
-    expect(create).toHaveBeenCalledWith(
+    expect(set).toHaveBeenCalledWith(
+      "fleet_pi_google",
+      "gem-key",
       expect.objectContaining({
-        name: "fleet_pi_google",
-        value: "gem-key",
-        hosts: ["generativelanguage.googleapis.com"],
+        allowedDomains: ["generativelanguage.googleapis.com"],
       })
     )
     expect(result.secrets).toEqual({ GEMINI_API_KEY: "fleet_pi_google" })
@@ -59,7 +58,7 @@ describe("syncDaytonaSecrets", () => {
   it("returns empty secrets when Secrets API is unavailable", async () => {
     const list = vi.fn().mockRejectedValue(new Error("Access denied"))
     const client = {
-      secret: { list, create: vi.fn(), update: vi.fn() },
+      secrets: { list, set: vi.fn() },
     } as unknown as Daytona
 
     const configured = new Map([["google", "gem-key"]])
@@ -72,25 +71,25 @@ describe("syncDaytonaSecrets", () => {
   })
 
   it("returns partial secrets map when a later upsert is denied", async () => {
-    let createCalls = 0
-    const create = vi.fn().mockImplementation((params: { name: string }) => {
-      createCalls += 1
-      if (createCalls === 1) {
+    let setCalls = 0
+    const set = vi.fn().mockImplementation((name: string) => {
+      setCalls += 1
+      if (setCalls === 1) {
         return Promise.resolve({
-          id: "sec-1",
-          name: params.name,
-          hosts: ["api.openai.com"],
+          name,
+          allowedDomains: ["api.openai.com"],
+          createdAt: "2026-01-01T00:00:00Z",
+          updatedAt: "2026-01-01T00:00:00Z",
         })
       }
       return Promise.reject(new Error("Access denied"))
     })
     const list = vi.fn().mockResolvedValue({
       items: [],
-      total: 0,
-      nextCursor: null,
+      nextCursor: undefined,
     })
     const client = {
-      secret: { list, create, update: vi.fn() },
+      secrets: { list, set },
     } as unknown as Daytona
 
     const configured = new Map([
@@ -101,37 +100,38 @@ describe("syncDaytonaSecrets", () => {
 
     expect(result.secrets).toEqual({ OPENAI_API_KEY: "fleet_pi_openai" })
     expect(result.mode).toBe("mounted")
-    expect(create).toHaveBeenCalledTimes(2)
+    expect(set).toHaveBeenCalledTimes(2)
   })
 
   it("updates existing secrets by name", async () => {
-    const update = vi.fn().mockResolvedValue({
-      id: "sec-1",
+    const set = vi.fn().mockResolvedValue({
       name: "fleet_pi_openai",
-      hosts: ["api.openai.com"],
+      allowedDomains: ["api.openai.com"],
+      createdAt: "2026-01-01T00:00:00Z",
+      updatedAt: "2026-01-01T00:00:00Z",
     })
     const list = vi.fn().mockResolvedValue({
       items: [
         {
-          id: "sec-1",
           name: "fleet_pi_openai",
-          hosts: ["api.openai.com"],
+          allowedDomains: ["api.openai.com"],
+          createdAt: "2026-01-01T00:00:00Z",
+          updatedAt: "2026-01-01T00:00:00Z",
         },
       ],
-      total: 1,
-      nextCursor: null,
+      nextCursor: undefined,
     })
     const client = {
-      secret: { list, create: vi.fn(), update },
+      secrets: { list, set },
     } as unknown as Daytona
 
     await syncDaytonaSecrets(client, new Map([["openai", "new-key"]]))
 
-    expect(update).toHaveBeenCalledWith(
-      "sec-1",
+    expect(set).toHaveBeenCalledWith(
+      "fleet_pi_openai",
+      "new-key",
       expect.objectContaining({
-        value: "new-key",
-        hosts: ["api.openai.com"],
+        allowedDomains: ["api.openai.com"],
       })
     )
   })

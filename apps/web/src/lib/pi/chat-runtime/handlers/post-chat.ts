@@ -12,8 +12,6 @@ import { createRunProvenanceRecorder } from "@/lib/pi/run-provenance"
 import {
   encodeEvent,
   getErrorMessage,
-  hasLiveSessionRuntime,
-  notLiveSessionResponse,
   queuePromptOnActiveSession,
 } from "@/lib/pi/server"
 import { sanitizePii } from "@/lib/pii/sanitizer"
@@ -30,7 +28,6 @@ export async function postChatHandler(request: Request) {
 
   return withAuthenticatedChatRequest(request, async ({ authSession }) => {
     try {
-      const runtimeContext = resolveAppRuntimeContext()
       const body = ChatRequestSchema.parse(await request.json()) as ChatRequest
       body.userId = undefined
       body.userEmail = undefined
@@ -61,14 +58,24 @@ export async function postChatHandler(request: Request) {
         return new Response("Missing message", { status: 400 })
       }
 
-      if (isCloudflareDeployment() && !isLegacyChatSession(body)) {
+      if (isCloudflareDeployment()) {
         if (!body.userId) {
           return Response.json({ message: "Unauthorized" }, { status: 401 })
         }
-        return streamHostedAgentTurn({
+        if (isLegacyChatSession(body)) {
+          return Response.json(
+            {
+              message:
+                "This chat is archived. Start a new chat to send a message.",
+            },
+            { status: 409 }
+          )
+        }
+        return await streamHostedAgentTurn({
           userId: body.userId,
           prompt,
           sessionId: body.sessionId,
+          operationId: body.operationId,
           model: body.model,
           mode: body.mode,
           whenBusy: body.streamingBehavior,
@@ -77,9 +84,6 @@ export async function postChatHandler(request: Request) {
       }
 
       if (body.streamingBehavior) {
-        if (isCloudflareDeployment() && !hasLiveSessionRuntime(body)) {
-          return notLiveSessionResponse()
-        }
         const queued = await queuePromptOnActiveSession(
           body,
           prompt,
@@ -100,6 +104,7 @@ export async function postChatHandler(request: Request) {
         }
       }
 
+      const runtimeContext = resolveAppRuntimeContext()
       const recorder = createRunProvenanceRecorder(runtimeContext, {
         mode: body.mode,
         planAction: body.planAction,

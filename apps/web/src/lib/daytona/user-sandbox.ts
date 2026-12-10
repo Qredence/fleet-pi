@@ -17,6 +17,7 @@ import {
   startSandbox,
   stopSandbox,
 } from "./client"
+import { getSandboxName, getVolumeName } from "./sandbox-names"
 import {
   LEGACY_SANDBOX_ROOT,
   SANDBOX_WORKSPACE_ROOT,
@@ -30,7 +31,6 @@ import {
   loadSandboxProviderSecrets,
 } from "./sandbox-provider-secrets"
 import { isDaytonaSecretsEligibleProvider } from "./secret-hosts"
-import { findLatestSnapshot } from "./snapshot-config"
 import {
   fingerprintDaytonaSecretsConfig,
   syncDaytonaSecrets,
@@ -38,10 +38,11 @@ import {
 
 import type { SandboxProviderSecrets } from "./sandbox-prepare"
 import type { DaytonaSecretsSyncResult } from "./sync-daytona-secrets"
-import type { Daytona, Sandbox } from "@daytona/sdk"
+import type { DaytonaV2Client as Daytona } from "@daytona/sdk"
+import type { Sandbox } from "@daytona/sdk/v2"
 
-const SANDBOX_NAME_PREFIX = "fleet-pi-user-"
-const VOLUME_NAME_PREFIX = "fleet-pi-ws-"
+export { getSandboxName, getVolumeName }
+
 const MANAGED_BY_LABEL = "fleet-pi"
 export const WORKSPACE_MOUNT_PATH = SANDBOX_WORKSPACE_ROOT
 
@@ -93,14 +94,6 @@ export function isDaytonaEnabled(
   if (clientApiKey) return true
   if (hostedEndUserSandboxRequiresByok()) return false
   return Boolean(process.env.DAYTONA_API_KEY)
-}
-
-export function getSandboxName(userId: string): string {
-  return `${SANDBOX_NAME_PREFIX}${userId}`
-}
-
-export function getVolumeName(userId: string): string {
-  return `${VOLUME_NAME_PREFIX}${userId}`
 }
 
 export async function getUserSandbox(
@@ -206,9 +199,15 @@ async function provisionUserSandbox(
 
     // Volumes and Secrets cannot be remounted in place. Keep the user's
     // volume and recreate sandboxes with stale mounts or an error state.
-    const needsRemount =
-      !(await hasAgentWorkspaceOnlyMount(existing)) ||
-      existing.volumes?.[0]?.volumeId !== volume.id
+    const mounts = readVolumeMounts(existing)
+    const needsRemount = mounts
+      ? !(
+          mounts.length === 1 &&
+          mounts[0]?.mountPath === WORKSPACE_MOUNT_PATH &&
+          mounts[0]?.volumeId === volume.id
+        )
+      : !(await hasAgentWorkspaceOnlyMount(existing)) ||
+        getSandboxLabels(existing)?.volumeName !== volume.name
     const needsSecretsRemount = shouldRecreateForSecretsState(
       existing,
       daytonaSecrets
@@ -220,7 +219,7 @@ async function provisionUserSandbox(
       return create()
     }
 
-    if (existing.state === "stopped" || existing.state === "archived") {
+    if (existing.state === "stopped" || existing.state === "paused") {
       await startSandbox(existing)
     }
     return existing
@@ -496,7 +495,8 @@ async function findExistingSandbox(
   name: string
 ): Promise<Sandbox | undefined> {
   try {
-    return await client.get(name)
+    const matches = await client.findByName(name)
+    return matches[0]
   } catch {
     return undefined
   }
@@ -522,10 +522,8 @@ async function createUserSandboxInstance(
     }),
   ]
 
-  const snapshot = await findLatestSnapshot(client)
   return createSandbox(client, {
     name: input.sandboxName,
-    snapshot: snapshot ?? undefined,
     labels: input.labels,
     volumes,
     envVars: input.envVars,
@@ -538,21 +536,47 @@ async function createUserSandboxInstance(
 }
 
 /**
+ * v2 sandbox handles expose `volumes` as a service, not mount metadata.
+ * Test doubles and any caller that still attaches a mount list are read here.
+ */
+function readVolumeMounts(
+  sandbox: Sandbox
+): Array<{ volumeId?: string; mountPath?: string }> | undefined {
+  const volumes: unknown = sandbox.volumes
+  if (!Array.isArray(volumes)) return undefined
+  return volumes.flatMap((entry: unknown) => {
+    const mount = volumeMountFromEntry(entry)
+    return mount ? [mount] : []
+  })
+}
+
+function volumeMountFromEntry(
+  entry: unknown
+): { volumeId?: string; mountPath?: string } | undefined {
+  if (typeof entry !== "object" || entry === null) return undefined
+  const volumeId =
+    "volumeId" in entry && typeof entry.volumeId === "string"
+      ? entry.volumeId
+      : undefined
+  const mountPath =
+    "mountPath" in entry && typeof entry.mountPath === "string"
+      ? entry.mountPath
+      : undefined
+  if (!volumeId && !mountPath) return undefined
+  return {
+    ...(volumeId ? { volumeId } : {}),
+    ...(mountPath ? { mountPath } : {}),
+  }
+}
+
+/**
  * True when the sandbox has exactly one volume mount at agent-workspace.
  * Exported for unit tests.
  */
 export async function hasAgentWorkspaceOnlyMount(
   sandbox: Sandbox
 ): Promise<boolean> {
-  try {
-    if (!sandbox.volumes) {
-      await sandbox.refreshData()
-    }
-  } catch {
-    // Fall through to filesystem probe when metadata is unavailable.
-  }
-
-  const volumes = sandbox.volumes
+  const volumes = readVolumeMounts(sandbox)
   if (volumes && volumes.length > 0) {
     return (
       volumes.length === 1 && volumes[0]?.mountPath === WORKSPACE_MOUNT_PATH
