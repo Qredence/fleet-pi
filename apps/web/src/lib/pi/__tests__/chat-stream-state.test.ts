@@ -154,6 +154,42 @@ describe("chat stream state", () => {
     ])
   })
 
+  it("merges snapshot session metadata and keeps the queue on the same reducer", () => {
+    const transition = applyChatStreamEvent(
+      {
+        assistantId: "assistant-1",
+        snapshot: {
+          messages: [],
+          queue: { steering: ["old"], followUp: [] },
+          sessionMetadata: {
+            archived: true,
+            sessionFile: ".fleet/sessions/session-1.jsonl",
+            sessionId: "session-1",
+          },
+        },
+      },
+      {
+        type: "snapshot",
+        sessionId: "durable:4",
+        replace: true,
+        isRunning: true,
+        messages: [],
+        steering: [],
+        followUp: ["next"],
+      }
+    )
+
+    expect(transition.snapshot.sessionMetadata).toEqual({
+      archived: true,
+      sessionFile: ".fleet/sessions/session-1.jsonl",
+      sessionId: "durable:4",
+    })
+    expect(transition.snapshot.queue).toEqual({
+      steering: [],
+      followUp: ["next"],
+    })
+  })
+
   it("clears the activity label when a turn finishes", () => {
     const finished = applyChatStreamEvent(
       {

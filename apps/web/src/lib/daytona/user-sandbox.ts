@@ -17,6 +17,7 @@ import {
   startSandbox,
   stopSandbox,
 } from "./client"
+import { getSandboxName, getVolumeName } from "./sandbox-names"
 import {
   LEGACY_SANDBOX_ROOT,
   SANDBOX_WORKSPACE_ROOT,
@@ -38,10 +39,11 @@ import {
 
 import type { SandboxProviderSecrets } from "./sandbox-prepare"
 import type { DaytonaSecretsSyncResult } from "./sync-daytona-secrets"
-import type { Daytona, Sandbox } from "@daytona/sdk"
+import type { DaytonaV0Client as Daytona } from "@daytona/sdk"
+import type { Sandbox } from "@daytona/sdk/v0"
 
-const SANDBOX_NAME_PREFIX = "fleet-pi-user-"
-const VOLUME_NAME_PREFIX = "fleet-pi-ws-"
+export { getSandboxName, getVolumeName }
+
 const MANAGED_BY_LABEL = "fleet-pi"
 export const WORKSPACE_MOUNT_PATH = SANDBOX_WORKSPACE_ROOT
 
@@ -93,14 +95,6 @@ export function isDaytonaEnabled(
   if (clientApiKey) return true
   if (hostedEndUserSandboxRequiresByok()) return false
   return Boolean(process.env.DAYTONA_API_KEY)
-}
-
-export function getSandboxName(userId: string): string {
-  return `${SANDBOX_NAME_PREFIX}${userId}`
-}
-
-export function getVolumeName(userId: string): string {
-  return `${VOLUME_NAME_PREFIX}${userId}`
 }
 
 export async function getUserSandbox(

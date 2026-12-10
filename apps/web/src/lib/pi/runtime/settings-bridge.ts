@@ -5,11 +5,6 @@ import { upsertUserProjectSettings } from "@/lib/db/user-settings"
 import { isHostedDeployment } from "@/lib/deployment/environment"
 import { ChatPiSettingsUpdateSchema } from "@workspace/pi-protocol/chat-protocol.zod"
 
-import {
-  protectHostedMcpServers,
-  readMcpServers,
-} from "../durable/mcp-settings"
-
 import { usesDatabaseBackedProjectSettings } from "./deployed-chat-runtime"
 import { collectDiagnostics, resolveDefaultModelSelection } from "./diagnostics"
 import {
@@ -20,6 +15,7 @@ import {
   hotReloadActiveRuntimes,
   hotReloadActiveRuntimesForUser,
 } from "./hot-reload"
+import { protectHostedMcpServers, readMcpServers } from "./mcp-settings"
 import {
   PROJECT_SETTINGS_PATH,
   projectSettingsPath,

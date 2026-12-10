@@ -1,5 +1,6 @@
 import { SQLITE_MIGRATIONS } from "@earendil-works/pi-durable/storage/sqlite"
 
+import { HostedSandboxNotReadyError } from "../durable-sandbox"
 import { migratePiStorage } from "../migrate-pi-storage"
 import { UserPiDurable as HostedUserPiDurable } from "../user-pi-durable"
 
@@ -15,6 +16,7 @@ import type { ChatModelSelection } from "@workspace/pi-protocol/chat-protocol"
 
 export class UserPiDurable extends HostedUserPiDurable {
   #port: HostedSandboxPort | undefined
+  #sandboxNotReady = false
 
   protected override async loadProjectSettings() {
     if (await this.ctx.storage.get("fixture:settings-unavailable")) {
@@ -38,7 +40,14 @@ export class UserPiDurable extends HostedUserPiDurable {
   }
 
   protected override resolveSandbox() {
+    if (this.#sandboxNotReady) {
+      throw new HostedSandboxNotReadyError()
+    }
     return Promise.resolve(this.#port)
+  }
+
+  reportSandboxNotReady() {
+    this.#sandboxNotReady = true
   }
 
   enableFixtureVolume() {

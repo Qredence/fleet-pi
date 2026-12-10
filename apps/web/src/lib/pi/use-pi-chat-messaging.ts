@@ -8,7 +8,10 @@ import {
 
 import { ChatRequestError } from "./chat-fetch"
 import { createTextMessage } from "./chat-message-helpers"
-import { applyChatStreamEvent } from "./chat-stream-state"
+import {
+  DAYTONA_SANDBOX_NOT_READY_MESSAGE,
+  applyChatStreamEvent,
+} from "./chat-stream-state"
 import { hostedWhenBusy } from "./hosted-busy-delivery"
 import { failChatRequest } from "./use-pi-chat-forbidden-session"
 
@@ -146,7 +149,9 @@ export function usePiChatMessaging({
         }
       }
 
-      for (let attempt = 0; attempt < 4 && !cancelled(); attempt += 1) {
+      const sandboxRetryDeadline = Date.now() + SANDBOX_NOT_READY_RETRY_MS
+      let reconnectAttempt = 0
+      while (!cancelled()) {
         try {
           if (request && !progress.acknowledged) {
             // A lost response can race admission. Retry with the same operation ID.
@@ -161,14 +166,25 @@ export function usePiChatMessaging({
             error instanceof ChatRequestError &&
             error.status < 500 &&
             error.status !== 429
-          )
+          ) {
             throw error
-          if (attempt === 3) throw error
+          }
+          if (isDaytonaSandboxNotReady(error)) {
+            if (Date.now() >= sandboxRetryDeadline) throw error
+            setActivityLabelSynced(DAYTONA_SANDBOX_NOT_READY_MESSAGE)
+            await waitForReconnect(signal, 1_000)
+            continue
+          }
+          reconnectAttempt += 1
+          if (reconnectAttempt >= 4) throw error
+          setActivityLabelSynced("Reconnecting to hosted chat…")
+          await waitForReconnect(signal, 250 * reconnectAttempt)
+          continue
         }
+        reconnectAttempt += 1
+        if (reconnectAttempt >= 4) break
         setActivityLabelSynced("Reconnecting to hosted chat…")
-        await new Promise<void>((resolve) =>
-          setTimeout(resolve, 250 * (attempt + 1))
-        )
+        await waitForReconnect(signal, 250 * reconnectAttempt)
       }
       if (!cancelled())
         throw new Error("Chat disconnected. Reopen this chat to reconnect.")
@@ -353,4 +369,28 @@ export function usePiChatMessaging({
   )
 
   return { handleStreamEvent, queueFollowUp, sendMessage, observeHostedSession }
+}
+
+const SANDBOX_NOT_READY_RETRY_MS = 90_000
+
+function isDaytonaSandboxNotReady(error: unknown): boolean {
+  return (
+    error instanceof ChatRequestError &&
+    error.status === 503 &&
+    error.body.includes("daytona_sandbox_not_ready")
+  )
+}
+
+function waitForReconnect(signal: AbortSignal, delayMs: number): Promise<void> {
+  if (signal.aborted) return Promise.resolve()
+  return new Promise((resolve) => {
+    const timer = setTimeout(finish, delayMs)
+    signal.addEventListener("abort", finish, { once: true })
+
+    function finish() {
+      clearTimeout(timer)
+      signal.removeEventListener("abort", finish)
+      resolve()
+    }
+  })
 }

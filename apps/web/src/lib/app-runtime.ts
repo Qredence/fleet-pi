@@ -59,6 +59,12 @@ export class DaytonaCredentialRequiredError extends RequestContextError {
   }
 }
 
+export class DaytonaSandboxNotReadyError extends RequestContextError {
+  constructor() {
+    super("daytona_sandbox_not_ready", 503)
+  }
+}
+
 export function getResponseStatus(error: unknown) {
   return error instanceof RequestContextError ? error.status : 500
 }

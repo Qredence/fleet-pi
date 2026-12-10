@@ -44,6 +44,13 @@ export type UsePiChatOptions = {
   steeringMode?: string
 }
 
+function releaseAbortController(controller: {
+  current: AbortController | null
+}) {
+  controller.current?.abort()
+  controller.current = null
+}
+
 export function usePiChat(
   model: ChatModelSelection | undefined,
   mode: ChatMode,
@@ -337,11 +344,12 @@ export function usePiChat(
   const stop = useCallback(() => {
     if (hostedAgentOnly) {
       const metadata = sessionMetadataRef.current
-      if (!isDurableSessionId(metadata.sessionId)) {
-        abortRef.current?.abort()
-        setStatus("ready")
-        return
-      }
+      releaseAbortController(abortRef)
+      releaseAbortController(followUpAbortRef)
+      setQueueSynced(EMPTY_QUEUE_STATE)
+      setActivityLabelSynced(undefined)
+      setStatus("ready")
+      if (!isDurableSessionId(metadata.sessionId)) return
       void client.abortSession(metadata).catch((err) => {
         toast.error(
           err instanceof Error ? err.message : "Could not stop the hosted turn."
@@ -350,10 +358,8 @@ export function usePiChat(
       return
     }
     void client.abortSession(sessionMetadataRef.current).catch(() => undefined)
-    abortRef.current?.abort()
-    abortRef.current = null
-    followUpAbortRef.current?.abort()
-    followUpAbortRef.current = null
+    releaseAbortController(abortRef)
+    releaseAbortController(followUpAbortRef)
     setStatus("ready")
     setQueueSynced(EMPTY_QUEUE_STATE)
     setActivityLabelSynced(undefined)

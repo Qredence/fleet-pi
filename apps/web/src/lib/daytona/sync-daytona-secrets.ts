@@ -12,7 +12,8 @@ import {
   resolveDaytonaSecretHosts,
 } from "./secret-hosts"
 
-import type { Daytona, Secret } from "@daytona/sdk"
+import type { DaytonaV0Client as Daytona } from "@daytona/sdk"
+import type { Secret } from "@daytona/sdk/v0"
 
 export type DaytonaSecretsSyncMode = "mounted" | "plaintext-fallback"
 

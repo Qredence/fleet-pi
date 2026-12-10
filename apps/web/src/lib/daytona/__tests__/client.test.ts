@@ -7,7 +7,8 @@ import {
   resolveDaytonaConfig,
 } from "../client"
 
-import type { Daytona, Sandbox } from "@daytona/sdk"
+import type { DaytonaV0Client as Daytona } from "@daytona/sdk"
+import type { Sandbox } from "@daytona/sdk/v0"
 
 describe("Daytona client", () => {
   it("uses SDK defaults when optional Daytona environment is omitted", () => {

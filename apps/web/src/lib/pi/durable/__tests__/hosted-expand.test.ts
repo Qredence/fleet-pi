@@ -1,9 +1,12 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
+import {
+  hostedMcpUrl,
+  protectHostedMcpServers,
+} from "../../runtime/mcp-settings"
 import { discoverHostedMcpTools } from "../durable-mcp"
 import { selectHostedExtensions } from "../hosted-extensions"
-import { hostedMcpUrl, protectHostedMcpServers } from "../mcp-settings"
 
 describe("hosted extensions, code mode, and MCP", () => {
   afterEach(() => {
@@ -70,6 +73,12 @@ describe("hosted extensions, code mode, and MCP", () => {
       expect(JSON.stringify(saved)).not.toContain("fixture-token")
       expect(
         protectHostedMcpServers([{ name: "docs", url, protocol }], saved)
+      ).toEqual(saved)
+      expect(
+        protectHostedMcpServers(
+          [{ name: "docs", url, protocol, headers: {} }],
+          saved
+        )
       ).toEqual(saved)
       expect(
         protectHostedMcpServers([{ name: "docs", url: url + "/new" }], saved)

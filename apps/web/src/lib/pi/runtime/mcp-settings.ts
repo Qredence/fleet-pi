@@ -1,10 +1,12 @@
 import { RequestContextError } from "../../app-runtime"
 import { decryptString, encryptString } from "../../auth/crypto"
 import { requireEncryptionSecret } from "../../db/chat-postgres-guards"
-import { assertSafeCustomProviderBaseUrl } from "../runtime/openai-chat-completions-url"
+
+import { assertSafeCustomProviderBaseUrl } from "./openai-chat-completions-url"
 
 import type { ChatMcpProtocol } from "@workspace/pi-protocol/chat-protocol"
 
+/** Stored MCP server. Ciphertext stays here and off the public settings schema. */
 export type McpServerSetting = {
   name: string
   url: string
@@ -74,6 +76,13 @@ export function hostedMcpHeaders(server: McpServerSetting) {
   return headers
 }
 
+function encryptedHeaderValue(
+  headers: Record<string, string> | undefined
+): string | undefined {
+  if (!headers || Object.keys(headers).length === 0) return undefined
+  return encryptString(JSON.stringify(headers), requireEncryptionSecret())
+}
+
 export function protectHostedMcpServers(
   servers: ReadonlyArray<McpServerSetting>,
   previous: ReadonlyArray<McpServerSetting>
@@ -92,12 +101,14 @@ export function protectHostedMcpServers(
       (item) =>
         item.name === server.name && URL.parse(item.url)?.href === url.href
     )
-    const headers = server.headers ?? saved?.headers
-    const encryptedHeaders = headers
-      ? Object.keys(headers).length > 0
-        ? encryptString(JSON.stringify(headers), requireEncryptionSecret())
-        : undefined
-      : (server.encryptedHeaders ?? saved?.encryptedHeaders)
+    // An empty header box is the redacted form. Keep the stored ciphertext
+    // until the server is removed or its URL changes.
+    const replacement = encryptedHeaderValue(server.headers)
+    const encryptedHeaders =
+      replacement ??
+      server.encryptedHeaders ??
+      saved?.encryptedHeaders ??
+      encryptedHeaderValue(saved?.headers)
     return {
       name: server.name,
       url: url.href,

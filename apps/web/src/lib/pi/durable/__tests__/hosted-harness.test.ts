@@ -6,7 +6,7 @@ import { daytonaSandboxPort } from "../hosted-sandbox"
 
 import { createHostedTrace, createScriptedSandboxPort } from "./hosted-fixtures"
 
-import type { executeCommand } from "@/lib/daytona/client"
+import type { Sandbox } from "@daytona/sdk/v2"
 
 describe("Pi Durable hosted harness", () => {
   it("registers only read and search in Plan mode, even with MCP and Code Mode enabled", async () => {
@@ -33,19 +33,20 @@ describe("Pi Durable hosted harness", () => {
     const downloadedPaths: Array<string> = []
     const sandbox = {
       process: {
-        executeCommand: (command: string) => {
+        run: (command: string) => {
           commands.push(command)
-          return Promise.resolve({ result: "from-daytona\n", exitCode: 0 })
+          return Promise.resolve({ output: "from-daytona\n", exitCode: 0 })
         },
       },
       fs: {
-        downloadFile: (path: string) => {
+        readText: (path: string) => {
           downloadedPaths.push(path)
-          return Promise.resolve(Buffer.from("body"))
+          return Promise.resolve("body")
         },
-        uploadFile: () => Promise.resolve(),
+        writeText: () => Promise.resolve(),
+        list: () => Promise.resolve({ items: [] }),
       },
-    } as unknown as Parameters<typeof executeCommand>[0]
+    } as unknown as Sandbox
     const port = daytonaSandboxPort(sandbox)
 
     const result = await port.exec("echo fleet-pi")

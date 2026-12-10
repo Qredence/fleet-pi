@@ -1,5 +1,6 @@
 const SAFE_WORKSPACE_ERROR_MESSAGES = new Set([
   "daytona_credential_required",
+  "daytona_sandbox_not_ready",
   "Workspace is unavailable.",
   "Workspace query failed.",
   "Workspace operation failed.",

@@ -11,7 +11,7 @@ import {
 
 import { executeCommand, uploadFile } from "./client"
 
-import type { Sandbox } from "@daytona/sdk"
+import type { Sandbox } from "@daytona/sdk/v0"
 
 /** Durable agent-workspace volume mount (only durable FS on the sandbox). */
 export const SANDBOX_WORKSPACE_ROOT = "/home/daytona/agent-workspace"

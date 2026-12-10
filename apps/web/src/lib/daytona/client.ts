@@ -5,14 +5,15 @@
  * using DAYTONA_API_KEY and DAYTONA_API_URL from environment.
  */
 
-import { Daytona, DaytonaError } from "@daytona/sdk"
+import { DaytonaError, RootOnlyClientV0 } from "@daytona/sdk/v0"
 
+import type { DaytonaV0Client } from "@daytona/sdk"
 import type {
   CreateSandboxBaseParams,
-  DaytonaConfig,
+  RootOnlyConfigV0 as DaytonaConfig,
   Sandbox,
   VolumeMount,
-} from "@daytona/sdk"
+} from "@daytona/sdk/v0"
 
 const DEFAULT_RESOURCES = {
   cpu: 1,
@@ -73,8 +74,8 @@ export interface VolumeMountConfig {
 /**
  * Create a Daytona client using environment configuration or an explicitly provided key.
  */
-export function createDaytonaClient(explicitApiKey?: string): Daytona {
-  return new Daytona(resolveDaytonaConfig(process.env, explicitApiKey))
+export function createDaytonaClient(explicitApiKey?: string): DaytonaV0Client {
+  return new RootOnlyClientV0(resolveDaytonaConfig(process.env, explicitApiKey))
 }
 
 export function resolveDaytonaConfig(
@@ -105,7 +106,7 @@ export function resolveDaytonaConfig(
  * Create a sandbox with the given configuration.
  */
 export async function createSandbox(
-  client: Daytona,
+  client: DaytonaV0Client,
   config: SandboxConfig = {}
 ): Promise<Sandbox> {
   try {
@@ -337,7 +338,7 @@ const defaultSleep = (ms: number) =>
  * away makes `client.create` fail with "Volume ... is not in a ready state".
  */
 export async function getOrCreateVolume(
-  client: Daytona,
+  client: DaytonaV0Client,
   name: string,
   options: WaitForVolumeOptions = {}
 ): Promise<VolumeInfo> {
@@ -426,7 +427,7 @@ function toCreateSandboxBaseParams(
 }
 
 function toVolumeInfo(
-  volume: Awaited<ReturnType<Daytona["volume"]["get"]>>
+  volume: Awaited<ReturnType<DaytonaV0Client["volume"]["get"]>>
 ): VolumeInfo {
   return {
     id: volume.id,

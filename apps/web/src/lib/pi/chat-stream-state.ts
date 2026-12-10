@@ -74,7 +74,10 @@ export function applyChatStreamEvent(
         messages: [...messages.values()],
         activityLabel: event.activityLabel,
         queue: { steering: event.steering, followUp: event.followUp },
-        sessionMetadata: { sessionId: event.sessionId },
+        sessionMetadata: {
+          ...snapshot.sessionMetadata,
+          sessionId: event.sessionId,
+        },
       },
     }
   }

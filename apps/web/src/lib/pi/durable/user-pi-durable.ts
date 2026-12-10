@@ -27,11 +27,17 @@ import {
 } from "./durable-loop-settings"
 import { createDurableModels } from "./durable-model"
 import { resolveDurableAgentModel } from "./durable-model-resolve"
-import { readHostedSandboxStatus } from "./durable-sandbox"
-import { openDaytonaSandboxPort } from "./durable-sandbox-port"
+import {
+  HostedSandboxNotReadyError,
+  hostedSandboxWarmUp,
+  lookupHostedSandbox,
+  prepareHostedSandbox,
+} from "./durable-sandbox"
 import { durableSessionId } from "./durable-session"
 import { hostedChatStream, readHostedEntries } from "./hosted-chat-stream"
 import { registerHostedTurn } from "./hosted-harness"
+import { daytonaSandboxPort } from "./hosted-sandbox"
+import { HOSTED_SANDBOX_ID_KEY } from "./hosted-sandbox-record"
 import { migratePiStorage } from "./migrate-pi-storage"
 import { bundledSeedTemplate } from "./seed-template-bundle"
 
@@ -71,6 +77,8 @@ type TurnConfiguration = {
   mode: ChatMode
   useDaytona: boolean
   loop: DurableLoopSettings
+  /** Prompt for this turn. Missing only on an in-flight Pi 1.2 record. */
+  prompt?: string
 }
 
 type TurnRuntime = Awaited<ReturnType<typeof registerHostedTurn>> & {
@@ -141,6 +149,12 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
       await this.#ready
       const url = new URL(request.url)
       const id = url.searchParams.get("id")
+      if (url.pathname === "/hosted-sandbox-id" && request.method === "GET") {
+        const sandboxId = await this.ctx.storage.get<string>(
+          HOSTED_SANDBOX_ID_KEY
+        )
+        return Response.json({ sandboxId: sandboxId ?? null })
+      }
       if (url.pathname === "/workspace/fs" && request.method === "POST") {
         return this.#mutate(async () =>
           handleWorkspaceFsRequest(
@@ -154,26 +168,36 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
           this.ctx.blockConcurrencyWhile(() => this.#eraseAll())
         )
       }
-      await this.#lifecycle.start()
-      switch (request.method + " " + url.pathname) {
-        case "POST /agent":
-          return this.#mutate(() => this.#submit(request))
-        case "POST /agent/abort":
-          return this.#mutate(() => this.#abort(id))
-        case "POST /sessions":
-          return this.#mutate(() => this.#newSession())
-        case "GET /sessions":
-          return this.#listSessions()
-        case "GET /session":
-          return this.#readSession(id)
-        case "GET /stream":
-          return this.#stream(id, request.signal)
-        case "DELETE /session":
-          return this.#mutate(() => this.#deleteSession(id))
-        case "POST /fork":
-          return this.#mutate(() => this.#fork(id))
-        default:
-          return new Response("Not found", { status: 404 })
+      try {
+        await this.#lifecycle.start()
+        switch (request.method + " " + url.pathname) {
+          case "POST /agent":
+            return await this.#mutate(() => this.#submit(request))
+          case "POST /agent/abort":
+            return await this.#mutate(() => this.#abort(id))
+          case "POST /sessions":
+            return await this.#mutate(() => this.#newSession())
+          case "GET /sessions":
+            return await this.#listSessions()
+          case "GET /session":
+            return await this.#readSession(id)
+          case "GET /stream":
+            return await this.#stream(id, request.signal)
+          case "DELETE /session":
+            return await this.#mutate(() => this.#deleteSession(id))
+          case "POST /fork":
+            return await this.#mutate(() => this.#fork(id))
+          default:
+            return new Response("Not found", { status: 404 })
+        }
+      } catch (error) {
+        if (isHostedSandboxNotReady(error)) {
+          return Response.json(
+            { message: "daytona_sandbox_not_ready" },
+            { status: 503 }
+          )
+        }
+        throw error
       }
     })
   }
@@ -224,15 +248,21 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
   protected async resolveSandbox(): Promise<HostedSandboxPort | undefined> {
     const userId = this.ctx.id.name
     if (!userId) throw new Error("The hosted workspace has no owner.")
-    const status = await readHostedSandboxStatus(userId)
-    if (!status.sandboxReady || !status.sandboxId || !status.apiKey)
-      return undefined
-    return openDaytonaSandboxPort({
-      apiKey: status.apiKey,
-      sandboxId: status.sandboxId,
-      apiUrl: status.apiUrl,
-      target: status.target,
+    const storedSandboxId = await this.ctx.storage.get<string>(
+      HOSTED_SANDBOX_ID_KEY
+    )
+    const lookup = await lookupHostedSandbox(userId, {
+      storedSandboxId,
+      rememberSandboxId: (sandboxId) =>
+        this.ctx.storage.put(HOSTED_SANDBOX_ID_KEY, sandboxId),
+      forgetSandboxId: async () => {
+        await this.ctx.storage.delete(HOSTED_SANDBOX_ID_KEY)
+      },
     })
+    const warmUp = hostedSandboxWarmUp(lookup)
+    if (warmUp) this.ctx.waitUntil(warmUp.catch(() => undefined))
+    const sandbox = await prepareHostedSandbox(lookup)
+    return sandbox ? daytonaSandboxPort(sandbox) : undefined
   }
 
   async #prepareRuntime(
@@ -317,29 +347,14 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
       resolved.ref.provider === model.provider &&
       resolved.ref.modelId === model.modelId
     const conversation = await pi.conversation(active, context)
-    const history = await conversation?.entries(
-      { order: "descending" },
-      20,
-      undefined,
-      context
-    )
-    const lastPrompt = history?.items
-      .flatMap((entry) => entry.model ?? [])
-      .find((message) => message.role === "user")?.content
     const prompt =
-      typeof lastPrompt === "string"
-        ? lastPrompt
-        : lastPrompt
-            ?.flatMap((part) => (part.type === "text" ? [part.text] : []))
-            .join("\n")
-    // A resumed turn that had selected the volume must never silently write
-    // to the fallback store if the sandbox has disappeared.
-    const unavailableVolume = config.useDaytona && !volume
+      config.prompt ??
+      (conversation ? await promptFromRecentHistory(conversation) : "")
     this.#runtime = await this.#prepareRuntime(
-      unavailableVolume ? { ...config, mode: "plan" } : config,
-      prompt ?? "",
+      config,
+      prompt,
       project,
-      usable && !unavailableVolume ? resolved.models : noModel,
+      usable ? resolved.models : noModel,
       volume
     )
   }
@@ -404,8 +419,6 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
     ) {
       return busy()
     }
-    if (body.whenBusy && !active) return busy()
-
     if (active && conversation && body.whenBusy) {
       const prompt =
         (await this.#runtime?.expandPrompt(body.prompt)) ?? body.prompt
@@ -449,6 +462,7 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
       mode,
       useDaytona: Boolean(volume),
       loop,
+      prompt: body.prompt,
     }
     const runtime = await this.#prepareRuntime(
       config,
@@ -543,24 +557,8 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
         context
       )
       if (!conversation) continue
-      const entries = await readHostedEntries(conversation)
-      const messages = messagesFromEntries(entries)
-      const firstPart = messages
-        .find((message) => message.role === "user")
-        ?.parts.find((part) => part.type === "text")
-      if (
-        !firstPart ||
-        !("text" in firstPart) ||
-        typeof firstPart.text !== "string"
-      )
-        continue
-      sessions.push({
-        id: session.id,
-        firstMessage: firstPart.text,
-        messageCount: messages.length,
-        created: entryDate(entries[0]),
-        modified: entryDate(entries.at(-1)),
-      })
+      const summary = await summarizeHostedSession(conversation)
+      sessions.push({ id: session.id, ...summary })
     }
     return Response.json({ sessions })
   }
@@ -652,9 +650,92 @@ function requestedThinkingLevel(
   return typeof model === "object" ? model.thinkingLevel : undefined
 }
 
+const SESSION_SUMMARY_PAGE = 8
+const SESSION_FALLBACK_LABEL = "New chat"
+
+async function summarizeHostedSession(
+  conversation: Conversation
+): Promise<Omit<HostedSessionSummary, "id">> {
+  const [first, latest] = await Promise.all([
+    conversation.entries(
+      { order: "ascending" },
+      SESSION_SUMMARY_PAGE,
+      undefined,
+      context
+    ),
+    conversation.entries({ order: "descending" }, 1, undefined, context),
+  ])
+  const messages = messagesFromEntries(first.items)
+  const textPart = messages
+    .find((message) => message.role === "user")
+    ?.parts.find((part) => part.type === "text")
+  const firstMessage =
+    textPart &&
+    "text" in textPart &&
+    typeof textPart.text === "string" &&
+    textPart.text.trim()
+      ? textPart.text
+      : SESSION_FALLBACK_LABEL
+  return {
+    firstMessage,
+    messageCount: messages.length,
+    created: entryDate(first.items[0]),
+    modified: entryDate(latest.items[0] ?? first.items[0]),
+  }
+}
+
+async function promptFromRecentHistory(
+  conversation: Conversation
+): Promise<string> {
+  const history = await conversation.entries(
+    { order: "descending" },
+    20,
+    undefined,
+    context
+  )
+  const lastPrompt = history.items
+    .flatMap((entry) => entry.model ?? [])
+    .find((message) => message.role === "user")?.content
+  return textPrompt(lastPrompt)
+}
+
+function textPrompt(content: unknown): string {
+  if (typeof content === "string") return content
+  if (!Array.isArray(content)) return ""
+  return content
+    .flatMap((part) => {
+      if (!part || typeof part !== "object") return []
+      if (
+        "type" in part &&
+        part.type === "text" &&
+        "text" in part &&
+        typeof part.text === "string"
+      ) {
+        return [part.text]
+      }
+      return []
+    })
+    .join("\n")
+}
+
 function entryDate(
-  entry: Awaited<ReturnType<typeof readHostedEntries>>[number] | undefined
+  entry: { model?: ReadonlyArray<{ timestamp?: number }> } | undefined
 ) {
   const timestamp = entry?.model?.[0]?.timestamp ?? Date.now()
   return new Date(timestamp).toISOString()
+}
+
+function isHostedSandboxNotReady(error: unknown, depth = 0): boolean {
+  if (depth > 5) return false
+  if (error instanceof HostedSandboxNotReadyError) return true
+  if (error instanceof Error && error.message === "daytona_sandbox_not_ready") {
+    return true
+  }
+  if (error !== null && typeof error === "object" && "cause" in error) {
+    return isHostedSandboxNotReady(
+      (error as { cause?: unknown }).cause,
+      depth + 1
+    )
+  }
+  return false
 }

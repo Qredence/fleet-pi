@@ -2,6 +2,8 @@ import { defineExtension, defineTool } from "@earendil-works/pi-durable"
 import { createCodemodeExtension } from "@earendil-works/pi-durable/codemode"
 import { Type } from "typebox"
 
+import { readMcpServers } from "../runtime/mcp-settings"
+
 import { discoverHostedMcpTools } from "./durable-mcp"
 import { selectHostedExtensions } from "./hosted-extensions"
 import { createHostedExecutionEnv } from "./hosted-sandbox-env"
@@ -16,7 +18,6 @@ import {
   expandHostedPromptTemplate,
   hostedWorkspaceReader,
 } from "./hosted-workspace-context"
-import { readMcpServers } from "./mcp-settings"
 
 import type { HostedSandboxPort } from "./hosted-sandbox-env"
 import type { RemoteCodemodeSandbox } from "@earendil-works/pi-codemode/portable"

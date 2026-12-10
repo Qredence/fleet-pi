@@ -1,4 +1,4 @@
-import { getVolumeName } from "../../daytona/user-sandbox"
+import { getVolumeName } from "../../daytona/sandbox-names"
 
 import { userPiDurableStub } from "./durable-binding"
 import { readDurableNamespace } from "./durable-namespace"

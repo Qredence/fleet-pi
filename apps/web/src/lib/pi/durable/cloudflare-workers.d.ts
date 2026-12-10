@@ -25,6 +25,7 @@ declare module "cloudflare:workers" {
       transactionSync: <T>(closure: () => T) => T
       get: <T>(key: string) => Promise<T | undefined>
       put: <T>(key: string, value: T) => Promise<void>
+      delete: (key: string) => Promise<boolean>
       getCurrentBookmark: () => Promise<string>
       /** SQLite backend: atomically drops all SQL and KV data. */
       deleteAll: () => Promise<void>
@@ -50,6 +51,7 @@ declare module "cloudflare:workers" {
         hasAnswered: () => Promise<boolean>
         disableFixtureSettings: () => Promise<void>
         enableFixtureVolume: () => Promise<void>
+        reportSandboxNotReady: () => Promise<void>
         readFixtureVolume: (path: string) => Promise<string | undefined>
       }
     }

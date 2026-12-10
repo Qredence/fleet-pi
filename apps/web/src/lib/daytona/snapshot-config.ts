@@ -1,4 +1,4 @@
-import type { Daytona } from "@daytona/sdk"
+import type { DaytonaV0Client as Daytona } from "@daytona/sdk"
 
 const SNAPSHOT_PREFIX = "fleet-pi-v"
 

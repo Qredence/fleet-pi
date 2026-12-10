@@ -178,6 +178,32 @@ describe("UserPiDurable", () => {
     )
   })
 
+  it("admits a follow-up that arrives after the turn is already idle", async () => {
+    const owner = chat("idle-follow-up")
+    const id = await owner.create()
+    await events(await owner.submit(id))
+    const followUp = await owner.request("/agent", "POST", {
+      prompt: "and then",
+      conversationId: id,
+      operationId: crypto.randomUUID(),
+      whenBusy: "followUp",
+      model: { provider: "hosted", id: "hosted" },
+    })
+    expect(followUp.status).toBe(200)
+    const transcript = JSON.stringify(await events(followUp))
+    expect(transcript).toContain("and then")
+    expect(
+      await (await owner.request("/session?id=" + id)).json()
+    ).toMatchObject({
+      messages: [
+        { role: "user" },
+        { role: "assistant" },
+        { role: "user" },
+        { role: "assistant" },
+      ],
+    })
+  })
+
   it("restores the selected model and resumes a sleeping run after object eviction", async () => {
     const owner = chat("alarm-resume")
     const id = await owner.create()
@@ -262,6 +288,25 @@ describe("UserPiDurable", () => {
     expect((await owner.request("/session?id=" + id)).status).toBe(404)
     expect(await (await owner.request("/sessions")).json()).toEqual({
       sessions: [],
+    })
+  })
+
+  it("reads the stored sandbox id without starting the harness", async () => {
+    const owner = chat("sandbox-id")
+    await owner.stub.reportSandboxNotReady()
+    const response = await owner.request("/hosted-sandbox-id")
+    expect(response.status).toBe(200)
+    await expect(response.json()).resolves.toEqual({ sandboxId: null })
+  })
+
+  it("returns 503 when the hosted sandbox is not ready to start", async () => {
+    const owner = chat("not-ready")
+    await owner.stub.reportSandboxNotReady()
+    const id = await owner.create()
+    const response = await owner.submit(id)
+    expect(response.status).toBe(503)
+    await expect(response.json()).resolves.toEqual({
+      message: "daytona_sandbox_not_ready",
     })
   })
 

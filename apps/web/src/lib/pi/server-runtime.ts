@@ -385,6 +385,9 @@ async function resolveDaytonaWorkspaceForUser(
   context: AppRuntimeContext,
   metadata: ChatRuntimeMetadata
 ): Promise<{ enabled: boolean; warmUp: Promise<unknown> | undefined }> {
+  if (isHostedDeployment()) {
+    return { enabled: false, warmUp: undefined }
+  }
   const daytonaApiKey = await resolveDaytonaRuntimeApiKey(metadata.userId)
   const enabled = isDaytonaEnabled(metadata.userId, daytonaApiKey)
   if (!enabled || context.workspaceFS || !metadata.userId) {

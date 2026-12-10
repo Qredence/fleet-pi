@@ -20,7 +20,7 @@ import {
 import { createSessionServices } from "../session-factory"
 
 import type { AppRuntimeContext } from "../../../app-runtime"
-import type { Sandbox } from "@daytona/sdk"
+import type { Sandbox } from "@daytona/sdk/v0"
 import type {
   AgentSessionRuntime,
   AgentSessionServices,

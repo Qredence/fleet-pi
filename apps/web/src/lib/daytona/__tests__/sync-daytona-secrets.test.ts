@@ -6,7 +6,7 @@ import {
   syncDaytonaSecrets,
 } from "../sync-daytona-secrets"
 
-import type { Daytona } from "@daytona/sdk"
+import type { DaytonaV0Client as Daytona } from "@daytona/sdk"
 
 describe("syncDaytonaSecrets", () => {
   it("fingerprints Secrets-eligible values stably", () => {

@@ -8,9 +8,9 @@ import {
 } from "@modelcontextprotocol/client"
 import { CfWorkerJsonSchemaValidator } from "@modelcontextprotocol/client/validators/cf-worker"
 
-import { hostedMcpHeaders, hostedMcpUrl } from "./mcp-settings"
+import { hostedMcpHeaders, hostedMcpUrl } from "../runtime/mcp-settings"
 
-import type { McpServerSetting } from "./mcp-settings"
+import type { McpServerSetting } from "../runtime/mcp-settings"
 import type {
   ToolExecutionResult,
   ToolRegistration,

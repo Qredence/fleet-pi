@@ -1,15 +1,12 @@
 import { posix } from "node:path"
 
-import {
-  downloadFile,
-  executeCommand,
-  listFiles,
-  uploadFile,
-} from "../../daytona/client"
 import { assertPathWithinWorkspaceBound } from "../../daytona/sandbox-operations"
+import { createSandboxWorkspaceFS } from "../../workspace/workspace-fs"
 import { USER_VOLUME_ROOT } from "../mutation-tier"
 
+import type { WorkspaceFS } from "../../workspace/workspace-fs"
 import type { HostedSandboxPort } from "./hosted-sandbox-env"
+import type { Sandbox } from "@daytona/sdk/v2"
 
 export function resolveHostedSandboxPath(path: string): string {
   const resolved = posix.resolve(USER_VOLUME_ROOT, path.replace(/\\/g, "/"))
@@ -17,31 +14,44 @@ export function resolveHostedSandboxPath(path: string): string {
   return resolved
 }
 
-/** Daytona sandbox behind the same port the scripted echo uses. */
-export function daytonaSandboxPort(
-  sandbox: Parameters<typeof executeCommand>[0]
-): HostedSandboxPort {
+/** Daytona v2 sandbox behind the same port the scripted echo uses. */
+export function daytonaSandboxPort(sandbox: Sandbox): HostedSandboxPort {
   return {
     async read(path) {
       const resolvedPath = resolveHostedSandboxPath(path)
-      const body = await downloadFile(sandbox, resolvedPath)
-      return body.toString("utf8")
+      return sandbox.fs.readText(resolvedPath)
     },
     async write(path, content) {
       const resolvedPath = resolveHostedSandboxPath(path)
-      await uploadFile(sandbox, content, resolvedPath)
+      await sandbox.fs.writeText(resolvedPath, content)
     },
     async list(dir) {
       const resolvedPath = resolveHostedSandboxPath(dir)
-      const entries = await listFiles(sandbox, resolvedPath)
-      return entries.map((entry) => ({
+      const page = await sandbox.fs.list(resolvedPath)
+      return page.items.map((entry) => ({
         name: entry.name,
         isDirectory: entry.isDir,
       }))
     },
     async exec(command) {
-      const result = await executeCommand(sandbox, command, USER_VOLUME_ROOT)
-      return { exitCode: result.exitCode, output: result.result }
+      const result = await sandbox.process.run(command, {
+        cwd: USER_VOLUME_ROOT,
+        timeoutSeconds: 0,
+      })
+      return { exitCode: result.exitCode ?? 1, output: result.output }
     },
   }
+}
+
+/** Workspace panel files for a sandbox that is already started. */
+export function hostedSandboxWorkspaceFS(sandbox: Sandbox): WorkspaceFS {
+  return createSandboxWorkspaceFS({
+    executeCommand: async (command, cwd) => {
+      const result = await sandbox.process.run(command, {
+        cwd,
+        timeoutSeconds: 30,
+      })
+      return { result: result.output, exitCode: result.exitCode ?? 1 }
+    },
+  })
 }
