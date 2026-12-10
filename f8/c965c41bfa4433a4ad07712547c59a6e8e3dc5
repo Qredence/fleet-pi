@@ -1,0 +1,16 @@
+apps/web/src/lib/auth/__tests__/crypto.workers.test.ts
+  h_f276322eb5eb9f 1-23
+apps/web/src/lib/auth/crypto.ts
+  h_f276322eb5eb9f 4,15,18-24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f8c965c41bfa4433a4ad07712547c59a6e8e3dc5",
+  "prompts": {},
+  "humans": {
+    "h_f276322eb5eb9f": {
+      "author": "Zachary BENSALEM <zachary@qredence.ai>"
+    }
+  }
+}

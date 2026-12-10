@@ -1,0 +1,16 @@
+pnpm-lock.yaml
+  h_f276322eb5eb9f 26-28,1451-1452,5655-5656,6425-6427,6725-6726,7510-7512,9060,9207,9243,9589,9633,12085,12289,13337,13339,13341,14306,14308,14700,15529
+pnpm-workspace.yaml
+  h_f276322eb5eb9f 46-49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "031063dcd47e74b6b584a3038b500efb1893a778",
+  "prompts": {},
+  "humans": {
+    "h_f276322eb5eb9f": {
+      "author": "Zachary BENSALEM <zachary@qredence.ai>"
+    }
+  }
+}

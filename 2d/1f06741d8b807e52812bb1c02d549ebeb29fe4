@@ -1,0 +1,14 @@
+.github/dependabot.yml
+  h_f276322eb5eb9f 39-42,44-48,52-75
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2d1f06741d8b807e52812bb1c02d549ebeb29fe4",
+  "prompts": {},
+  "humans": {
+    "h_f276322eb5eb9f": {
+      "author": "Zachary BENSALEM <zachary@qredence.ai>"
+    }
+  }
+}

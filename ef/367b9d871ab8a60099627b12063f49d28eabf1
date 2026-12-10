@@ -1,0 +1,16 @@
+.github/workflows/cloudflare.yml
+  h_f276322eb5eb9f 135,157-158
+apps/web/scripts/cloudflare/assert-preview-worker-secrets.ts
+  h_f276322eb5eb9f 1-2,27,42,48,157-186,188,191,229,297,306,360
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ef367b9d871ab8a60099627b12063f49d28eabf1",
+  "prompts": {},
+  "humans": {
+    "h_f276322eb5eb9f": {
+      "author": "Zachary BENSALEM <zachary@qredence.ai>"
+    }
+  }
+}

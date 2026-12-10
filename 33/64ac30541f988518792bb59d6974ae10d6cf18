@@ -1,0 +1,14 @@
+apps/web/scripts/cloudflare/assert-preview-worker-secrets.ts
+  h_f276322eb5eb9f 165-179,197
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3364ac30541f988518792bb59d6974ae10d6cf18",
+  "prompts": {},
+  "humans": {
+    "h_f276322eb5eb9f": {
+      "author": "Zachary BENSALEM <zachary@qredence.ai>"
+    }
+  }
+}
