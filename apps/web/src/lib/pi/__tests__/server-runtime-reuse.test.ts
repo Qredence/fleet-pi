@@ -542,7 +542,7 @@ describe("createPiRuntime default model for new sessions", () => {
     expect(params?.model).toBe(picked)
   })
 
-  it("does not provision a v0 sandbox during hosted session bootstrap", async () => {
+  it("does not provision a sandbox during hosted session bootstrap", async () => {
     process.env.FLEET_PI_DEPLOYMENT = "cloudflare"
     try {
       mocks.resolveDaytonaRuntimeApiKey.mockResolvedValue("byok-key")

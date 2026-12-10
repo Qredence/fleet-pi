@@ -71,7 +71,7 @@ describe("hosted Daytona lookup", () => {
     expect(mocks.findByName).not.toHaveBeenCalled()
   })
 
-  it("opens a started sandbox by name and ignores v0 routing env", async () => {
+  it("opens a started sandbox by name and ignores legacy routing env", async () => {
     process.env.DAYTONA_API_URL = "https://custom.example/api"
     process.env.DAYTONA_TARGET = "eu"
     const sandbox = {

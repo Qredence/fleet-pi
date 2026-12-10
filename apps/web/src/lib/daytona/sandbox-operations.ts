@@ -3,7 +3,7 @@ import { dirname, isAbsolute, relative, resolve } from "node:path"
 import { downloadFile, executeCommand, listFiles, uploadFile } from "./client"
 import { resourceCachePathToSandbox } from "./resource-cache-path"
 
-import type { Sandbox } from "@daytona/sdk/v0"
+import type { Sandbox } from "@daytona/sdk/v2"
 import type {
   BashOperations,
   EditOperations,
@@ -14,7 +14,7 @@ import type {
   WriteOperations,
 } from "@earendil-works/pi-coding-agent"
 
-export type { Sandbox } from "@daytona/sdk/v0"
+export type { Sandbox } from "@daytona/sdk/v2"
 
 export function assertPathWithinWorkspaceBound(
   absolutePath: string,

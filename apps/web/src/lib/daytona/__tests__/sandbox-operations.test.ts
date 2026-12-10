@@ -12,7 +12,7 @@ import {
 } from "../sandbox-operations"
 
 import type * as DaytonaClientModule from "../client"
-import type { Sandbox } from "@daytona/sdk/v0"
+import type { Sandbox } from "@daytona/sdk/v2"
 
 vi.mock("../client", async (importOriginal) => {
   const actual = await importOriginal<typeof DaytonaClientModule>()

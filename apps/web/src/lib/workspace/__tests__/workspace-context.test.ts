@@ -256,7 +256,7 @@ describe("resolveWorkspaceContext", () => {
     expect(mockDurableWorkspaceFSForUser).not.toHaveBeenCalled()
   })
 
-  it("does not provision a v0 volume for hosted commands when a Daytona key is set", async () => {
+  it("does not provision a volume for hosted commands when a Daytona key is set", async () => {
     process.env.FLEET_PI_DEPLOYMENT = "cloudflare"
     mockGetSession.mockResolvedValue({
       user: { email: "user@example.test", id: "user-1" },

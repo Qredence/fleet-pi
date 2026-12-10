@@ -17,7 +17,7 @@ import {
 } from "../tool-context"
 
 import type { UserSandboxHandle } from "../user-sandbox"
-import type { Sandbox } from "@daytona/sdk/v0"
+import type { Sandbox } from "@daytona/sdk/v2"
 
 const getCachedUserSandbox = vi.hoisted(() => vi.fn())
 const getInFlightUserSandbox = vi.hoisted(() => vi.fn())
@@ -209,7 +209,7 @@ describe("resolveHarnessWriteTarget", () => {
     untrackDaytonaToolSession("session-3", undefined)
   })
 
-  it("does not provision a v0 volume for a hosted harness write", async () => {
+  it("does not provision a volume for a hosted harness write", async () => {
     process.env.FLEET_PI_DEPLOYMENT = "cloudflare"
     getCachedUserSandbox.mockReturnValue(undefined)
     getInFlightUserSandbox.mockReturnValue(undefined)

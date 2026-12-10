@@ -7,8 +7,8 @@ import {
   resolveDaytonaConfig,
 } from "../client"
 
-import type { DaytonaV0Client as Daytona } from "@daytona/sdk"
-import type { Sandbox } from "@daytona/sdk/v0"
+import type { DaytonaV2Client as Daytona } from "@daytona/sdk"
+import type { Sandbox } from "@daytona/sdk/v2"
 
 describe("Daytona client", () => {
   it("uses SDK defaults when optional Daytona environment is omitted", () => {
@@ -22,20 +22,6 @@ describe("Daytona client", () => {
       resolveDaytonaConfig({ DAYTONA_API_KEY: "key" }, "explicit-key")
     ).toEqual({
       apiKey: "explicit-key",
-    })
-  })
-
-  it("passes optional API URL and target when configured", () => {
-    expect(
-      resolveDaytonaConfig({
-        DAYTONA_API_KEY: "key",
-        DAYTONA_API_URL: " https://example.test/api ",
-        DAYTONA_TARGET: " eu ",
-      })
-    ).toEqual({
-      apiKey: "key",
-      apiUrl: "https://example.test/api",
-      target: "eu",
     })
   })
 
@@ -70,8 +56,8 @@ describe("Daytona client", () => {
     const calls: Array<unknown> = []
     const sandbox = { id: "sandbox-1" } as Sandbox
     const client = {
-      create: (params: unknown) => {
-        calls.push(params)
+      create: (image: unknown, options: unknown) => {
+        calls.push({ image, options })
         return Promise.resolve(sandbox)
       },
     } as unknown as Daytona
@@ -79,8 +65,6 @@ describe("Daytona client", () => {
     await createSandbox(client, {
       name: "fleet-pi",
       image: "node:22-bookworm",
-      language: "typescript",
-      public: true,
       autoStopInterval: 30,
       volumes: [
         createVolumeMount({
@@ -90,18 +74,25 @@ describe("Daytona client", () => {
       ],
     })
 
-    expect(calls[0]).toMatchObject({
-      name: "fleet-pi",
+    expect(calls[0]).toEqual({
       image: "node:22-bookworm",
-      language: "typescript",
-      public: true,
-      autoStopInterval: 30,
-      volumes: [
-        {
-          volumeId: "vol-1",
-          mountPath: "/home/daytona/agent-workspace",
+      options: expect.objectContaining({
+        name: "fleet-pi",
+        persistent: true,
+        lifecyclePolicy: {
+          wakeOnRequest: false,
+          timeoutSeconds: 24 * 60 * 60,
+          onTimeout: "stop",
+          idleExpirySeconds: 30 * 60,
+          onIdleTimeout: "stop",
         },
-      ],
+        volumes: [
+          {
+            volumeId: "vol-1",
+            mountPath: "/home/daytona/agent-workspace",
+          },
+        ],
+      }),
     })
   })
 
@@ -109,8 +100,8 @@ describe("Daytona client", () => {
     const calls: Array<unknown> = []
     const sandbox = { id: "sandbox-1" } as Sandbox
     const client = {
-      create: (params: unknown) => {
-        calls.push(params)
+      create: (image: unknown, options: unknown) => {
+        calls.push({ image, options })
         return Promise.resolve(sandbox)
       },
     } as unknown as Daytona
@@ -121,9 +112,12 @@ describe("Daytona client", () => {
       secrets: { GEMINI_API_KEY: "fleet_pi_google" },
     })
 
-    expect(calls[0]).toMatchObject({
-      name: "fleet-pi",
-      secrets: { GEMINI_API_KEY: "fleet_pi_google" },
+    expect(calls[0]).toEqual({
+      image: "node:22-bookworm",
+      options: expect.objectContaining({
+        name: "fleet-pi",
+        secrets: [{ name: "fleet_pi_google", env: "GEMINI_API_KEY" }],
+      }),
     })
   })
 
@@ -131,8 +125,8 @@ describe("Daytona client", () => {
     const calls: Array<unknown> = []
     const sandbox = { id: "sandbox-1" } as Sandbox
     const client = {
-      create: (params: unknown) => {
-        calls.push(params)
+      create: (image: unknown, options: unknown) => {
+        calls.push({ image, options })
         return Promise.resolve(sandbox)
       },
     } as unknown as Daytona
@@ -144,24 +138,26 @@ describe("Daytona client", () => {
       disk: 8,
     })
 
-    expect(calls[0]).toMatchObject({
+    expect(calls[0]).toEqual({
       image: "node:22-bookworm",
-      resources: {
-        cpu: 2,
-        memory: 4,
-        disk: 8,
-      },
+      options: expect.objectContaining({
+        resources: {
+          cpu: 2,
+          memory: 4,
+          disk: 8,
+        },
+      }),
     })
   })
 })
 
 describe("getOrCreateVolume", () => {
-  function volumeClient(states: Array<string | undefined>) {
+  function volumeClient(statuses: Array<string | undefined>) {
     const get = vi.fn(() => {
-      const state = states.length > 1 ? states.shift() : states[0]
-      return Promise.resolve({ id: "vol-1", name: "fleet-pi-ws-u1", state })
+      const status = statuses.length > 1 ? statuses.shift() : statuses[0]
+      return Promise.resolve({ id: "vol-1", name: "fleet-pi-ws-u1", status })
     })
-    return { client: { volume: { get } } as unknown as Daytona, get }
+    return { client: { volumes: { get } } as unknown as Daytona, get }
   }
 
   it("returns a ready volume without polling", async () => {
@@ -172,16 +168,12 @@ describe("getOrCreateVolume", () => {
       getOrCreateVolume(client, "fleet-pi-ws-u1", { sleep })
     ).resolves.toEqual({ id: "vol-1", name: "fleet-pi-ws-u1", state: "ready" })
     expect(get).toHaveBeenCalledTimes(1)
-    expect(get).toHaveBeenCalledWith("fleet-pi-ws-u1", true)
+    expect(get).toHaveBeenCalledWith("fleet-pi-ws-u1", { create: true })
     expect(sleep).not.toHaveBeenCalled()
   })
 
-  it("waits for a freshly created volume to leave pending_create", async () => {
-    const { client, get } = volumeClient([
-      "pending_create",
-      "creating",
-      "ready",
-    ])
+  it("waits for a freshly created volume to leave unknown", async () => {
+    const { client, get } = volumeClient(["unknown", "unknown", "ready"])
     const sleep = vi.fn(() => Promise.resolve())
 
     const volume = await getOrCreateVolume(client, "fleet-pi-ws-u1", {
@@ -195,7 +187,7 @@ describe("getOrCreateVolume", () => {
   })
 
   it("fails with a clear error when the volume never becomes ready", async () => {
-    const { client } = volumeClient(["pending_create"])
+    const { client } = volumeClient(["unknown"])
     let clock = 0
     const sleep = vi.fn((ms: number) => {
       clock += ms
@@ -209,7 +201,7 @@ describe("getOrCreateVolume", () => {
         timeoutMs: 30,
         pollIntervalMs: 10,
       })
-    ).rejects.toThrow(/not ready after 30ms \(state: pending_create\)/)
+    ).rejects.toThrow(/not ready after 30ms \(state: unknown\)/)
     expect(sleep).toHaveBeenCalledTimes(3)
   })
 
@@ -220,10 +212,10 @@ describe("getOrCreateVolume", () => {
       return Promise.resolve({
         id: "vol-1",
         name: "fleet-pi-ws-u1",
-        state: "pending_create",
+        status: "unknown",
       })
     })
-    const client = { volume: { get } } as unknown as Daytona
+    const client = { volumes: { get } } as unknown as Daytona
     const sleep = vi.fn((ms: number) => {
       clock += ms
       return Promise.resolve()

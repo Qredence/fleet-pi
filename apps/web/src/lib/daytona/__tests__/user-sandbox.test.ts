@@ -30,8 +30,8 @@ import {
 
 import type * as DaytonaClientModule from "../client"
 import type * as SandboxProviderSecretsModule from "../sandbox-provider-secrets"
-import type { DaytonaV0Client as Daytona } from "@daytona/sdk"
-import type { Sandbox } from "@daytona/sdk/v0"
+import type { DaytonaV2Client as Daytona } from "@daytona/sdk"
+import type { Sandbox } from "@daytona/sdk/v2"
 
 vi.mock("../sync-daytona-secrets", () => ({
   syncDaytonaSecrets: vi.fn().mockResolvedValue({
@@ -87,24 +87,18 @@ const mockedSyncDaytonaSecrets = vi.mocked(syncDaytonaSecrets)
 
 function makeMockClient(): Daytona {
   return {
-    get: vi.fn().mockRejectedValue(new Error("not found")),
+    findByName: vi.fn().mockResolvedValue([]),
     create: vi.fn(),
-    list: vi.fn(),
-    volume: { get: vi.fn(), list: vi.fn(), delete: vi.fn() },
-    snapshot: { get: vi.fn(), create: vi.fn(), delete: vi.fn() },
-    secret: {
-      list: vi
-        .fn()
-        .mockResolvedValue({ items: [], total: 0, nextCursor: null }),
-      create: vi.fn(),
-      update: vi.fn(),
-      get: vi.fn(),
-      delete: vi.fn(),
+    volumes: { get: vi.fn() },
+    snapshots: { list: vi.fn() },
+    secrets: {
+      list: vi.fn().mockResolvedValue({ items: [] }),
+      set: vi.fn(),
     },
   } as unknown as Daytona
 }
 
-function makeMockSandbox(overrides?: Partial<Sandbox>): Sandbox {
+function makeMockSandbox(overrides: object = {}): Sandbox {
   return {
     id: "sandbox-abc",
     name: "fleet-pi-user-user123",
@@ -117,13 +111,12 @@ function makeMockSandbox(overrides?: Partial<Sandbox>): Sandbox {
       },
     ],
     process: {
-      executeCommand: vi.fn().mockResolvedValue({ result: "", exitCode: 0 }),
-      codeRun: vi.fn(),
+      run: vi.fn().mockResolvedValue({ output: "", exitCode: 0 }),
     },
     fs: {
-      uploadFile: vi.fn(),
-      downloadFile: vi.fn(),
-      listFiles: vi.fn(),
+      writeBytes: vi.fn(),
+      readBytes: vi.fn().mockResolvedValue(new Uint8Array()),
+      list: vi.fn().mockResolvedValue({ items: [] }),
     },
     start: vi.fn(),
     stop: vi.fn(),
@@ -195,10 +188,9 @@ describe("getUserSandbox", () => {
       .mockResolvedValue({ result: "", exitCode: 0 })
     const sandbox = makeMockSandbox({
       process: {
-        executeCommand: executeCommandMock,
-        codeRun: vi.fn(),
+        run: executeCommandMock,
       },
-    } as unknown as Partial<Sandbox>)
+    })
 
     mockedCreateClient.mockReturnValue(client)
     mockedGetOrCreateVolume.mockResolvedValue({
@@ -272,8 +264,7 @@ describe("getUserSandbox", () => {
     const freshSandbox = makeMockSandbox({
       id: "sandbox-fresh",
       process: {
-        executeCommand: executeCommandMock,
-        codeRun: vi.fn(),
+        run: executeCommandMock,
       },
       volumes: [
         {
@@ -281,10 +272,10 @@ describe("getUserSandbox", () => {
           mountPath: "/home/daytona/agent-workspace",
         },
       ],
-    } as unknown as Partial<Sandbox>)
+    })
 
     mockedCreateClient.mockReturnValue(client)
-    client.get = vi.fn().mockResolvedValue(legacySandbox)
+    client.findByName = vi.fn().mockResolvedValue([legacySandbox])
     mockedGetOrCreateVolume.mockResolvedValue({
       id: "vol-1",
       name: "fleet-pi-ws-user123",
@@ -326,8 +317,7 @@ describe("getUserSandbox", () => {
     const freshSandbox = makeMockSandbox({
       id: "sandbox-fresh",
       process: {
-        executeCommand: executeCommandMock,
-        codeRun: vi.fn(),
+        run: executeCommandMock,
       },
       volumes: [
         {
@@ -335,10 +325,10 @@ describe("getUserSandbox", () => {
           mountPath: "/home/daytona/agent-workspace",
         },
       ],
-    } as unknown as Partial<Sandbox>)
+    })
 
     mockedCreateClient.mockReturnValue(client)
-    client.get = vi.fn().mockResolvedValue(erroredSandbox)
+    client.findByName = vi.fn().mockResolvedValue([erroredSandbox])
     mockedGetOrCreateVolume.mockResolvedValue({
       id: "vol-1",
       name: "fleet-pi-ws-user123",
@@ -375,13 +365,12 @@ describe("getUserSandbox", () => {
     const freshSandbox = makeMockSandbox({
       id: "sandbox-plain",
       process: {
-        executeCommand: executeCommandMock,
-        codeRun: vi.fn(),
+        run: executeCommandMock,
       },
-    } as unknown as Partial<Sandbox>)
+    })
 
     mockedCreateClient.mockReturnValue(client)
-    client.get = vi.fn().mockResolvedValue(secretsMountedSandbox)
+    client.findByName = vi.fn().mockResolvedValue([secretsMountedSandbox])
     mockedGetOrCreateVolume.mockResolvedValue({
       id: "vol-1",
       name: "fleet-pi-ws-user123",
@@ -421,13 +410,12 @@ describe("getUserSandbox", () => {
     const freshSandbox = makeMockSandbox({
       id: "sandbox-fresh-secrets",
       process: {
-        executeCommand: executeCommandMock,
-        codeRun: vi.fn(),
+        run: executeCommandMock,
       },
-    } as unknown as Partial<Sandbox>)
+    })
 
     mockedCreateClient.mockReturnValue(client)
-    client.get = vi.fn().mockResolvedValue(staleSandbox)
+    client.findByName = vi.fn().mockResolvedValue([staleSandbox])
     mockedGetOrCreateVolume.mockResolvedValue({
       id: "vol-1",
       name: "fleet-pi-ws-user123",
@@ -449,13 +437,12 @@ describe("getUserSandbox", () => {
     const client = makeMockClient()
     const executeCommandMock = vi
       .fn()
-      .mockResolvedValue({ result: "clone failed", exitCode: 1 })
+      .mockResolvedValue({ output: "clone failed", exitCode: 1 })
     const sandbox = makeMockSandbox({
       process: {
-        executeCommand: executeCommandMock,
-        codeRun: vi.fn(),
+        run: executeCommandMock,
       },
-    } as unknown as Partial<Sandbox>)
+    })
 
     mockedCreateClient.mockReturnValue(client)
     mockedGetOrCreateVolume.mockResolvedValue({
@@ -523,7 +510,9 @@ describe("getUserSandbox", () => {
       id: "vol-1",
       name: "fleet-pi-ws-user123",
     })
-    ;(client.get as ReturnType<typeof vi.fn>).mockResolvedValue(stoppedSandbox)
+    ;(client.findByName as ReturnType<typeof vi.fn>).mockResolvedValue([
+      stoppedSandbox,
+    ])
 
     const handle = await getUserSandbox({ userId: "user123" })
 
@@ -543,9 +532,9 @@ describe("getUserSandbox", () => {
       id: "vol-1",
       name: "fleet-pi-ws-user123",
     })
-    ;(client.get as ReturnType<typeof vi.fn>).mockResolvedValue(
-      unmanagedSandbox
-    )
+    ;(client.findByName as ReturnType<typeof vi.fn>).mockResolvedValue([
+      unmanagedSandbox,
+    ])
 
     await expect(getUserSandbox({ userId: "user123" })).rejects.toThrow(
       "Refusing to use unmanaged Daytona sandbox"
@@ -606,19 +595,19 @@ describe("getUserSandbox", () => {
 })
 
 describe("sandbox creation race recovery", () => {
-  it.each(["started", "stopped", "archived"])(
+  it.each(["started", "stopped", "paused"])(
     "validates and resumes a %s sandbox found after creation fails",
     async (state) => {
       const client = makeMockClient()
-      const raced = makeMockSandbox({ state } as Partial<Sandbox>)
+      const raced = makeMockSandbox({ state })
       mockedCreateClient.mockReturnValue(client)
       mockedGetOrCreateVolume.mockResolvedValue({
         id: "vol-1",
         name: "fleet-pi-ws-user123",
       })
-      vi.mocked(client.get)
+      vi.mocked(client.findByName)
         .mockRejectedValueOnce(new Error("not found"))
-        .mockResolvedValueOnce(raced)
+        .mockResolvedValueOnce([raced])
       mockedCreateSandbox.mockRejectedValueOnce(new Error("name conflict"))
 
       const handle = await getUserSandbox({ userId: "user123" })
@@ -628,7 +617,7 @@ describe("sandbox creation race recovery", () => {
       if (state !== "started") {
         expect(mockedStartSandbox).toHaveBeenCalledWith(raced)
         expect(mockedStartSandbox.mock.invocationCallOrder[0]).toBeLessThan(
-          vi.mocked(raced.process.executeCommand).mock.invocationCallOrder[0]
+          vi.mocked(raced.process.run).mock.invocationCallOrder[0]
         )
       }
     }
@@ -670,7 +659,7 @@ describe("sandbox creation race recovery", () => {
     },
   ])("recovers a raced sandbox with $reason", async ({ overrides }) => {
     const client = makeMockClient()
-    const raced = makeMockSandbox(overrides as Partial<Sandbox>)
+    const raced = makeMockSandbox(overrides)
     const fresh = makeMockSandbox({ id: "sandbox-fresh" })
     mockedCreateClient.mockReturnValue(client)
     mockedGetOrCreateVolume.mockResolvedValue({
@@ -684,11 +673,16 @@ describe("sandbox creation race recovery", () => {
     })
     // Isolate the mount/state cases from Secrets validation.
     if (!("labels" in overrides)) {
-      raced.labels = { ...raced.labels, daytonaSecretsFp: "new-fingerprint" }
+      Object.assign(raced, {
+        labels: {
+          ...raced.labels,
+          daytonaSecretsFp: "new-fingerprint",
+        },
+      })
     }
-    vi.mocked(client.get)
+    vi.mocked(client.findByName)
       .mockRejectedValueOnce(new Error("not found"))
-      .mockResolvedValueOnce(raced)
+      .mockResolvedValueOnce([raced])
     mockedCreateSandbox
       .mockRejectedValueOnce(new Error("name conflict"))
       .mockResolvedValueOnce(fresh)
@@ -704,7 +698,7 @@ describe("sandbox creation race recovery", () => {
       })
     )
     expect(handle.sandbox).toBe(fresh)
-    expect(raced.process.executeCommand).not.toHaveBeenCalled()
+    expect(raced.process.run).not.toHaveBeenCalled()
   })
 
   it.each(["ownership", "restart", "recreation"])(
@@ -722,9 +716,9 @@ describe("sandbox creation race recovery", () => {
         id: "vol-1",
         name: "fleet-pi-ws-user123",
       })
-      vi.mocked(client.get)
+      vi.mocked(client.findByName)
         .mockRejectedValueOnce(new Error("not found"))
-        .mockResolvedValueOnce(raced)
+        .mockResolvedValueOnce([raced])
       mockedCreateSandbox.mockRejectedValueOnce(originalError)
       if (failure === "recreation") {
         mockedCreateSandbox.mockRejectedValueOnce(
@@ -738,7 +732,7 @@ describe("sandbox creation race recovery", () => {
       await expect(getUserSandbox({ userId: "user123" })).rejects.toBe(
         originalError
       )
-      expect(raced.process.executeCommand).not.toHaveBeenCalled()
+      expect(raced.process.run).not.toHaveBeenCalled()
       expect(getCachedUserSandbox("user123")).toBeUndefined()
     }
   )
@@ -749,7 +743,7 @@ describe("sandbox lookup and secrets mount", () => {
     const client = makeMockClient()
     const existing = makeMockSandbox({ id: "sandbox-remote" })
     mockedCreateClient.mockReturnValue(client)
-    client.get = vi.fn().mockResolvedValue(existing)
+    client.findByName = vi.fn().mockResolvedValue([existing])
     mockedGetOrCreateVolume.mockResolvedValue({
       id: "vol-1",
       name: "fleet-pi-ws-user123",
@@ -764,7 +758,7 @@ describe("sandbox lookup and secrets mount", () => {
     expect(second.sandboxId).toBe("sandbox-remote")
     expect(mockedCreateSandbox).not.toHaveBeenCalled()
     const commands = (
-      existing.process.executeCommand as ReturnType<typeof vi.fn>
+      existing.process.run as ReturnType<typeof vi.fn>
     ).mock.calls.map((call) => String(call[0]))
     expect(
       commands.some(
@@ -991,8 +985,8 @@ describe("HYG-009: bounded in-process sandbox map", () => {
       volumes: [
         { volumeId: "vol-hosted", mountPath: "/home/daytona/agent-workspace" },
       ],
-    } as unknown as Partial<Sandbox>)
-    vi.mocked(client.get).mockResolvedValue(existing)
+    })
+    vi.mocked(client.findByName).mockResolvedValue([existing])
     mockedCreateClient.mockReturnValue(client)
     mockedGetOrCreateVolume.mockResolvedValue({
       id: "vol-hosted",
@@ -1007,7 +1001,7 @@ describe("HYG-009: bounded in-process sandbox map", () => {
       apiKey: "byok-test",
     })
 
-    expect(client.get).toHaveBeenCalledWith("fleet-pi-user-hosted-user")
+    expect(client.findByName).toHaveBeenCalledWith("fleet-pi-user-hosted-user")
     expect(mockedGetOrCreateVolume).toHaveBeenCalledWith(
       client,
       "fleet-pi-ws-hosted-user"

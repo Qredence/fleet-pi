@@ -63,8 +63,6 @@ DAYTONA_API_KEY=...          # Optional local fallback
 BETTER_AUTH_SECRET=...       # Required for user authentication
 
 # Optional
-DAYTONA_TARGET=us            # Region (us or eu)
-DAYTONA_API_URL=...          # Defaults to Daytona Cloud
 DAYTONA_WEBHOOK_SECRET=...   # Required before webhook events mutate local cache
 FLEET_PI_REPOSITORY_URL=...  # HTTPS repo whose templates/agent-workspace seeds volumes
 AWS_REGION=us-east-1         # For Bedrock (LLM provider)

@@ -17,10 +17,11 @@ const VOLUME_READY_POLL_MS = 250
 /**
  * A persistent Linux sandbox with no policy pauses 300 seconds after it
  * starts. A volume mount rejects pause, so hosted sandboxes stop instead:
- * a day of wall-clock for a running turn, and 30 idle minutes matching the
- * local v0 auto-stop. The wall-clock timeout re-arms on every start or
+ * a day of wall-clock for a running turn, and 30 idle minutes. The
+ * wall-clock timeout re-arms on every start or
  * resume; the idle stop is what powers a quiet sandbox down. `stop` keeps
- * the volume. A panel file read does not wake the sandbox.
+ * the volume. The local client uses the same stop policy. A panel file
+ * read does not wake the sandbox.
  */
 export const HOSTED_SANDBOX_LIFECYCLE = {
   wakeOnRequest: false,

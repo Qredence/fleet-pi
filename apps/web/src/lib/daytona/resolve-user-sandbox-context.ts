@@ -9,7 +9,7 @@ import {
 
 import type { UserSandboxHandle } from "./user-sandbox"
 import type { WorkspaceFS } from "@/lib/workspace/workspace-fs"
-import type { Sandbox } from "@daytona/sdk/v0"
+import type { Sandbox } from "@daytona/sdk/v2"
 
 export type SandboxSurface = "chat" | "workspace"
 

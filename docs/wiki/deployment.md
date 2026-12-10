@@ -57,7 +57,7 @@ branch pin is gitignored.
 
 Users need BYOK `daytona` in `pi_user_providers`. Do **not** set org `DAYTONA_API_KEY` for end-user sandboxes on Cloudflare.
 
-Optional: `DAYTONA_TARGET`, `DAYTONA_API_URL`, `DAYTONA_WEBHOOK_SECRET`, `FLEET_PI_REPOSITORY_URL`
+Optional: `DAYTONA_WEBHOOK_SECRET`, `FLEET_PI_REPOSITORY_URL`
 
 ## Cloudflare Workers (`apps/web/wrangler.jsonc`)
 
