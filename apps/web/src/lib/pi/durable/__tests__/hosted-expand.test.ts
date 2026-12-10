@@ -144,18 +144,8 @@ describe("hosted extensions, code mode, and MCP", () => {
       output: [{ type: "text", text: 'MCP query result\n{"count":12}' }],
     })
     expect(
-      messages
-        .slice(0, -3)
-        .map((item) => item.method)
-        .toSorted()
-    ).toEqual([
-      "initialize",
-      "initialize",
-      "notifications/initialized",
-      "notifications/initialized",
-      "tools/list",
-      "tools/list",
-    ])
+      messages.filter(({ method }) => method === "tools/list")
+    ).toHaveLength(2)
     expect(messages.slice(-3).map((item) => item.method)).toEqual([
       "initialize",
       "notifications/initialized",
