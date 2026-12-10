@@ -110,7 +110,9 @@ and check that both tools are absent.
    FLEET_PI_DEPLOYMENT=cloudflare \
    pnpm verify-deployment-readiness
    ```
-4. Deploy Worker: `pnpm --filter web deploy:cloudflare`
+4. Production deploy is the CircleCI `deploy-production` job on `main`. Do not
+   run `pnpm --filter web deploy:cloudflare` to ship production: that script
+   updates only `fleet-pi-web` and leaves the Code Mode Worker behind.
 
 ## Neon projection and recovery
 

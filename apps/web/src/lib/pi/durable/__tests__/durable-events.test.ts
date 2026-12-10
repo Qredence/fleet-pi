@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest"
 
-import { messagesFromEntries } from "../durable-events"
+import {
+  countMessagesFromEntryPages,
+  messagesFromEntries,
+} from "../durable-events"
 
 describe("durable conversation events", () => {
   it("maps committed assistant text and write results onto chat parts", () => {
@@ -69,5 +72,19 @@ describe("durable conversation events", () => {
         parts: [{ type: "text", text: "hi" }],
       },
     ])
+  })
+
+  it("counts messages across entry pages without using that walk for labels", async () => {
+    const entries = Array.from({ length: 12 }, (_, index) => ({
+      id: index + 1,
+      model: [{ role: "user" as const, content: `note ${index}` }],
+    }))
+    const count = await countMessagesFromEntryPages<number>(async (cursor) => {
+      const start = cursor ?? 0
+      const items = entries.slice(start, start + 5)
+      const next = start + 5
+      return { items, next: next < entries.length ? next : undefined }
+    })
+    expect(count).toBe(12)
   })
 })

@@ -261,6 +261,7 @@ function McpServerList({
                     value !== "2026-07-28"
                   )
                     return
+                  setError(undefined)
                   void onSave({
                     mcpServers: servers.map((item) =>
                       item === server ? { ...item, protocol: value } : item

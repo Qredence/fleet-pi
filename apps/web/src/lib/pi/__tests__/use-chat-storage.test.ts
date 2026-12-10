@@ -191,11 +191,34 @@ describe("useChatStorage hook", () => {
         })
       }).not.toThrow()
 
+      act(() => {
+        result.current.setMode("agent")
+      })
       expect(() => {
         act(() => {
-          result.current.setSessionMetadata({ sessionId: "no-crash" })
+          result.current.setSessionMetadata({ sessionId: "agent-session" })
         })
       }).not.toThrow()
+
+      act(() => {
+        result.current.setMode("harness")
+      })
+      act(() => {
+        result.current.setSessionMetadata({ sessionId: "harness-session" })
+      })
+      act(() => {
+        result.current.setMode("agent")
+      })
+
+      expect(result.current.sessionMetadata).toEqual({
+        sessionId: "agent-session",
+      })
+      act(() => {
+        result.current.setMode("harness")
+      })
+      expect(result.current.sessionMetadata).toEqual({
+        sessionId: "harness-session",
+      })
     })
   })
 })

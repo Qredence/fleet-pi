@@ -24,6 +24,21 @@ type ToolSnapshot = {
   output?: unknown
 }
 
+export async function countMessagesFromEntryPages<Cursor>(
+  readPage: (
+    cursor: Cursor | undefined
+  ) => Promise<{ items: ReadonlyArray<ViewEntry>; next?: Cursor }>
+): Promise<number> {
+  let count = 0
+  let cursor: Cursor | undefined
+  for (;;) {
+    const page = await readPage(cursor)
+    count += messagesFromEntries(page.items).length
+    if (page.next === undefined || Object.is(page.next, cursor)) return count
+    cursor = page.next
+  }
+}
+
 export function messagesFromEntries(
   entries: ReadonlyArray<ViewEntry>
 ): Array<ChatMessage> {

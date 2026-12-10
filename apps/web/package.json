@@ -8,7 +8,7 @@
     "build": "vite build",
     "build:cloudflare": "FLEET_PI_TARGET=cloudflare vite build",
     "preview:cloudflare": "FLEET_PI_TARGET=cloudflare vite preview",
-    "deploy:cloudflare": "pnpm build:cloudflare && wrangler deploy --config wrangler.codemode.jsonc --env '' && wrangler deploy --tag pi-storage-v3",
+    "deploy:cloudflare": "pnpm build:cloudflare && wrangler deploy --tag pi-storage-v3",
     "preview": "vite preview",
     "lint": "vp lint",
     "format": "vp fmt",

@@ -149,7 +149,7 @@ export function usePiChatMessaging({
         }
       }
 
-      const sandboxRetryDeadline = Date.now() + SANDBOX_NOT_READY_RETRY_MS
+      let sandboxRetryDeadline: number | undefined
       let reconnectAttempt = 0
       while (!cancelled()) {
         try {
@@ -159,6 +159,7 @@ export function usePiChatMessaging({
           } else {
             await client.attachSession(sessionId, onEvent, signal)
           }
+          sandboxRetryDeadline = undefined
           if (progress.settled || cancelled()) return
         } catch (error) {
           if (progress.settled || cancelled()) return
@@ -170,6 +171,7 @@ export function usePiChatMessaging({
             throw error
           }
           if (isDaytonaSandboxNotReady(error)) {
+            sandboxRetryDeadline ??= Date.now() + SANDBOX_NOT_READY_RETRY_MS
             if (Date.now() >= sandboxRetryDeadline) throw error
             setActivityLabelSynced(DAYTONA_SANDBOX_NOT_READY_MESSAGE)
             await waitForReconnect(signal, 1_000)

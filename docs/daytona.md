@@ -47,6 +47,8 @@ Hint: Start without extensions using "pi -ne".
 
 **Persistence contract:** User edits under `agent-workspace/` live on `fleet-pi-ws-{userId}` mounted at `/home/daytona/agent-workspace`. There is **no** full-repo clone and **no** sandbox `.fleet` session volume — Pi sessions stay on the host / Neon mirror. Prepare seeds from `templates/agent-workspace/` (see [Seed template](#seed-template)) and never overwrites a user file. Do not delete the workspace volume unless intentionally resetting that user.
 
+**API version:** Hosted and local clients use `@daytona/sdk` 2.10 `daytona.v2` on `api.daytona.com`. A volume that exists only on the Daytona v0 API stays on that API. Creating the same volume name with this client does not copy those files, and this app does not open the v0 client to migrate them.
+
 **Migration:** Sandboxes that still mount the legacy `/home/daytona/fleet-pi` (or `/home/daytona/fleet-pi/agent-workspace`) path are **recreated automatically** on next warm-up — the durable `fleet-pi-ws-*` volume is kept and remounted at `/home/daytona/agent-workspace`. Ephemeral leftover `/home/daytona/fleet-pi` trees (not mounts) are deleted during prepare. Sandboxes stuck in `error` (for example after a failed volume mount) are also recreated on warm-up with the same volume. Do not auto-delete volumes.
 
 **Cold start:** Authenticated chat must never block the stream on cold sandbox creation. Use the cached sandbox or a background warm-up (`server-runtime.ts`).

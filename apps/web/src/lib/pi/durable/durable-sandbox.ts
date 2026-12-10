@@ -2,6 +2,10 @@ import { Daytona } from "@daytona/sdk"
 import { NotFoundError } from "@daytona/sdk/v2"
 
 import { getSandboxName, getVolumeName } from "../../daytona/sandbox-names"
+import {
+  prepareSandboxLayout,
+  resolveRepositoryUrl,
+} from "../../daytona/sandbox-prepare"
 import { resolveDaytonaRuntimeApiKey } from "../../pi/runtime/user-provider-secrets"
 import { USER_VOLUME_ROOT } from "../mutation-tier"
 
@@ -10,7 +14,7 @@ import { readStoredHostedSandboxId } from "./hosted-sandbox-record"
 import type { DaytonaV2Client } from "@daytona/sdk"
 import type { Sandbox } from "@daytona/sdk/v2"
 
-const LOOKUP_TIMEOUT_MS = 4000
+export const LOOKUP_TIMEOUT_MS = 4000
 const VOLUME_READY_TIMEOUT_MS = 15_000
 const VOLUME_READY_POLL_MS = 250
 
@@ -168,9 +172,13 @@ export async function prepareHostedSandbox(
     case "unavailable":
       throw new HostedSandboxNotReadyError()
     case "started":
+      await seedHostedWorkspace(lookup.sandbox)
       return lookup.sandbox
-    case "notReady":
-      return recoverSandbox(lookup)
+    case "notReady": {
+      const sandbox = await recoverSandbox(lookup)
+      await seedHostedWorkspace(sandbox)
+      return sandbox
+    }
     default: {
       const unreachable: never = lookup
       return unreachable
@@ -325,7 +333,10 @@ async function classifySandbox(
 async function ensureHostedStopPolicy(sandbox: Sandbox): Promise<void> {
   if (sandbox.lifecyclePolicy?.onTimeout === "stop") return
   try {
-    await sandbox.updateLifecyclePolicy(HOSTED_SANDBOX_LIFECYCLE)
+    await withDeadline(
+      sandbox.updateLifecyclePolicy(HOSTED_SANDBOX_LIFECYCLE),
+      LOOKUP_TIMEOUT_MS
+    )
   } catch {
     // A policy update must not block a turn that can already use the sandbox.
   }
@@ -360,7 +371,21 @@ async function createPersistentHostedSandbox(
     volumes: [{ volumeId: volume.id, mountPath: USER_VOLUME_ROOT }],
     lifecyclePolicy: HOSTED_SANDBOX_LIFECYCLE,
   })
+  await seedHostedWorkspace(created)
   await rememberSandboxId?.(created.id)
+}
+
+async function seedHostedWorkspace(sandbox: Sandbox): Promise<void> {
+  if (sandbox.labels?.fleetPiWorkspace === "prepared") return
+  if (sandbox.state !== "started") await sandbox.start()
+  await prepareSandboxLayout(
+    sandbox,
+    resolveRepositoryUrl(process.env.FLEET_PI_REPOSITORY_URL)
+  )
+  await sandbox.setLabels({
+    ...sandbox.labels,
+    fleetPiWorkspace: "prepared",
+  })
 }
 
 async function waitForReadyVolume(

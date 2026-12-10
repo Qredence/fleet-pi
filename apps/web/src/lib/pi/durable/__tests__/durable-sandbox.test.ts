@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import {
   HostedSandboxNotReadyError,
+  LOOKUP_TIMEOUT_MS,
   hostedSandboxWarmUp,
   lookupHostedSandbox,
   prepareHostedSandbox,
@@ -45,6 +46,27 @@ vi.mock("@daytona/sdk", () => {
   return { Daytona }
 })
 
+function seedableSandbox(overrides: Record<string, unknown> = {}) {
+  const sandbox = {
+    state: "started" as string,
+    labels: {} as Record<string, string>,
+    process: {
+      run: vi.fn().mockResolvedValue({ output: "", exitCode: 0 }),
+    },
+    setLabels: vi.fn(async (labels: Record<string, string>) => {
+      sandbox.labels = labels
+    }),
+    start: vi.fn(async () => {
+      sandbox.state = "started"
+    }),
+    resume: vi.fn(async () => {
+      sandbox.state = "started"
+    }),
+    ...overrides,
+  }
+  return sandbox
+}
+
 describe("hosted Daytona lookup", () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -52,7 +74,7 @@ describe("hosted Daytona lookup", () => {
     mocks.constructed.length = 0
     mocks.resolveDaytonaRuntimeApiKey.mockResolvedValue("daytona-key")
     mocks.getVolume.mockResolvedValue({ id: "vol-1", status: "ready" })
-    mocks.create.mockResolvedValue({ id: "sandbox-new" })
+    mocks.create.mockResolvedValue(seedableSandbox({ id: "sandbox-new" }))
     delete process.env.DAYTONA_API_URL
     delete process.env.DAYTONA_TARGET
   })
@@ -107,15 +129,13 @@ describe("hosted Daytona lookup", () => {
   })
 
   it("starts a stopped sandbox and resumes a paused one on the chat turn", async () => {
-    const start = vi.fn().mockResolvedValue(undefined)
-    const resume = vi.fn().mockResolvedValue(undefined)
-    const stopped = {
+    const stopped = seedableSandbox({
       id: "sandbox-stopped",
       state: "stopped",
-      start,
-      resume,
       lifecyclePolicy: { onTimeout: "stop" },
-    }
+    })
+    const start = vi.mocked(stopped.start)
+    const resume = vi.mocked(stopped.resume)
     mocks.findByName.mockResolvedValue([stopped])
 
     const lookup = await lookupHostedSandbox("user-1")
@@ -129,13 +149,11 @@ describe("hosted Daytona lookup", () => {
     expect(start).toHaveBeenCalledOnce()
     expect(resume).not.toHaveBeenCalled()
 
-    const paused = {
+    const paused = seedableSandbox({
       id: "sandbox-paused",
       state: "paused",
-      start,
-      resume,
       lifecyclePolicy: { onTimeout: "stop" },
-    }
+    })
     mocks.findByName.mockResolvedValue([paused])
     const pausedLookup = await lookupHostedSandbox("user-1")
     expect(pausedLookup).toMatchObject({
@@ -143,8 +161,9 @@ describe("hosted Daytona lookup", () => {
       recovery: "resume",
     })
     await prepareHostedSandbox(pausedLookup)
-    expect(resume).toHaveBeenCalledOnce()
+    expect(paused.resume).toHaveBeenCalledOnce()
     expect(start).toHaveBeenCalledOnce()
+    expect(paused.start).not.toHaveBeenCalled()
   })
 
   it("does not start a sandbox that is creating or in error", async () => {
@@ -192,6 +211,14 @@ describe("hosted Daytona lookup", () => {
       rememberSandboxId: remember,
     })
     await hostedSandboxWarmUp(created)
+    const createdSandbox = await mocks.create.mock.results[0]?.value
+    expect(createdSandbox.process.run).toHaveBeenCalled()
+    expect(createdSandbox.setLabels).toHaveBeenCalledWith(
+      expect.objectContaining({ fleetPiWorkspace: "prepared" })
+    )
+    expect(createdSandbox.process.run.mock.invocationCallOrder[0]).toBeLessThan(
+      remember.mock.invocationCallOrder[0] ?? 0
+    )
     expect(remember).toHaveBeenCalledWith("sandbox-new")
 
     const stored = {
@@ -206,6 +233,25 @@ describe("hosted Daytona lookup", () => {
     ).resolves.toMatchObject({ kind: "started", sandboxId: "sandbox-new" })
     expect(mocks.get).toHaveBeenCalledWith("sandbox-new")
     expect(mocks.findByName).not.toHaveBeenCalled()
+  })
+
+  it("returns a started sandbox when the stop-policy update stalls", async () => {
+    mocks.findByName.mockResolvedValue([
+      {
+        id: "sandbox-live",
+        state: "started",
+        lifecyclePolicy: { onTimeout: "pause" },
+        updateLifecyclePolicy: () => new Promise(() => undefined),
+      },
+    ])
+
+    const pending = lookupHostedSandbox("user-1")
+    await vi.advanceTimersByTimeAsync(LOOKUP_TIMEOUT_MS)
+
+    await expect(pending).resolves.toMatchObject({
+      kind: "started",
+      sandboxId: "sandbox-live",
+    })
   })
 
   it("replaces a pause policy with a stop policy", async () => {

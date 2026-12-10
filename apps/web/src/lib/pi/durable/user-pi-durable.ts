@@ -15,12 +15,16 @@ import { DurableObject } from "cloudflare:workers"
 
 import { loadUserProjectSettings } from "../../db/user-settings"
 import { bindWorkerEnv, runInRequestScope } from "../../runtime/request-scope"
+import { readMcpServers } from "../runtime/mcp-settings"
 
 import {
   createDoWorkspaceStore,
   handleWorkspaceFsRequest,
 } from "./do-workspace-store"
-import { messagesFromEntries } from "./durable-events"
+import {
+  countMessagesFromEntryPages,
+  messagesFromEntries,
+} from "./durable-events"
 import {
   durableLoopSettingsFromProject,
   harnessSettingsFromLoop,
@@ -40,7 +44,9 @@ import { daytonaSandboxPort } from "./hosted-sandbox"
 import { HOSTED_SANDBOX_ID_KEY } from "./hosted-sandbox-record"
 import { migratePiStorage } from "./migrate-pi-storage"
 import { bundledSeedTemplate } from "./seed-template-bundle"
+import { awaitPendingWorkspaceCopy } from "./workspace-handover"
 
+import type { McpServerSetting } from "../runtime/mcp-settings"
 import type { DoWorkspaceStore, WorkspaceFsRequest } from "./do-workspace-store"
 import type { DurableLoopSettings } from "./durable-loop-settings"
 import type {
@@ -53,6 +59,7 @@ import type { CodemodeRemote } from "@earendil-works/pi-codemode/portable"
 import type {
   Conversation,
   ConversationId,
+  Cursor,
   HarnessSettings,
   ModelRef,
 } from "@earendil-works/pi-durable"
@@ -79,6 +86,8 @@ type TurnConfiguration = {
   loop: DurableLoopSettings
   /** Prompt for this turn. Missing only on an in-flight Pi 1.2 record. */
   prompt?: string
+  /** MCP servers admitted with this turn. Missing only on an older record. */
+  mcpServers?: Array<McpServerSetting>
 }
 
 type TurnRuntime = Awaited<ReturnType<typeof registerHostedTurn>> & {
@@ -281,7 +290,13 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
             this.ctx.id.toString() + "-" + config.conversationId
           ),
       })
-    if (!volume) await this.#workspaceSync
+    if (volume) {
+      await awaitPendingWorkspaceCopy(this.#workspaceSync, () =>
+        this.#copyWorkspaceToVolume(volume)
+      )
+    } else {
+      await this.#workspaceSync
+    }
     const port = volume ?? this.#workspaceStore()
     const turn = await registerHostedTurn(this.#registry, {
       port,
@@ -290,22 +305,8 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
       prompt,
       project,
       sandbox,
+      mcpServers: config.mcpServers,
     })
-    if (volume) {
-      const store = this.#workspaceStore()
-      this.#workspaceSync = this.#workspaceSync.then(async () => {
-        try {
-          const result = await store.syncToVolume(volume)
-          if (result.failed.length)
-            console.warn("Hosted workspace sync left files pending", {
-              count: result.failed.length,
-            })
-        } catch {
-          console.warn("Hosted workspace sync will retry on the next turn")
-        }
-      })
-      this.ctx.waitUntil(this.#workspaceSync)
-    }
     return {
       ...turn,
       models,
@@ -313,6 +314,19 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
         ...harnessSettingsFromLoop(config.loop),
         afterFailedRun: "withdraw",
       },
+    }
+  }
+
+  async #copyWorkspaceToVolume(volume: HostedSandboxPort) {
+    const store = this.#workspaceStore()
+    try {
+      const result = await store.syncToVolume(volume)
+      if (result.failed.length)
+        console.warn("Hosted workspace sync left files pending", {
+          count: result.failed.length,
+        })
+    } catch {
+      console.warn("Hosted workspace sync will retry on the next turn")
     }
   }
 
@@ -350,6 +364,7 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
     const prompt =
       config.prompt ??
       (conversation ? await promptFromRecentHistory(conversation) : "")
+    if (config.useDaytona && !volume) throw new HostedSandboxNotReadyError()
     this.#runtime = await this.#prepareRuntime(
       config,
       prompt,
@@ -463,6 +478,7 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
       useDaytona: Boolean(volume),
       loop,
       prompt: body.prompt,
+      mcpServers: readMcpServers(project?.mcpServers) ?? [],
     }
     const runtime = await this.#prepareRuntime(
       config,
@@ -651,12 +667,13 @@ function requestedThinkingLevel(
 }
 
 const SESSION_SUMMARY_PAGE = 8
+const SESSION_COUNT_PAGE = 200
 const SESSION_FALLBACK_LABEL = "New chat"
 
 async function summarizeHostedSession(
   conversation: Conversation
 ): Promise<Omit<HostedSessionSummary, "id">> {
-  const [first, latest] = await Promise.all([
+  const [first, latest, messageCount] = await Promise.all([
     conversation.entries(
       { order: "ascending" },
       SESSION_SUMMARY_PAGE,
@@ -664,6 +681,14 @@ async function summarizeHostedSession(
       context
     ),
     conversation.entries({ order: "descending" }, 1, undefined, context),
+    countMessagesFromEntryPages<Cursor>((cursor) =>
+      conversation.entries(
+        { order: "ascending" },
+        SESSION_COUNT_PAGE,
+        cursor,
+        context
+      )
+    ),
   ])
   const messages = messagesFromEntries(first.items)
   const textPart = messages
@@ -678,7 +703,7 @@ async function summarizeHostedSession(
       : SESSION_FALLBACK_LABEL
   return {
     firstMessage,
-    messageCount: messages.length,
+    messageCount,
     created: entryDate(first.items[0]),
     modified: entryDate(latest.items[0] ?? first.items[0]),
   }

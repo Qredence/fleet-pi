@@ -59,6 +59,7 @@ export async function resolveWorkspaceContext(
       return context
     }
     if (lookup.kind === "notReady" || lookup.kind === "unavailable") {
+      if (options.requireDaytona === false) return context
       throw new DaytonaSandboxNotReadyError()
     }
 

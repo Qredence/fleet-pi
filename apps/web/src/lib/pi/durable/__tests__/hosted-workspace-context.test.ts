@@ -288,7 +288,13 @@ describe("hosted harness workspace context", () => {
   it("sends workspace policy, memory, skills and expanded prompt to the model", async () => {
     const port = createScriptedSandboxPort(createHostedTrace(), {
       "AGENTS.md": "WORKSPACE-RULES-MARKER",
-      "memory/project/preferences.md": "# Preferences\n\n- PREFERENCE-MARKER\n",
+      "memory/project/preferences.md": [
+        "# Preferences",
+        "",
+        "- PREFERENCE-MARKER",
+        ...Array.from({ length: 10 }, (_, index) => `- filler ${index} alpha`),
+        "- template-marker is admitted before scoring",
+      ].join("\n"),
       "pi/skills/plan/SKILL.md":
         "---\nname: plan\ndescription: SKILL-MARKER\n---\n",
       "pi/prompts/hello.md": "TEMPLATE-MARKER for $1",
@@ -345,6 +351,9 @@ describe("hosted harness workspace context", () => {
       expect(requests[0]).toContain("PREFERENCE-MARKER")
       expect(requests[0]).toContain("SKILL-MARKER")
       expect(requests[0]).toContain("TEMPLATE-MARKER for world")
+      expect(requests[0]).toContain(
+        "template-marker is admitted before scoring"
+      )
     } finally {
       await harness.close(context)
     }

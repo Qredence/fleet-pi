@@ -256,6 +256,30 @@ describe("resolveWorkspaceContext", () => {
     expect(mockDurableWorkspaceFSForUser).not.toHaveBeenCalled()
   })
 
+  it("uses the bundled context for optional reads when the hosted sandbox is not ready", async () => {
+    process.env.FLEET_PI_DEPLOYMENT = "cloudflare"
+    mockGetSession.mockResolvedValue({
+      user: { email: "user@example.test", id: "user-1" },
+    })
+    mockResolveDaytonaRuntimeApiKey.mockResolvedValue("daytona-test-key")
+    mockLookupHostedSandbox.mockResolvedValue({
+      kind: "notReady",
+      volumeName: "fleet-pi-ws-user-1",
+      sandboxId: "sandbox-1",
+      sandbox: { id: "sandbox-1", state: "stopped" },
+    })
+
+    const context = await resolveWorkspaceContext(
+      new Request("http://localhost:3000/api/chat/commands"),
+      undefined,
+      { requireDaytona: false }
+    )
+
+    expect(context.workspaceFS).toBeUndefined()
+    expect(mockDurableWorkspaceFSForUser).not.toHaveBeenCalled()
+    expect(mockHostedSandboxWorkspaceFS).not.toHaveBeenCalled()
+  })
+
   it("does not provision a volume for hosted commands when a Daytona key is set", async () => {
     process.env.FLEET_PI_DEPLOYMENT = "cloudflare"
     mockGetSession.mockResolvedValue({

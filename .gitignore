@@ -26,6 +26,9 @@ tech-debt-report.json
 .turbo
 # Vercel
 .vercel
+# Generated per-PR Worker configs (CI only)
+apps/web/wrangler.preview.jsonc
+apps/web/wrangler.codemode.preview.jsonc
 # Build Outputs
 dist
 .output

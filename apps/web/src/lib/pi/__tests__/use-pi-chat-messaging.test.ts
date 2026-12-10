@@ -182,6 +182,78 @@ it("retries a sandbox that is not ready for up to 90 seconds", async () => {
   }
 })
 
+it("does not spend the sandbox retry window on a healthy stream", async () => {
+  vi.useFakeTimers()
+  try {
+    const streamMessage = vi.fn<ChatClient["streamMessage"]>(
+      async (_request, onEvent) => {
+        onEvent({
+          type: "snapshot",
+          sessionId: "durable:2",
+          replace: true,
+          isRunning: true,
+          messages: [],
+          steering: [],
+          followUp: [],
+        })
+        await new Promise((resolve) => {
+          setTimeout(resolve, 90_000)
+        })
+      }
+    )
+    let attaches = 0
+    const attachSession = vi.fn<ChatClient["attachSession"]>(
+      async (_sessionId, onEvent) => {
+        attaches += 1
+        if (attaches === 1) {
+          throw new ChatRequestError(
+            503,
+            JSON.stringify({ message: "daytona_sandbox_not_ready" })
+          )
+        }
+        onEvent({
+          type: "snapshot",
+          sessionId: "durable:2",
+          replace: true,
+          isRunning: false,
+          messages: [],
+          steering: [],
+          followUp: [],
+        })
+      }
+    )
+    const { result } = renderMessaging(streamMessage, attachSession)
+    let pending!: Promise<void>
+    act(() => {
+      pending = result.current.observeHostedSession(
+        "durable:2",
+        new AbortController().signal,
+        {
+          message: "hello",
+          operationId: "op-1",
+          sessionId: "durable:2",
+        }
+      )
+    })
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(90_000)
+    })
+    expect(streamMessage).toHaveBeenCalledTimes(1)
+    expect(attachSession).not.toHaveBeenCalled()
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_250)
+    })
+    await act(async () => {
+      await pending
+    })
+    expect(attachSession).toHaveBeenCalledTimes(2)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 it("does not retry a hosted client error", async () => {
   const streamMessage = vi.fn<ChatClient["streamMessage"]>(async () => {
     throw new ChatRequestError(400, "bad request")

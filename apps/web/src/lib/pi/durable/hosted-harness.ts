@@ -2,7 +2,7 @@ import { defineExtension, defineTool } from "@earendil-works/pi-durable"
 import { createCodemodeExtension } from "@earendil-works/pi-durable/codemode"
 import { Type } from "typebox"
 
-import { readMcpServers } from "../runtime/mcp-settings"
+import { readMcpServers, type McpServerSetting } from "../runtime/mcp-settings"
 
 import { discoverHostedMcpTools } from "./durable-mcp"
 import { selectHostedExtensions } from "./hosted-extensions"
@@ -239,12 +239,15 @@ export async function registerHostedTurn(
     prompt: string
     project: Record<string, unknown> | null
     sandbox?: RemoteCodemodeSandbox
+    /** Servers admitted with this turn. Absent only for an in-flight record. */
+    mcpServers?: Array<McpServerSetting>
   }
 ) {
   const { port, mode, canExec, project, sandbox } = input
   const reader = hostedWorkspaceReader(port)
   const workspace = createHostedWorkspaceContext(reader)
-  workspace.beginTurn(input.prompt)
+  const expandedPrompt = await expandHostedPromptTemplate(input.prompt, reader)
+  workspace.beginTurn(expandedPrompt)
   const tools: Array<ToolRegistration> = sandboxTools(
     mode,
     workspace.noteWrite,
@@ -284,7 +287,9 @@ export async function registerHostedTurn(
 
   const diagnostics: Array<string> = []
   const mcpServers =
-    mode === "agent" ? readMcpServers(project?.mcpServers) : undefined
+    mode === "agent"
+      ? (input.mcpServers ?? readMcpServers(project?.mcpServers))
+      : undefined
   const mcp = mcpServers?.length
     ? await discoverHostedMcpTools(mcpServers)
     : undefined
@@ -323,6 +328,8 @@ export async function registerHostedTurn(
     environment: createHostedExecutionEnv("hosted-workspace", port),
     diagnostics,
     expandPrompt: (prompt: string) =>
-      expandHostedPromptTemplate(prompt, reader),
+      prompt === input.prompt
+        ? Promise.resolve(expandedPrompt)
+        : expandHostedPromptTemplate(prompt, reader),
   }
 }

@@ -123,7 +123,14 @@ jobs:
       - name: Deploy private preview sandbox
         if: steps.creds.outputs.ready == 'true'
         working-directory: apps/web
-        run: pnpm exec wrangler deploy --config wrangler.codemode.jsonc --env preview
+        run: |
+          set -euo pipefail
+          name="fleet-pi-codemode-pr-${{ github.event.pull_request.number }}"
+          sed "s/\"name\": \"fleet-pi-codemode-preview\"/\"name\": \"${name}\"/" \
+            wrangler.codemode.jsonc > wrangler.codemode.preview.jsonc
+          pnpm exec wrangler deploy \
+            --config wrangler.codemode.preview.jsonc \
+            --env preview
 
       - name: Deploy Cloudflare preview
         if: steps.creds.outputs.ready == 'true'
@@ -131,7 +138,11 @@ jobs:
         working-directory: apps/web
         run: |
           set -euo pipefail
+          name="fleet-pi-codemode-pr-${{ github.event.pull_request.number }}"
+          sed "s/fleet-pi-codemode-preview/${name}/" \
+            wrangler.jsonc > wrangler.preview.jsonc
           pnpm exec wrangler preview \
+            --config wrangler.preview.jsonc \
             --name "pr-${{ github.event.pull_request.number }}" \
             --ignore-base-config \
             --message "PR #${{ github.event.pull_request.number }} @ ${GITHUB_SHA::7}" \
