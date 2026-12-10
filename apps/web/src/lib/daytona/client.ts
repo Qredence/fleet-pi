@@ -174,7 +174,9 @@ export async function executeCommand(
     }
   } catch (error) {
     if (error instanceof DaytonaError) {
-      throw new Error(`Daytona execute error: ${error.message}`, { cause: error })
+      throw new Error(`Daytona execute error: ${error.message}`, {
+        cause: error,
+      })
     }
     throw error
   }
@@ -194,7 +196,9 @@ export async function uploadFile(
     await sandbox.fs.uploadFile(buffer, path)
   } catch (error) {
     if (error instanceof DaytonaError) {
-      throw new Error(`Daytona upload error: ${error.message}`, { cause: error })
+      throw new Error(`Daytona upload error: ${error.message}`, {
+        cause: error,
+      })
     }
     throw error
   }
@@ -211,7 +215,9 @@ export async function downloadFile(
     return await sandbox.fs.downloadFile(path)
   } catch (error) {
     if (error instanceof DaytonaError) {
-      throw new Error(`Daytona download error: ${error.message}`, { cause: error })
+      throw new Error(`Daytona download error: ${error.message}`, {
+        cause: error,
+      })
     }
     throw error
   }
@@ -234,7 +240,9 @@ export async function listFiles(
     }))
   } catch (error) {
     if (error instanceof DaytonaError) {
-      throw new Error(`Daytona list files error: ${error.message}`, { cause: error })
+      throw new Error(`Daytona list files error: ${error.message}`, {
+        cause: error,
+      })
     }
     throw error
   }
@@ -276,7 +284,9 @@ export async function deleteSandbox(sandbox: Sandbox): Promise<void> {
     await sandbox.delete(60)
   } catch (error) {
     if (error instanceof DaytonaError) {
-      throw new Error(`Daytona delete error: ${error.message}`, { cause: error })
+      throw new Error(`Daytona delete error: ${error.message}`, {
+        cause: error,
+      })
     }
     throw error
   }
@@ -297,7 +307,9 @@ export async function getSandboxStatus(
     }
   } catch (error) {
     if (error instanceof DaytonaError) {
-      throw new Error(`Daytona get status error: ${error.message}`, { cause: error })
+      throw new Error(`Daytona get status error: ${error.message}`, {
+        cause: error,
+      })
     }
     throw error
   }
@@ -355,7 +367,9 @@ export async function getOrCreateVolume(
     return volume
   } catch (error) {
     if (error instanceof DaytonaError) {
-      throw new Error(`Daytona get volume error: ${error.message}`, { cause: error })
+      throw new Error(`Daytona get volume error: ${error.message}`, {
+        cause: error,
+      })
     }
     throw error
   }
