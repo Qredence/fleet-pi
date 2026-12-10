@@ -48,6 +48,7 @@ declare module "cloudflare:workers" {
         schemaState: () => Promise<unknown>
         hasSleepingPoll: () => Promise<boolean>
         hasAnswered: () => Promise<boolean>
+        disableFixtureSettings: () => Promise<void>
         enableFixtureVolume: () => Promise<void>
         readFixtureVolume: (path: string) => Promise<string | undefined>
       }

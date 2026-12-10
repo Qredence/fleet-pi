@@ -82,7 +82,8 @@ export function protectHostedMcpServers(
       )
     }
     const saved = previous.find(
-      (item) => item.name === server.name && item.url === url.href
+      (item) =>
+        item.name === server.name && URL.parse(item.url)?.href === url.href
     )
     const headers = server.headers ?? saved?.headers
     const encryptedHeaders = headers

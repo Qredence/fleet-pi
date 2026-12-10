@@ -34,7 +34,7 @@ function chat(user: string) {
       return session.sessionId.slice("durable:".length)
     },
     submit(
-      conversationId: string,
+      conversationId: string | undefined,
       model = "hosted",
       operationId = crypto.randomUUID(),
       prompt = "hello"
@@ -61,16 +61,50 @@ async function events(response: Response) {
 async function disconnectAfterSnapshot(response: Response) {
   expect(response.status).toBe(200)
   const reader = response.body!.getReader()
-  const { value } = await reader.read()
-  expect(JSON.parse(new TextDecoder().decode(value))).toMatchObject({
-    type: "snapshot",
-    replace: true,
-    isRunning: true,
-  })
-  await reader.cancel()
+  const decoder = new TextDecoder()
+  let buffer = ""
+  try {
+    while (!buffer.includes("\n")) {
+      const { done, value } = await reader.read()
+      if (done) throw new Error("Stream ended before its first snapshot")
+      buffer += decoder.decode(value, { stream: true })
+    }
+    expect(JSON.parse(buffer.slice(0, buffer.indexOf("\n")))).toMatchObject({
+      type: "snapshot",
+      replace: true,
+      isRunning: true,
+    })
+  } finally {
+    await reader.cancel()
+  }
 }
 
 describe("UserPiDurable", () => {
+  it("replays a first submission without a session ID in the original conversation", async () => {
+    const owner = chat("implicit-replay")
+    const operationId = crypto.randomUUID()
+    const first = await events(
+      await owner.submit(undefined, "hosted", operationId)
+    )
+    const snapshot = first.find((event) => event.type === "snapshot")
+    expect(snapshot?.sessionId).toMatch(/^durable:\d+$/)
+    await evictDurableObject(owner.stub)
+    const replay = await events(
+      await owner.submit(undefined, "hosted", operationId)
+    )
+    expect(replay).toMatchObject([
+      {
+        type: "snapshot",
+        sessionId: snapshot?.sessionId,
+        isRunning: false,
+        messages: [{ role: "user" }, { role: "assistant" }],
+      },
+    ])
+    expect(await (await owner.request("/sessions")).json()).toMatchObject({
+      sessions: [{ messageCount: 2 }],
+    })
+  })
+
   it("continues after disconnect, reattaches to the same transcript, and deduplicates replayed submissions", async () => {
     const owner = chat("reconnect")
     const id = await owner.create()
@@ -210,6 +244,25 @@ describe("UserPiDurable", () => {
     expect((await owner.request("/session?id=" + conversationId)).status).toBe(
       404
     )
+  })
+
+  it("erases a sleeping turn after eviction with project settings unavailable", async () => {
+    const owner = chat("erase-sleeping-turn")
+    const id = await owner.create()
+    await disconnectAfterSnapshot(
+      await owner.submit(id, HOSTED_DEFERRED_MODEL_ID)
+    )
+    await expect.poll(() => owner.stub.hasSleepingPoll()).toBe(true)
+    await owner.stub.disableFixtureSettings()
+    await evictDurableObject(owner.stub)
+
+    const erased = await owner.request("/data", "DELETE")
+    expect(erased.status).toBe(200)
+    expect(await erased.json()).toEqual({ erased: true })
+    expect((await owner.request("/session?id=" + id)).status).toBe(404)
+    expect(await (await owner.request("/sessions")).json()).toEqual({
+      sessions: [],
+    })
   })
 
   it("retries a failed workspace handover on the next turn", async () => {

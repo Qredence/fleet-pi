@@ -435,21 +435,19 @@ export function usePiChat(
     ]
   )
 
-  const deleteArchivedSession = useCallback(async () => {
+  async function deleteArchivedSession(sessionId: string) {
     const metadata = sessionMetadataRef.current
-    if (!metadata.archived) return
+    if (!metadata.archived || metadata.sessionId !== sessionId) return
     try {
       await client.deleteSession(metadata)
       if (sessionMetadataRef.current === metadata) await startNewSession()
       await refreshSessions()
     } catch (err) {
       toast.error(
-        err instanceof Error
-          ? err.message
-          : "Could not delete the archived chat."
+        err instanceof Error ? err.message : "Archive deletion failed."
       )
     }
-  }, [client, startNewSession, refreshSessions])
+  }
 
   const forkSession = useCallback(async () => {
     if (forkInFlight.current) return

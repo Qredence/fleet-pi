@@ -33,8 +33,8 @@ export type FleetPiAgentChatProps = Omit<
   toolRenderers?: AgentChatProps["toolRenderers"]
   suggestions?: AgentChatProps["suggestions"]
   className?: string
-  archived?: boolean
-  onDeleteArchived?: () => void
+  archivedSessionId?: string
+  onDeleteArchived?: (sessionId: string) => void
   inputBar: Omit<
     FleetPiInputBarProps,
     "onSend" | "onStop" | "status" | "suggestions"
@@ -45,11 +45,17 @@ const InputBarPropsContext = createContext<{
   inputBar: FleetPiAgentChatProps["inputBar"]
   status: ChatStatus
   onStop: () => void
-  archived?: boolean
-  onDeleteArchived?: () => void
+  archivedSessionId?: string
+  onDeleteArchived?: (sessionId: string) => void
 } | null>(null)
 
-function ArchivedChatNotice({ onDelete }: { onDelete?: () => void }) {
+function ArchivedChatNotice({
+  sessionId,
+  onDelete,
+}: {
+  sessionId: string
+  onDelete?: (sessionId: string) => void
+}) {
   const [confirm, setConfirm] = useState(false)
   return (
     <div className="mx-auto mb-4 flex w-full max-w-an flex-wrap items-center justify-between gap-2 rounded-xl border bg-background px-4 py-3">
@@ -71,7 +77,7 @@ function ArchivedChatNotice({ onDelete }: { onDelete?: () => void }) {
             </AlertDialogDescription>
             <AlertDialogFooter>
               <AlertDialogCancel>Cancel</AlertDialogCancel>
-              <AlertDialogAction onClick={onDelete}>
+              <AlertDialogAction onClick={() => onDelete(sessionId)}>
                 Delete chat
               </AlertDialogAction>
             </AlertDialogFooter>
@@ -85,8 +91,14 @@ function ArchivedChatNotice({ onDelete }: { onDelete?: () => void }) {
 function StableInputBarSlot(props: InputBarProps) {
   const ctx = useContext(InputBarPropsContext)
   if (!ctx) return null
-  if (ctx.archived)
-    return <ArchivedChatNotice onDelete={ctx.onDeleteArchived} />
+  if (ctx.archivedSessionId !== undefined)
+    return (
+      <ArchivedChatNotice
+        key={ctx.archivedSessionId}
+        sessionId={ctx.archivedSessionId}
+        onDelete={ctx.onDeleteArchived}
+      />
+    )
 
   return (
     <FleetPiInputBar
@@ -111,15 +123,15 @@ export function FleetPiAgentChat({
   onStop,
   inputBar,
   className,
-  archived,
+  archivedSessionId,
   onDeleteArchived,
   ...agentChatProps
 }: FleetPiAgentChatProps) {
   const styledSuggestions = withFleetPiSuggestionStyles(suggestions)
 
   const contextValue = useMemo(
-    () => ({ inputBar, status, onStop, archived, onDeleteArchived }),
-    [inputBar, onStop, status, archived, onDeleteArchived]
+    () => ({ inputBar, status, onStop, archivedSessionId, onDeleteArchived }),
+    [inputBar, onStop, status, archivedSessionId, onDeleteArchived]
   )
 
   return (

@@ -23,7 +23,10 @@ function deferredSignal() {
   }
 }
 
-function renderMessaging(streamMessage: ChatClient["streamMessage"]) {
+function renderMessaging(
+  streamMessage: ChatClient["streamMessage"],
+  attachSession?: ChatClient["attachSession"]
+) {
   const abortRef: MutableRefObject<AbortController | null> = { current: null }
   const followUpAbortRef: MutableRefObject<AbortController | null> = {
     current: null,
@@ -35,7 +38,7 @@ function renderMessaging(streamMessage: ChatClient["streamMessage"]) {
   const queueRef: MutableRefObject<QueueState> = {
     current: { followUp: [], steering: [] },
   }
-  const client = { streamMessage } as ChatClient
+  const client = { streamMessage, attachSession } as ChatClient
 
   const hook = renderHook(() =>
     usePiChatMessaging({
@@ -64,6 +67,33 @@ function renderMessaging(streamMessage: ChatClient["streamMessage"]) {
 
   return { ...hook, abortRef, followUpAbortRef }
 }
+
+it("keeps a completed hosted snapshot if the transport errors before EOF", async () => {
+  const attachSession = vi.fn<ChatClient["attachSession"]>(
+    async (_id, onEvent) => {
+      onEvent({
+        type: "snapshot",
+        sessionId: "durable:2",
+        replace: true,
+        isRunning: false,
+        messages: [],
+        steering: [],
+        followUp: [],
+      })
+      throw new Error("Transport closed after the completed snapshot")
+    }
+  )
+  const { result } = renderMessaging(vi.fn(), attachSession)
+
+  await act(() =>
+    result.current.observeHostedSession(
+      "durable:2",
+      new AbortController().signal
+    )
+  )
+
+  expect(attachSession).toHaveBeenCalledTimes(1)
+})
 
 describe("queueFollowUp", () => {
   it("passes an abort signal and stays quiet when that signal aborts", async () => {

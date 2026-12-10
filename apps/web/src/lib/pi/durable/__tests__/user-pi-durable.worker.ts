@@ -16,8 +16,15 @@ import type { ChatModelSelection } from "@workspace/pi-protocol/chat-protocol"
 export class UserPiDurable extends HostedUserPiDurable {
   #port: HostedSandboxPort | undefined
 
-  protected override loadProjectSettings() {
-    return Promise.resolve(null)
+  protected override async loadProjectSettings() {
+    if (await this.ctx.storage.get("fixture:settings-unavailable")) {
+      throw new Error("Fixture settings are unavailable")
+    }
+    return null
+  }
+
+  disableFixtureSettings() {
+    return this.ctx.storage.put("fixture:settings-unavailable", true)
   }
 
   protected override resolveModel(selection: ChatModelSelection | undefined) {

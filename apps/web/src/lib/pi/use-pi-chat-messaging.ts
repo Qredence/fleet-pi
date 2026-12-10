@@ -139,11 +139,11 @@ export function usePiChatMessaging({
       const cancelled = () => signal.aborted
       const onEvent = (event: ChatStreamEvent) => {
         if (cancelled()) return
+        handleStreamEvent(event, assistantId)
         if (event.type === "snapshot") {
           progress.acknowledged = true
           progress.settled = !event.isRunning
         }
-        handleStreamEvent(event, assistantId)
       }
 
       for (let attempt = 0; attempt < 4 && !cancelled(); attempt += 1) {
@@ -156,7 +156,7 @@ export function usePiChatMessaging({
           }
           if (progress.settled || cancelled()) return
         } catch (error) {
-          if (cancelled()) return
+          if (progress.settled || cancelled()) return
           if (
             error instanceof ChatRequestError &&
             error.status < 500 &&

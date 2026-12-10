@@ -149,6 +149,11 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
           )
         )
       }
+      if (url.pathname === "/data" && request.method === "DELETE") {
+        return this.#mutate(() =>
+          this.ctx.blockConcurrencyWhile(() => this.#eraseAll())
+        )
+      }
       await this.#lifecycle.start()
       switch (request.method + " " + url.pathname) {
         case "POST /agent":
@@ -167,8 +172,6 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
           return this.#mutate(() => this.#deleteSession(id))
         case "POST /fork":
           return this.#mutate(() => this.#fork(id))
-        case "DELETE /data":
-          return this.#mutate(() => this.#eraseAll())
         default:
           return new Response("Not found", { status: 404 })
       }
@@ -375,8 +378,14 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
       )
     }
     const pi = await this.#harness.pi()
-    let conversation = await this.#conversation(body.conversationId)
-    if (body.conversationId && !conversation) return notFound()
+    const operationKey = body.conversationId
+      ? undefined
+      : "fleet-pi:initial-operation:" + body.operationId
+    const conversationId = operationKey
+      ? await this.ctx.storage.get<string>(operationKey)
+      : body.conversationId
+    let conversation = await this.#conversation(conversationId)
+    if (conversationId && !conversation) return notFound()
     if (conversation) {
       const stored = await (
         await this.#harness.storage()
@@ -430,6 +439,7 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
     if (!conversation) {
       const session = await this.#harness.sessions.create()
       conversation = await this.#harness.conversation(session.id)
+      if (operationKey) await this.ctx.storage.put(operationKey, session.id)
     }
     const mode = body.mode ?? "agent"
     const loop = durableLoopSettingsFromProject(project)
@@ -611,12 +621,10 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
   }
 
   async #eraseAll() {
-    const pi = await this.#harness.pi()
-    const active = await this.#activeConversation(pi)
-    if (active) await this.#harness.session(String(active)).abort()
-    await this.#workspaceSync
+    // Close any live work without recovering an evicted turn or loading its settings.
     await this.#lifecycle.disableAlarms()
     await this.#lifecycle.dispose()
+    await this.#workspaceSync
     await this.ctx.storage.deleteAll()
     this.#store = undefined
     this.#runtime = undefined

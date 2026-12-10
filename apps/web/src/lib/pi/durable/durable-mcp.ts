@@ -111,12 +111,13 @@ export async function discoverHostedMcpTools(
                   const text = result.content.flatMap((item) =>
                     item.type === "text" ? [item.text] : []
                   )
+                  if (result.structuredContent !== undefined) {
+                    text.push(JSON.stringify(result.structuredContent))
+                  }
                   const output =
                     text.length > 0
                       ? text.join("\n")
-                      : JSON.stringify(
-                          result.structuredContent ?? result.content
-                        )
+                      : JSON.stringify(result.content)
                   return {
                     output: [{ type: "text", text: output }],
                     isError: result.isError,
@@ -141,8 +142,14 @@ export async function discoverHostedMcpTools(
       }
     })
   )
+  const tools = new Map<string, ToolRegistration>()
+  for (const result of results) {
+    for (const tool of result.tools) {
+      if (!tools.has(tool.name)) tools.set(tool.name, tool)
+    }
+  }
   return {
-    tools: results.flatMap((result) => result.tools),
+    tools: [...tools.values()],
     diagnostics: results.flatMap((result) => result.diagnostic ?? []),
   }
 }

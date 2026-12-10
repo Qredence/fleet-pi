@@ -67,6 +67,12 @@ describe("hosted extensions, code mode, and MCP", () => {
     expect(
       protectHostedMcpServers([{ name: "docs", url: url + "/new" }], saved)
     ).toEqual([{ name: "docs", url: url + "/new" }])
+    expect(
+      protectHostedMcpServers(
+        [{ name: "docs", url: "https://example.com/" }],
+        [{ name: "docs", url: "https://example.com", headers: credentials }]
+      )[0].encryptedHeaders
+    ).toBeTruthy()
 
     const messages: Array<{
       method: string
@@ -111,12 +117,18 @@ describe("hosted extensions, code mode, and MCP", () => {
                     },
                   ],
                 }
-              : { content: [{ type: "text", text: "MCP query result" }] }
+              : {
+                  content: [{ type: "text", text: "MCP query result" }],
+                  structuredContent: { count: 12 },
+                }
         return Response.json({ jsonrpc: "2.0", id: rpc.id, result })
       }
     )
 
-    const { tools, diagnostics } = await discoverHostedMcpTools(saved)
+    const { tools, diagnostics } = await discoverHostedMcpTools([
+      ...saved,
+      ...saved,
+    ])
     expect(diagnostics).toEqual([])
     expect(tools).toHaveLength(1)
     expect(tools[0]).toMatchObject({
@@ -129,12 +141,22 @@ describe("hosted extensions, code mode, and MCP", () => {
       BACKGROUND_CONTEXT
     )
     expect(output).toMatchObject({
-      output: [{ type: "text", text: "MCP query result" }],
+      output: [{ type: "text", text: 'MCP query result\n{"count":12}' }],
     })
-    expect(messages.map((item) => item.method)).toEqual([
+    expect(
+      messages
+        .slice(0, -3)
+        .map((item) => item.method)
+        .toSorted()
+    ).toEqual([
+      "initialize",
       "initialize",
       "notifications/initialized",
+      "notifications/initialized",
       "tools/list",
+      "tools/list",
+    ])
+    expect(messages.slice(-3).map((item) => item.method)).toEqual([
       "initialize",
       "notifications/initialized",
       "tools/call",

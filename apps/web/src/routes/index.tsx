@@ -383,8 +383,10 @@ function ChatWorkspaceShell() {
             error={error ?? undefined}
             inputSuggestionItems={inputSuggestionItems}
             suppressQuestionTool={!!pendingQuestionBar}
-            archived={sessionMetadata.archived}
-            onDeleteArchived={() => void deleteArchivedSession()}
+            archivedSessionId={
+              sessionMetadata.archived ? sessionMetadata.sessionId : undefined
+            }
+            onDeleteArchived={(id) => void deleteArchivedSession(id)}
             inputBar={{
               mode,
               modes: chatModes,
