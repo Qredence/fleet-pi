@@ -60,9 +60,12 @@ export type ChatPiSettings = {
   mcpServers?: Array<{
     name: string
     url: string
+    protocol?: ChatMcpProtocol
     headers?: Record<string, string>
   }>
 }
+
+export type ChatMcpProtocol = "auto" | "legacy" | "2026-07-28"
 
 export type ChatPiSettingsUpdate = Partial<{
   compaction: Partial<ChatPiSettings["compaction"]>
@@ -84,6 +87,7 @@ export type ChatPiSettingsUpdate = Partial<{
   mcpServers: Array<{
     name: string
     url: string
+    protocol?: ChatMcpProtocol
     headers?: Record<string, string>
   }>
 }>

@@ -225,6 +225,7 @@ export function patchProjectSettingsOverrides(
     next.mcpServers = update.mcpServers.map((server) => ({
       name: server.name,
       url: server.url,
+      ...(server.protocol && { protocol: server.protocol }),
       ...(server.headers ? { headers: { ...server.headers } } : {}),
     }))
   }
@@ -374,9 +375,10 @@ function parseCodemodeSetting(
 function parseMcpServersSetting(
   value: unknown
 ): ChatPiSettings["mcpServers"] | undefined {
-  return readMcpServers(value)?.map(({ name, url, headers }) => ({
+  return readMcpServers(value)?.map(({ name, url, protocol, headers }) => ({
     name,
     url,
+    ...(protocol && { protocol }),
     ...(!usesDatabaseBackedProjectSettings() && headers && { headers }),
   }))
 }

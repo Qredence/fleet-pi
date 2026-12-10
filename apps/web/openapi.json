@@ -2747,6 +2747,10 @@
                                 "type": "string",
                                 "minLength": 1
                               },
+                              "protocol": {
+                                "type": "string",
+                                "enum": ["auto", "legacy", "2026-07-28"]
+                              },
                               "headers": {
                                 "type": "object",
                                 "additionalProperties": {
@@ -2928,6 +2932,10 @@
                               "url": {
                                 "type": "string",
                                 "minLength": 1
+                              },
+                              "protocol": {
+                                "type": "string",
+                                "enum": ["auto", "legacy", "2026-07-28"]
                               },
                               "headers": {
                                 "type": "object",
@@ -3157,6 +3165,10 @@
                               "type": "string",
                               "minLength": 1
                             },
+                            "protocol": {
+                              "type": "string",
+                              "enum": ["auto", "legacy", "2026-07-28"]
+                            },
                             "headers": {
                               "type": "object",
                               "additionalProperties": {
@@ -3354,6 +3366,10 @@
                                 "type": "string",
                                 "minLength": 1
                               },
+                              "protocol": {
+                                "type": "string",
+                                "enum": ["auto", "legacy", "2026-07-28"]
+                              },
                               "headers": {
                                 "type": "object",
                                 "additionalProperties": {
@@ -3535,6 +3551,10 @@
                               "url": {
                                 "type": "string",
                                 "minLength": 1
+                              },
+                              "protocol": {
+                                "type": "string",
+                                "enum": ["auto", "legacy", "2026-07-28"]
                               },
                               "headers": {
                                 "type": "object",

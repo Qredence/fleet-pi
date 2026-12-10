@@ -9,6 +9,7 @@ import { ItemRow } from "../../../primitives/item-row"
 
 import type {
   ChatDeliveryMode,
+  ChatMcpProtocol,
   ChatPiSettings,
   ChatPiSettingsUpdate,
   ChatThinkingLevel,
@@ -213,6 +214,12 @@ export function AgentLoopSection({
   )
 }
 
+const MCP_PROTOCOL_OPTIONS: Array<{ value: ChatMcpProtocol; label: string }> = [
+  { value: "auto", label: "Automatic" },
+  { value: "legacy", label: "2025-compatible" },
+  { value: "2026-07-28", label: "2026-07-28" },
+]
+
 function McpServerList({
   disabled,
   onSave,
@@ -225,6 +232,7 @@ function McpServerList({
   const [name, setName] = useState("")
   const [url, setUrl] = useState("")
   const [headers, setHeaders] = useState("")
+  const [protocol, setProtocol] = useState<ChatMcpProtocol>("auto")
   const [error, setError] = useState<string | undefined>()
   return (
     <div className="flex flex-col gap-2">
@@ -239,21 +247,49 @@ function McpServerList({
           title={server.name}
           subtitle={server.url}
           trailing={
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={disabled}
-              onClick={() =>
-                void onSave({
-                  mcpServers: servers.filter(
-                    (item) => item.name !== server.name
-                  ),
-                })
-              }
-            >
-              Remove
-            </Button>
+            <div className="flex items-center gap-2">
+              <Select
+                aria-label={server.name + " protocol"}
+                className="w-[150px]"
+                disabled={disabled}
+                options={MCP_PROTOCOL_OPTIONS}
+                value={server.protocol ?? "auto"}
+                onValueChange={(value) => {
+                  if (
+                    value !== "auto" &&
+                    value !== "legacy" &&
+                    value !== "2026-07-28"
+                  )
+                    return
+                  void onSave({
+                    mcpServers: servers.map((item) =>
+                      item === server ? { ...item, protocol: value } : item
+                    ),
+                  }).catch((failure: unknown) =>
+                    setError(
+                      failure instanceof Error
+                        ? failure.message
+                        : "Could not save the MCP server."
+                    )
+                  )
+                }}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={disabled}
+                onClick={() =>
+                  void onSave({
+                    mcpServers: servers.filter(
+                      (item) => item.name !== server.name
+                    ),
+                  })
+                }
+              >
+                Remove
+              </Button>
+            </div>
           }
         />
       ))}
@@ -278,6 +314,26 @@ function McpServerList({
             disabled={disabled}
             onChange={(event) => setUrl(event.target.value)}
             value={url}
+          />
+        }
+      />
+      <ItemRow
+        title="Protocol"
+        trailing={
+          <Select
+            aria-label="MCP server protocol"
+            className="w-[150px]"
+            disabled={disabled}
+            options={MCP_PROTOCOL_OPTIONS}
+            value={protocol}
+            onValueChange={(value) => {
+              if (
+                value === "auto" ||
+                value === "legacy" ||
+                value === "2026-07-28"
+              )
+                setProtocol(value)
+            }}
           />
         }
       />
@@ -325,6 +381,7 @@ function McpServerList({
               {
                 name: name.trim(),
                 url: parsed.toString(),
+                protocol,
                 ...(parsedHeaders ? { headers: parsedHeaders } : {}),
               },
             ],
@@ -333,6 +390,7 @@ function McpServerList({
               setName("")
               setUrl("")
               setHeaders("")
+              setProtocol("auto")
             })
             .catch((failure: unknown) => {
               setError(

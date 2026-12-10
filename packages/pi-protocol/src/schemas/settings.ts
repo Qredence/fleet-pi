@@ -47,6 +47,7 @@ export const ChatPiSettingsSchema = z
         z.object({
           name: nonEmptyStringSchema,
           url: nonEmptyStringSchema,
+          protocol: z.enum(["auto", "legacy", "2026-07-28"]).optional(),
           headers: z.record(z.string(), z.string()).optional(),
         })
       )

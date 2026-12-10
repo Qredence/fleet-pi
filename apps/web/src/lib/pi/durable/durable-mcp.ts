@@ -49,7 +49,16 @@ async function withMcpClient<T>(
   })
   const client = new Client(
     { name: "Fleet Pi", version: "1.0.0" },
-    { jsonSchemaValidator: new CfWorkerJsonSchemaValidator(), listMaxPages: 8 }
+    {
+      jsonSchemaValidator: new CfWorkerJsonSchemaValidator(),
+      listMaxPages: 8,
+      versionNegotiation: {
+        mode:
+          server.protocol === "2026-07-28"
+            ? { pin: server.protocol }
+            : (server.protocol ?? "auto"),
+      },
+    }
   )
   try {
     await client.connect(transport, { signal: requestSignal, timeout })

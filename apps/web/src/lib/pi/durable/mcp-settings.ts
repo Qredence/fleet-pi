@@ -3,9 +3,12 @@ import { decryptString, encryptString } from "../../auth/crypto"
 import { requireEncryptionSecret } from "../../db/chat-postgres-guards"
 import { assertSafeCustomProviderBaseUrl } from "../runtime/openai-chat-completions-url"
 
+import type { ChatMcpProtocol } from "@workspace/pi-protocol/chat-protocol"
+
 export type McpServerSetting = {
   name: string
   url: string
+  protocol?: ChatMcpProtocol
   headers?: Record<string, string>
   encryptedHeaders?: string
 }
@@ -31,6 +34,10 @@ export function readMcpServers(
       {
         name: item.name,
         url: item.url,
+        protocol:
+          item.protocol === "legacy" || item.protocol === "2026-07-28"
+            ? item.protocol
+            : undefined,
         headers: readHeaders(item.headers),
         encryptedHeaders:
           typeof item.encryptedHeaders === "string"
@@ -94,6 +101,7 @@ export function protectHostedMcpServers(
     return {
       name: server.name,
       url: url.href,
+      ...(server.protocol && { protocol: server.protocol }),
       ...(encryptedHeaders && { encryptedHeaders }),
     }
   })
