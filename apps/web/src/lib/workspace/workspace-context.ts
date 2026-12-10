@@ -2,8 +2,15 @@ import {
   DaytonaCredentialRequiredError,
   resolveAppRuntimeContext,
 } from "@/lib/app-runtime"
-import { resolveUserSandboxContext } from "@/lib/daytona/resolve-user-sandbox-context"
-import { isDaytonaEnabled } from "@/lib/daytona/user-sandbox"
+import {
+  getSandboxWorkspaceFS,
+  resolveUserSandboxContext,
+} from "@/lib/daytona/resolve-user-sandbox-context"
+import { SANDBOX_WORKSPACE_ROOT } from "@/lib/daytona/sandbox-prepare"
+import {
+  getCachedUserSandbox,
+  isDaytonaEnabled,
+} from "@/lib/daytona/user-sandbox"
 import { isHostedDeployment } from "@/lib/deployment/environment"
 import {
   DURABLE_WORKSPACE_ROOT,
@@ -42,8 +49,21 @@ export async function resolveWorkspaceContext(
     return context
   }
 
-  if (isHostedDeployment() && !resolvedDaytonaApiKey) {
-    // Without a Daytona key the panel shows the built-in Durable Object store.
+  if (isHostedDeployment()) {
+    // Reuse a sandbox that chat has already warmed. Workspace reads must not
+    // synchronously create or recover a Daytona sandbox; that can fail or hold
+    // the panel open while the Durable Object workspace is already available.
+    const cachedSandbox = resolvedDaytonaApiKey
+      ? getCachedUserSandbox(userId)
+      : undefined
+    if (cachedSandbox) {
+      context.workspaceFS = getSandboxWorkspaceFS(cachedSandbox.sandbox)
+      context.workspaceRoot = SANDBOX_WORKSPACE_ROOT
+      return context
+    }
+
+    // Keep the built-in workspace available until a sandbox is warm. Its
+    // normal sync path preserves volume edits when Daytona becomes available.
     const durableFS = durableWorkspaceFSForUser(userId)
     if (!durableFS) throw new DaytonaCredentialRequiredError()
     context.workspaceFS = durableFS

@@ -10,6 +10,8 @@ import { resolveWorkspaceContext } from "../workspace-context"
 
 const {
   mockExecuteCommand,
+  mockGetCachedUserSandbox,
+  mockGetSandboxWorkspaceFS,
   mockGetSession,
   mockResolveUserSandboxContext,
   mockResolveDaytonaRuntimeApiKey,
@@ -17,6 +19,8 @@ const {
 } = vi.hoisted(() => ({
   mockDurableWorkspaceFSForUser: vi.fn(),
   mockExecuteCommand: vi.fn(),
+  mockGetCachedUserSandbox: vi.fn(),
+  mockGetSandboxWorkspaceFS: vi.fn(),
   mockGetSession: vi.fn(),
   mockResolveUserSandboxContext: vi.fn(),
   mockResolveDaytonaRuntimeApiKey: vi.fn(),
@@ -31,6 +35,7 @@ vi.mock("@/lib/auth/server", () => ({
 }))
 
 vi.mock("@/lib/daytona/resolve-user-sandbox-context", () => ({
+  getSandboxWorkspaceFS: mockGetSandboxWorkspaceFS,
   resolveUserSandboxContext: mockResolveUserSandboxContext,
 }))
 
@@ -48,8 +53,9 @@ vi.mock("@/lib/daytona/client", () => ({
 }))
 
 vi.mock("@/lib/daytona/user-sandbox", () => ({
-  isDaytonaEnabled: (userId?: string) =>
-    Boolean(userId) && Boolean(process.env.DAYTONA_API_KEY),
+  getCachedUserSandbox: mockGetCachedUserSandbox,
+  isDaytonaEnabled: (userId?: string, apiKey?: string) =>
+    Boolean(userId) && Boolean(apiKey ?? process.env.DAYTONA_API_KEY),
 }))
 
 const originalAuthDatabaseUrl = process.env.FLEET_PI_AUTH_DATABASE_URL
@@ -64,6 +70,8 @@ beforeEach(() => {
   delete process.env.FLEET_PI_REPO_ROOT
   delete process.env.FLEET_PI_DEPLOYMENT
   mockExecuteCommand.mockReset()
+  mockGetCachedUserSandbox.mockReset()
+  mockGetSandboxWorkspaceFS.mockReset()
   mockDurableWorkspaceFSForUser.mockReset()
   mockGetSession.mockReset()
   mockResolveUserSandboxContext.mockReset()
@@ -145,6 +153,47 @@ describe("resolveWorkspaceContext", () => {
     expect(mockDurableWorkspaceFSForUser).toHaveBeenCalledWith("user-1")
     expect(context.workspaceFS).toBe(durableFS)
     expect(context.workspaceRoot).toBe("/home/daytona/agent-workspace")
+    expect(mockResolveUserSandboxContext).not.toHaveBeenCalled()
+  })
+
+  it("keeps hosted Workspace on Durable storage until Daytona is warm", async () => {
+    process.env.FLEET_PI_DEPLOYMENT = "cloudflare"
+    mockGetSession.mockResolvedValue({
+      user: { email: "user@example.test", id: "user-1" },
+    })
+    mockResolveDaytonaRuntimeApiKey.mockResolvedValue("daytona-test-key")
+    const durableFS = { stat: vi.fn() }
+    mockDurableWorkspaceFSForUser.mockReturnValue(durableFS)
+
+    const context = await resolveWorkspaceContext(
+      new Request("http://localhost:3000/api/workspace/tree")
+    )
+
+    expect(mockGetCachedUserSandbox).toHaveBeenCalledWith("user-1")
+    expect(mockDurableWorkspaceFSForUser).toHaveBeenCalledWith("user-1")
+    expect(context.workspaceFS).toBe(durableFS)
+    expect(mockResolveUserSandboxContext).not.toHaveBeenCalled()
+  })
+
+  it("reuses a cached Daytona sandbox on hosted deployments", async () => {
+    process.env.FLEET_PI_DEPLOYMENT = "cloudflare"
+    mockGetSession.mockResolvedValue({
+      user: { email: "user@example.test", id: "user-1" },
+    })
+    mockResolveDaytonaRuntimeApiKey.mockResolvedValue("daytona-test-key")
+    const sandbox = { id: "sandbox-1" }
+    const workspaceFS = { stat: vi.fn() }
+    mockGetCachedUserSandbox.mockReturnValue({ sandbox })
+    mockGetSandboxWorkspaceFS.mockReturnValue(workspaceFS)
+
+    const context = await resolveWorkspaceContext(
+      new Request("http://localhost:3000/api/workspace/tree")
+    )
+
+    expect(mockGetSandboxWorkspaceFS).toHaveBeenCalledWith(sandbox)
+    expect(context.workspaceFS).toBe(workspaceFS)
+    expect(context.workspaceRoot).toBe("/home/daytona/agent-workspace")
+    expect(mockDurableWorkspaceFSForUser).not.toHaveBeenCalled()
     expect(mockResolveUserSandboxContext).not.toHaveBeenCalled()
   })
 
