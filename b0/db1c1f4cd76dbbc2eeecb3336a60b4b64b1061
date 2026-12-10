@@ -1,0 +1,28 @@
+docs/plan-mode.md
+  s_0735bc5da54a6d::t_5148cb58ed05c8 7-8
+docs/security.md
+  s_0735bc5da54a6d::t_b3277dd3e7897e 68
+  s_0735bc5da54a6d::t_febcca92b5732b 22
+docs/pi-integration.md
+  s_0735bc5da54a6d::t_37af22e325286b 125
+  s_0735bc5da54a6d::t_736eebed49704f 7-9
+  s_0735bc5da54a6d::t_b2048c83bac691 253
+docs/deployment.md
+  s_0735bc5da54a6d::t_bbf88aa18e0460 137
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b0db1c1f4cd76dbbc2eeecb3336a60b4b64b1061",
+  "prompts": {},
+  "sessions": {
+    "s_0735bc5da54a6d": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "ea8808e9-e1f8-42ea-ba44-5da6fbfeaae5",
+        "model": "headless"
+      },
+      "human_author": "Zachary BENSALEM <zachary@qredence.ai>"
+    }
+  }
+}
