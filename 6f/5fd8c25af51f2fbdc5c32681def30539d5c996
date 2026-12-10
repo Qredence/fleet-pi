@@ -1,0 +1,131 @@
+apps/web/src/lib/workspace/__tests__/workspace-context.test.ts
+  s_97e9ca4aa7d0de::t_ccb1fc840616fc 259
+apps/web/src/lib/daytona/sync-daytona-secrets.ts
+  s_97e9ca4aa7d0de::t_f114c9ebfd1d22 167-168
+  s_97e9ca4aa7d0de::t_359b88e699d0c9 15-16
+  s_97e9ca4aa7d0de::t_6008870851504b 147
+.pi/extensions/daytona-sandbox.ts
+  s_97e9ca4aa7d0de::t_2befd6362df180 156-163
+apps/web/src/lib/pi/__tests__/daytona-sandbox.test.ts
+  s_97e9ca4aa7d0de::t_880ead969de66e 179-184
+  s_97e9ca4aa7d0de::t_085a6a97368334 86,160
+apps/web/src/lib/daytona/user-sandbox.ts
+  s_97e9ca4aa7d0de::t_e56e291bd31084 222
+  s_97e9ca4aa7d0de::t_24d44519fe1dd7 41-42
+  s_97e9ca4aa7d0de::t_00ffbede538895 539-546,570-571
+  s_97e9ca4aa7d0de::t_fd6b7613504816 547-569
+  s_97e9ca4aa7d0de::t_be1a421cc199e9 202-210
+  s_97e9ca4aa7d0de::t_e8087be428a30b 498-499
+  s_97e9ca4aa7d0de::t_7dbb51a6a43c4c 579
+  s_97e9ca4aa7d0de::t_a3f6e3b4592b82 538
+apps/web/src/lib/daytona/resolve-user-sandbox-context.ts
+  s_97e9ca4aa7d0de::t_4d3e7076bbe51f 12
+docs/wiki/deployment.md
+  s_97e9ca4aa7d0de::t_df8498e8dd0864 60
+docs/wiki/how-to-contribute/debugging.md
+  s_97e9ca4aa7d0de::t_c968bc5c648519 39
+apps/web/src/lib/pi/durable/durable-sandbox.ts
+  s_97e9ca4aa7d0de::t_1bac8b1455a025 23-24
+  s_97e9ca4aa7d0de::t_e4450d6d1a6c3f 20-21
+apps/web/src/lib/pi/runtime/__tests__/deployed-session-settings.test.ts
+  s_97e9ca4aa7d0de::t_802032ada51c34 23
+apps/web/src/lib/daytona/__tests__/resource-cache-path.test.ts
+  s_97e9ca4aa7d0de::t_9c58ab3ecd63fb 13
+apps/web/src/lib/daytona/__tests__/sync-daytona-secrets.test.ts
+  s_97e9ca4aa7d0de::t_53cea35f6337a2 74-77,79-82,89,92
+  s_97e9ca4aa7d0de::t_eeddb5a8eeeb01 25,27-29,33,36
+  s_97e9ca4aa7d0de::t_d2543128f8524b 61
+  s_97e9ca4aa7d0de::t_b46030da9c7641 9
+  s_97e9ca4aa7d0de::t_4ed2f54a6892fe 103
+  s_97e9ca4aa7d0de::t_aeb1ade0c41e2a 44-46,48
+  s_97e9ca4aa7d0de::t_625cc54a93d143 107,109-111,117-119,122,125,130-132,134
+apps/web/src/lib/daytona/__tests__/harness-write-target.test.ts
+  s_97e9ca4aa7d0de::t_096a25cc7f03bf 20
+  s_97e9ca4aa7d0de::t_bb79ebf79997ff 212
+apps/web/src/routes/api/sandbox/preview.ts
+  s_97e9ca4aa7d0de::t_5e4e266ccd2b71 53
+docs/wiki/features/daytona-sandbox.md
+  s_97e9ca4aa7d0de::t_85208de1003d2d 31,33
+  s_97e9ca4aa7d0de::t_6d90f7d67b1ac4 42-43
+apps/web/src/lib/daytona/client.ts
+  s_97e9ca4aa7d0de::t_3916d84d96b36f 77-79
+  s_97e9ca4aa7d0de::t_2b4f943581e1e3 124
+  s_97e9ca4aa7d0de::t_1d7ddaa5404d2a 4-5,8-9,11,13-14,16-17,19
+  s_97e9ca4aa7d0de::t_cbf1b02d50008a 103,107-109,113-114,116-118,123
+  s_97e9ca4aa7d0de::t_b5dcb7b1ef9a2c 339
+  s_97e9ca4aa7d0de::t_85fb59d968312a 112,120-122
+  s_97e9ca4aa7d0de::t_4d8146df6817d8 83,85,92-96
+  s_97e9ca4aa7d0de::t_4fec100ab25072 180-182
+  s_97e9ca4aa7d0de::t_783d098041e9b7 145-149,152-153
+  s_97e9ca4aa7d0de::t_9531badb73e6c4 222
+  s_97e9ca4aa7d0de::t_4d2295b7eeb97c 387-388,390,392-398,400,405-436,440
+  s_97e9ca4aa7d0de::t_d727c887d13e61 154-155,158-159,183-184,203,224,272,293-294,307,324-325,328,341,353,385
+apps/web/src/lib/pi/durable/__tests__/durable-sandbox.test.ts
+  s_97e9ca4aa7d0de::t_f49241c00c3380 74
+apps/web/src/lib/daytona/harness-write-target.ts
+  s_97e9ca4aa7d0de::t_7d74aa30cbcc20 20
+apps/web/src/lib/daytona/sandbox-names.ts
+  s_97e9ca4aa7d0de::t_6bc7ae1a507e1d 4
+  s_97e9ca4aa7d0de::t_9c10dcc69d33b9 9
+apps/web/src/lib/daytona/__tests__/client.test.ts
+  s_97e9ca4aa7d0de::t_6219faba029771 103-104,115-120
+  s_97e9ca4aa7d0de::t_b6932ac697bca2 215,218
+  s_97e9ca4aa7d0de::t_619add317e3c81 155,157-158,160
+  s_97e9ca4aa7d0de::t_08f6beefacaf69 204
+  s_97e9ca4aa7d0de::t_c502db5eaa4a22 128-129,141,143-149
+  s_97e9ca4aa7d0de::t_7ce6a4b63a9e08 59-60,77,79-87,89-95
+  s_97e9ca4aa7d0de::t_af5f5d3eaf1682 10-11
+  s_97e9ca4aa7d0de::t_8b8649342d142d 171
+  s_97e9ca4aa7d0de::t_a8e61335530986 175-176
+  s_97e9ca4aa7d0de::t_f68640ed64453d 190
+apps/web/src/lib/pi/__tests__/server-runtime-reuse.test.ts
+  s_97e9ca4aa7d0de::t_d100f7e9520701 545
+apps/web/src/lib/daytona/sandbox-prepare.ts
+  s_97e9ca4aa7d0de::t_328a0ac327509e 14
+apps/web/src/lib/daytona/__tests__/sandbox-operations.test.ts
+  s_97e9ca4aa7d0de::t_a2bc859f6a0fb2 15
+docs/wiki/reference/configuration.md
+  s_97e9ca4aa7d0de::t_164b45307f8ed7 73
+apps/web/src/lib/daytona/sandbox-operations.ts
+  s_97e9ca4aa7d0de::t_1627f5eb72091a 17
+  s_97e9ca4aa7d0de::t_067c3c31f5453b 6
+apps/web/src/lib/daytona/__tests__/user-sandbox.test.ts
+  s_97e9ca4aa7d0de::t_0978770f86fbe3 535-537
+  s_97e9ca4aa7d0de::t_e682cdc0b8a42d 90,92-96
+  s_97e9ca4aa7d0de::t_7e1544a5545aa6 513-515
+  s_97e9ca4aa7d0de::t_11e5acc4564213 683,685
+  s_97e9ca4aa7d0de::t_4f658a4d5220ac 746
+  s_97e9ca4aa7d0de::t_b88ea0fdca6a16 331
+  s_97e9ca4aa7d0de::t_e91d797ad9b931 989
+  s_97e9ca4aa7d0de::t_74623441f0d95b 1004
+  s_97e9ca4aa7d0de::t_0624e25b6218da 719,721
+  s_97e9ca4aa7d0de::t_3693cc7a3d333f 114,117-119
+  s_97e9ca4aa7d0de::t_02310b03490863 418
+  s_97e9ca4aa7d0de::t_0bf7114dc5bfe6 101
+  s_97e9ca4aa7d0de::t_e8cc14fd30ba3a 191,193,267,320,368,413,443
+  s_97e9ca4aa7d0de::t_f48bf0c537021d 33-34
+  s_97e9ca4aa7d0de::t_9aeb262ee63dbf 608,610
+  s_97e9ca4aa7d0de::t_57886ad64f579c 278
+  s_97e9ca4aa7d0de::t_36da6bf045eadc 676-681
+  s_97e9ca4aa7d0de::t_b5b76df40eff32 620,701,735,761
+  s_97e9ca4aa7d0de::t_33739e5a5c2e74 440
+  s_97e9ca4aa7d0de::t_04fc1ea12a889c 598
+  s_97e9ca4aa7d0de::t_12a9d7f6454c91 373
+  s_97e9ca4aa7d0de::t_2ae07910d9a569 275,328,370,415,445,602,662,988
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6f5fd8c25af51f2fbdc5c32681def30539d5c996",
+  "prompts": {},
+  "sessions": {
+    "s_97e9ca4aa7d0de": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "73b23be9-7fea-47b1-9525-973cf760e3a1",
+        "model": "headless"
+      },
+      "human_author": "Zachary BENSALEM <zachary@qredence.ai>"
+    }
+  }
+}
