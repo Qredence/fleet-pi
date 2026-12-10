@@ -1,0 +1,97 @@
+apps/web/src/lib/pi/durable/__tests__/durable-events.test.ts
+  s_97e9ca4aa7d0de::t_fb2c37252c75fa 3-6
+  s_97e9ca4aa7d0de::t_3117a5dcfad21c 76-81,83-89
+  s_97e9ca4aa7d0de::t_b1f47f6da8ee6a 82
+apps/web/src/lib/pi/durable/workspace-handover.ts
+  s_97e9ca4aa7d0de::t_e756cfa35e88a6 1-8
+apps/web/src/lib/pi/durable/user-pi-durable.ts
+  s_97e9ca4aa7d0de::t_b9294570f0f233 62
+  s_97e9ca4aa7d0de::t_baf7be244b7cb6 293-299,308
+  s_97e9ca4aa7d0de::t_1bdc9c6fdfc52a 481
+  s_97e9ca4aa7d0de::t_92e0f0b0d2b271 684
+  s_97e9ca4aa7d0de::t_b912c33dbfb2bc 706
+  s_97e9ca4aa7d0de::t_de9893a02c4f70 47
+  s_97e9ca4aa7d0de::t_423bfb7920e20d 18
+  s_97e9ca4aa7d0de::t_49cb8ce2b84173 89-90
+  s_97e9ca4aa7d0de::t_9bb00d1a6984c5 320-332
+  s_97e9ca4aa7d0de::t_7c326d69a13bec 49
+  s_97e9ca4aa7d0de::t_f66cd14049f2af 367
+  s_97e9ca4aa7d0de::t_466f853965a5b0 670,676,685-691
+  s_97e9ca4aa7d0de::t_379e2d80a76b42 24-27
+apps/web/src/lib/workspace/__tests__/workspace-context.test.ts
+  s_97e9ca4aa7d0de::t_9496d2975b08df 264
+  s_97e9ca4aa7d0de::t_006760b767ef21 259-263,265-282
+apps/web/src/lib/pi/durable/__tests__/hosted-workspace-context.test.ts
+  s_97e9ca4aa7d0de::t_21f2a2b11629d9 291-297
+  s_97e9ca4aa7d0de::t_423bfb7920e20d 354-356
+apps/web/package.json
+  s_97e9ca4aa7d0de::t_f7dbc5a9665625 11
+apps/web/src/lib/pi/use-chat-storage.ts
+  s_97e9ca4aa7d0de::t_53dd19ea45e35b 82-86
+  s_97e9ca4aa7d0de::t_b70bcfab731dff 41-48
+apps/web/src/lib/pi/durable/__tests__/workspace-handover.test.ts
+  s_97e9ca4aa7d0de::t_e4f92030cd07b2 1-11,15-26
+  s_97e9ca4aa7d0de::t_423bfb7920e20d 12-14
+apps/web/src/lib/pi/durable/hosted-harness.ts
+  s_97e9ca4aa7d0de::t_cf23c405daacc1 331-333
+  s_97e9ca4aa7d0de::t_1e6e165258ea40 242-243,249-250
+  s_97e9ca4aa7d0de::t_9c8280a16c57e6 290-292
+  s_97e9ca4aa7d0de::t_423bfb7920e20d 5
+apps/web/src/lib/workspace/workspace-context.ts
+  s_97e9ca4aa7d0de::t_cae5f9fdc38cb9 62
+apps/web/src/lib/pi/__tests__/use-chat-storage.test.ts
+  s_97e9ca4aa7d0de::t_85b81d01a363b2 194-196
+  s_97e9ca4aa7d0de::t_ba81f0b1538e67 199,202-221
+apps/web/src/lib/pi/durable/__tests__/durable-sandbox.test.ts
+  s_97e9ca4aa7d0de::t_9fddba01588624 6
+  s_97e9ca4aa7d0de::t_2e0726f061e0cd 164,166
+  s_97e9ca4aa7d0de::t_11d79562e5c580 77
+  s_97e9ca4aa7d0de::t_c1e4cceefc1c47 214-221
+  s_97e9ca4aa7d0de::t_4facec1148a45a 152,156
+  s_97e9ca4aa7d0de::t_c989030c68b39b 238-256
+  s_97e9ca4aa7d0de::t_44378f993ba260 49-69
+  s_97e9ca4aa7d0de::t_582e554e619ba3 132,136-138
+apps/web/src/lib/pi/__tests__/use-pi-chat-messaging.test.ts
+  s_97e9ca4aa7d0de::t_8908f974a35a82 185-256
+packages/hax-design/src/components/fleet-pi/pi/config-panel/sections/agent-loop-section.tsx
+  s_97e9ca4aa7d0de::t_7f7d08dfa15a01 264
+apps/web/src/lib/pi/durable/durable-sandbox.ts
+  s_97e9ca4aa7d0de::t_376fa2062b1e8a 5-8
+  s_97e9ca4aa7d0de::t_852bbf3c9df4aa 336-339
+  s_97e9ca4aa7d0de::t_26644feb068f4d 17
+  s_97e9ca4aa7d0de::t_54748e9a2f88e9 175,177-181
+  s_97e9ca4aa7d0de::t_e2af49979a84fe 374,378-388
+  s_97e9ca4aa7d0de::t_3700bf81b5c08c 389-390
+docs/runbooks/deployment-release-gate.md
+  s_97e9ca4aa7d0de::t_05370e6ae6cc23 113-115
+docs/wiki/deployment.md
+  s_97e9ca4aa7d0de::t_eaab2095db9a06 72-75
+  s_97e9ca4aa7d0de::t_5cf1ae3e18620d 188-190
+.gitignore
+  s_97e9ca4aa7d0de::t_b98009e9c0a156 29-31
+docs/daytona.md
+  s_97e9ca4aa7d0de::t_0e532805e02e29 50-51
+apps/web/src/lib/pi/use-pi-chat-messaging.ts
+  s_97e9ca4aa7d0de::t_420ab365220ac1 152,162,174
+apps/web/src/lib/pi/durable/durable-events.ts
+  s_97e9ca4aa7d0de::t_6b3cac867aa3a5 30,37
+  s_97e9ca4aa7d0de::t_83872aa6e32456 27-29,31-36,38-41
+.github/workflows/cloudflare.yml
+  s_97e9ca4aa7d0de::t_28eb68c3f59d70 126-133,141-143,145
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fdc5c32a1a59c586d0777d203bb0ab130c26c8c9",
+  "prompts": {},
+  "sessions": {
+    "s_97e9ca4aa7d0de": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "73b23be9-7fea-47b1-9525-973cf760e3a1",
+        "model": "headless"
+      },
+      "human_author": "Zachary BENSALEM <zachary@qredence.ai>"
+    }
+  }
+}
