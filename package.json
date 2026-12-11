@@ -22,6 +22,7 @@
     "neon:env-pull": "env -u NEON_API_KEY neon env pull",
     "neon:verify": "node scripts/verify-neon-backend.mjs",
     "build:cloudflare": "pnpm --filter web run build:cloudflare",
+    "dev:cloudflare": "pnpm --filter web run dev:cloudflare",
     "verify-deployment-readiness": "pnpm --filter web verify-deployment-readiness",
     "quarantine-orphan-sessions": "pnpm --filter web quarantine-orphan-sessions",
     "remap-auth-user-ids": "pnpm --filter web remap-auth-user-ids",

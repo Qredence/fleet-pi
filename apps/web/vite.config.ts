@@ -51,7 +51,15 @@ const config = defineConfig({
   plugins: [
     ...(process.env.FLEET_PI_TARGET === "cloudflare"
       ? [
-          cloudflare({ viteEnvironment: { name: "ssr" } }),
+          cloudflare({
+            viteEnvironment: { name: "ssr" },
+            auxiliaryWorkers: [
+              {
+                configPath: "./wrangler.codemode.jsonc",
+                devOnly: true,
+              },
+            ],
+          }),
           workerGlobalScopeShims(),
         ]
       : []),
