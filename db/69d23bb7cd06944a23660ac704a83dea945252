@@ -1,0 +1,19 @@
+docs/adr/0002-cloudflare-neon-deployment-trust-zones.md
+  s_0735bc5da54a6d::t_d662ff3682ed46 5-11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "db69d23bb7cd06944a23660ac704a83dea945252",
+  "prompts": {},
+  "sessions": {
+    "s_0735bc5da54a6d": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "ea8808e9-e1f8-42ea-ba44-5da6fbfeaae5",
+        "model": "headless"
+      },
+      "human_author": "Zachary BENSALEM <zachary@qredence.ai>"
+    }
+  }
+}
