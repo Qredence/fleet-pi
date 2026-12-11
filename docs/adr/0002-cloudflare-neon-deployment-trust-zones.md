@@ -2,12 +2,13 @@
 
 ## Status
 
-Superseded — 2026-10-13. Originally accepted 2026-07-10 for Vercel. Cloudflare Workers is the only host.
+Accepted — 2026-07-10. The host in the original record was Vercel; Cloudflare
+Workers is the only host as of 2026-10-13.
 
 ## Context
 
-Fleet Pi runs locally without authentication but mirrors Pi sessions to Neon on
-Cloudflare Workers. Production and Preview must fail closed when secrets,
+Fleet Pi runs locally without authentication and mirrors Pi sessions to Neon
+on Cloudflare Workers. Production and Preview must fail closed when secrets,
 migrations, or trust-zone markers are wrong. Preview must not share production
 identities or transcripts.
 

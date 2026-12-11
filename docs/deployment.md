@@ -2,7 +2,7 @@
 
 Cloudflare Workers is the primary host. The `fleet-pi-web` Worker serves the web UI and APIs. Each signed-in user's `UserPiDurable` object runs Cloudflare Agents SDK `PiHarness` and stores hosted transcripts in SQLite. Daytona stores workspace files and artifacts. Neon supplies Managed Auth, per-user settings and credentials, the AI Gateway, and read-only pre-Durable chat history.
 
-Vercel is not a deployment target; `docs/adr/0002-vercel-neon-deployment-trust-zones.md` records that earlier host.
+Trust zones are in [ADR 0002](adr/0002-cloudflare-neon-deployment-trust-zones.md).
 
 ## Neon provisioning (`neon.ts`)
 
@@ -134,7 +134,7 @@ pnpm --filter web build:cloudflare
 pnpm verify-deployment-readiness   # when migration URLs set
 ```
 
-See [deployment release gate](../runbooks/deployment-release-gate.md) for production checklist.
+See [deployment release gate](runbooks/deployment-release-gate.md) for production checklist.
 
 ## CI/CD
 

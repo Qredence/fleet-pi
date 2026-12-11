@@ -6,9 +6,9 @@ Durable project decisions and rationale for Fleet Pi's Pi-native agent workspace
 
 - Decision: Treat executable contracts as the current behavior authority, accepted ADRs as binding architectural decisions, `CONTEXT.md` as the concise domain glossary, and this file as source-linked operational recall.
 - Status: Active.
-- Context: Fleet Pi's model is described across runtime schemas, manifests, ADRs, context, memory, wiki pages, and generated docs; stale prose must not silently override a live contract or accepted decision.
+- Context: Fleet Pi's model is described across runtime schemas, manifests, ADRs, context, memory, explanatory docs, and generated docs; stale prose must not silently override a live contract or accepted decision.
 - Rationale: An explicit hierarchy keeps domain vocabulary concise, architectural rationale durable, and explanatory docs repairable when they drift.
-- Consequences: Architectural changes that supersede an ADR require a new ADR; wiki and generated docs must be corrected at their sources; this file summarizes decisions but does not amend them.
+- Consequences: Architectural changes that supersede an ADR require a new ADR; explanatory and generated docs must be corrected at their sources; this file summarizes decisions but does not amend them.
 - Source: `docs/adr/0005-authority-of-domain-and-architecture-records.md`, `CONTEXT.md`.
 
 - Decision: Treat `agent-workspace/` as Fleet Pi's persistent agent operating surface, not as incidental storage.
@@ -115,7 +115,7 @@ Durable project decisions and rationale for Fleet Pi's Pi-native agent workspace
 - Context: 2026-10-17 setup linked `fleet-pi-pg18`, hardened Worker secrets, and proved Object Storage without wiring it into chat or Daytona.
 - Rationale: Chat stays on the Durable Object; agents need a POSIX FS; Neon keeps user-row locality.
 - Consequences: `preview.buckets` may declare only `fleet-pi-spike`; no R2; Cloudflare sandboxes stay BYOK Daytona. Spike: `agent-workspace/scratch/tmp/neon-object-storage-spike.mjs`.
-- Source: `neon.ts`, `docs/daytona.md`, `docs/wiki/deployment.md`, `AGENTS.md`, `CHANGELOG.md`.
+- Source: `neon.ts`, `docs/daytona.md`, `docs/deployment.md`, `AGENTS.md`, `CHANGELOG.md`.
 
 ## Circuit breaker and exponential backoff for workspace bootstrap
 

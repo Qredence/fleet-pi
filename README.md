@@ -17,7 +17,7 @@
 
 **A self-improving agent workspace. You bring the keys and the sandbox. The agent builds the rest.**
 
-[Quick start](#quick-start) · [Why](#why-fleet-pi) · [Docs](docs/README.md) · [Changelog](CHANGELOG.md) · [Pitches](docs/pitches/)
+[Quick start](#quick-start) · [Why](#why-fleet-pi) · [Docs](docs/README.md) · [Changelog](CHANGELOG.md)
 
 </div>
 
@@ -118,21 +118,18 @@ fleet-pi/
 │   └── .pi/                  # Pi skills, prompts, extensions
 ├── .pi/                      # Pi settings, extensions, skills, prompts
 ├── .agents/skills/           # 30+ agent skills
-└── docs/                     # Documentation and pitches
+└── docs/                     # Guides, runbooks, and generated reference
 ```
 
 ## Docs
 
-| Document                                                                   | Description                        |
-| -------------------------------------------------------------------------- | ---------------------------------- |
-| [docs/README.md](docs/README.md)                                           | Docs hub and reading order         |
-| [docs/quickstart.md](docs/quickstart.md)                                   | Setup, providers, and verification |
-| [docs/agent-workspace.md](docs/agent-workspace.md)                         | Durable workspace model            |
-| [docs/architecture.md](docs/architecture.md)                               | Architecture reference             |
-| [docs/api.md](docs/api.md)                                                 | API reference                      |
-| [docs/pitches/for-investors.md](docs/pitches/for-investors.md)             | Investor brief                     |
-| [docs/pitches/for-technical-users.md](docs/pitches/for-technical-users.md) | Technical deep-dive                |
-| [docs/pitches/for-contributors.md](docs/pitches/for-contributors.md)       | Contributor guide                  |
+| Document                                           | Description                        |
+| -------------------------------------------------- | ---------------------------------- |
+| [docs/README.md](docs/README.md)                   | Docs hub and reading order         |
+| [docs/quickstart.md](docs/quickstart.md)           | Setup, providers, and verification |
+| [docs/agent-workspace.md](docs/agent-workspace.md) | Durable workspace model            |
+| [docs/architecture.md](docs/architecture.md)       | Architecture reference             |
+| [docs/api.md](docs/api.md)                         | API reference                      |
 
 ## Development
 
@@ -148,7 +145,7 @@ pnpm knip          # Unused exports
 
 ## Contributing
 
-Contributions welcome. See [docs/pitches/for-contributors.md](docs/pitches/for-contributors.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
+Contributions welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 - [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) — community standards
 - [SECURITY.md](SECURITY.md) — responsible disclosure

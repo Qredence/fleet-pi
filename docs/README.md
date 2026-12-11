@@ -15,38 +15,39 @@ Start here if you want the human-facing documentation for Fleet Pi.
   why it exists
 - [Adaptive Workspace Contract](adaptive-workspace.md) — canonical durable
   state and projection rules
+- [Daytona Stateful Sandbox](daytona.md) — run Fleet Pi in Daytona with
+  `agent-workspace/` mounted on a persistent volume
+- [Pi integration](pi-integration.md) — server runtime, sessions, models, and
+  extensions
+- [Plan mode](plan-mode.md) — read-only planning and tool allowlists
+- [Runtime SDK Integration Seams](runtime-sdk-integration.md) — current runtime
+  integration boundaries for deeper platform work
+- [Testing](testing.md) — unit, end-to-end, and manual chat checks
 
-## Operating and Extending
+## Operating
 
-- [Deployment](wiki/deployment.md) — Cloudflare Workers is the primary host.
+- [Deployment](deployment.md) — Cloudflare Workers is the primary host.
   Hosted transcripts live in the user's Durable Object. The Daytona volume
   holds harness files and artifacts.
+- [Security](security.md) — trust boundaries, auth, and dependency advisories
 - [Runbooks](runbooks.md) — runtime troubleshooting and incident response
+- [Deployment release gate](runbooks/deployment-release-gate.md) — pre-promotion
+  checklist
 - [DB role rotation](runbooks/db-role-rotation.md) — zero-downtime rotation of
   the `fleet_pi_app` Neon role and the Worker database URLs
 - [Worker Postgres connections](runbooks/worker-postgres-connections.md) —
   Worker connection budget against Neon (CF-003)
 - [Production backups and recovery](runbooks/neon-backup-recovery.md) — daily
   snapshot schedule, RPO, and restore for production `main`
-- [Runtime SDK Integration Seams](runtime-sdk-integration.md) — current runtime
-  integration boundaries for deeper platform work
-- [Daytona Stateful Sandbox](daytona.md) — run Fleet Pi in Daytona with
-  `agent-workspace/` mounted on a persistent volume
+- [ADRs](adr/) — accepted architectural decisions
 
 ## Reference
 
-These files are useful once you already know where to look. They are generated
-or reference-oriented, not the recommended starting point for new users.
+These files are generated. Fix the generator or its sources, never the output.
 
 - [Architecture](architecture.md) — generated runtime/component overview
 - [API Reference](api.md) — generated API contract
 - [Project Structure](project-structure.md) — generated monorepo map
-
-## Wiki (deep dive)
-
-- [Wiki overview](wiki/overview/index.md) — architecture, glossary, deployment
-- [Features](wiki/features/index.md) — chat, Daytona, agent-workspace, OpenUI
-- [How to contribute](wiki/how-to-contribute/index.md) — workflow, testing, tooling
 
 ## Contributor links
 

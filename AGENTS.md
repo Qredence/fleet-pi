@@ -37,7 +37,7 @@ CI runs every backticked `pnpm` command in this file through
   `pnpm quarantine-orphan-sessions`,
   `pnpm remap-auth-user-ids -- --file=remap.csv`.
 
-Deploy steps: `docs/wiki/deployment.md` and
+Deploy steps: `docs/deployment.md` and
 `docs/runbooks/deployment-release-gate.md`.
 
 ## Repository map
@@ -123,8 +123,8 @@ Design context: `DESIGN.md`, `PRODUCT.md`, `packages/hax-design/ARCHITECTURE.md`
 
 ## Chat runtime
 
-Reference: `docs/wiki/apps/web/pi-integration.md`,
-`docs/wiki/apps/web/plan-mode.md`, `docs/wiki/api/endpoints.md`.
+Reference: `docs/pi-integration.md`,
+`docs/plan-mode.md`, `docs/api.md`.
 
 - Protocol types come from `@workspace/pi-protocol` (UI message types from
   `@workspace/pi-protocol/chat-types`). Server code never imports
@@ -144,7 +144,7 @@ Reference: `docs/wiki/apps/web/pi-integration.md`,
 
 ## Hosted deployment (Cloudflare)
 
-Reference: `docs/wiki/deployment.md`, `docs/adr/0004-user-controlled-transcript-deletion.md`.
+Reference: `docs/deployment.md`, `docs/adr/0004-user-controlled-transcript-deletion.md`.
 
 - Hosted transcripts live in each user's `UserPiDurable` Durable Object. Neon
   holds auth, settings, and an optional projection that must never fail a
@@ -172,7 +172,7 @@ Reference: `docs/wiki/deployment.md`, `docs/adr/0004-user-controlled-transcript-
 
 ## Auth and data isolation
 
-Reference: `docs/wiki/security.md`, `docs/runbooks/deployment-release-gate.md`.
+Reference: `docs/security.md`, `docs/runbooks/deployment-release-gate.md`.
 
 - Deploys use Neon Managed Auth (`NEON_AUTH_BASE_URL` / `VITE_NEON_AUTH_URL`).
   Local anonymous or SQLite Better Auth applies only when neither is set.
@@ -189,7 +189,7 @@ Reference: `docs/wiki/security.md`, `docs/runbooks/deployment-release-gate.md`.
 
 ## Providers and models
 
-Reference: `docs/wiki/apps/web/pi-integration.md`.
+Reference: `docs/pi-integration.md`.
 
 - Provider ids live in `packages/pi-protocol/src/provider-catalog.ts`. The
   Google id is `google` (`GEMINI_API_KEY`); `GOOGLE_CLIENT_*` are OAuth only.
@@ -236,7 +236,7 @@ Reference: `docs/daytona.md`.
   generated. Fix the generator or its sources, never the output.
 - Keep `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, and issue
   templates aligned with the real maintainer workflow.
-- Manual chat checks before release: `docs/wiki/how-to-contribute/testing.md`.
+- Manual chat checks before release: `docs/testing.md`.
 
 <!-- AUTOCTX_GUIDE_START -->
 

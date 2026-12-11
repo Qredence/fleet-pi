@@ -147,4 +147,3 @@ pnpm validate-agents-md
 - [Agent Workspace](agent-workspace.md) for the durable workspace model
 - [Adaptive Workspace Contract](adaptive-workspace.md) for the canonical
   storage boundary
-- [Wiki overview](wiki/overview/index.md) for deeper architecture notes

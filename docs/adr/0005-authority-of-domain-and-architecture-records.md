@@ -8,9 +8,9 @@ Accepted — 2026-07-17
 
 Fleet Pi records its domain vocabulary and architecture across executable
 contracts, accepted ADRs, `CONTEXT.md`, project memory, and explanatory or
-generated documentation. Without an explicit hierarchy, a stale wiki page or
-memory summary can appear to override the runtime contract or an accepted
-architectural decision.
+generated documentation. Without an explicit hierarchy, a stale explanatory
+page or memory summary can appear to override the runtime contract or an
+accepted architectural decision.
 
 ## Decision
 
@@ -23,9 +23,9 @@ architectural decision.
   contracts or ADRs.
 - `agent-workspace/memory/project/decisions.md` is operational recall and a
   source-linked summary. It must not silently amend or supersede an ADR.
-- Wiki pages and generated documentation explain the model and link to the
-  authoritative sources. When they disagree with those sources, they are stale
-  and must be corrected rather than treated as a competing contract.
+- Explanatory docs and generated documentation explain the model and link to
+  the authoritative sources. When they disagree with those sources, they are
+  stale and must be corrected rather than treated as a competing contract.
 
 ## Consequences
 

@@ -248,5 +248,5 @@ promote, and only then remove the old role (steps 2 → 5 → 6 → 7 above).
 ## Related
 
 - [Deployment release gate](deployment-release-gate.md)
-- [Deployment (wiki)](../wiki/deployment.md)
+- [Deployment](../deployment.md)
 - [ADR 0003: owner-only session mirror](../adr/0003-owner-only-session-mirror.md)

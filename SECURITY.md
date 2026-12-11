@@ -30,4 +30,4 @@ triage status, fix planning, and coordinated disclosure guidance.
 ## Known accepted advisories
 
 - **GHSA-vfj7-8cjw-p6xm** (`braces`): no patched release yet. See
-  [docs/wiki/security.md](docs/wiki/security.md#dependency-management).
+  [docs/security.md](docs/security.md#dependency-management).

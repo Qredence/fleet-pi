@@ -4,9 +4,8 @@ Plan mode is a read-only chat mode where Pi explores a codebase, produces a numb
 
 Related pages:
 
-- [Web app overview](./index.md)
-- [Pi server integration](./pi-integration.md)
-- [Chat API and streaming](./chat-api.md)
+- [Pi server integration](pi-integration.md)
+- [API reference](api.md)
 
 ---
 

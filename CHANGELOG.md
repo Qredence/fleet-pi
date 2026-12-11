@@ -1,8 +1,7 @@
 # Changelog
 
 All notable changes to Fleet Pi are documented here. This file follows
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Historical notes for
-0.5.x live under `docs/releases/`.
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 

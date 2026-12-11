@@ -87,7 +87,7 @@ Durable rough edges and risks that future Fleet Pi agents should keep in mind.
 - Symptoms: High advisory in `pnpm audit`; no runtime Worker path takes end-user brace patterns.
 - Current status: **Accepted.** Override floors elsewhere remain in `pnpm-workspace.yaml` with Review 2027-01-16.
 - Workaround: None until a patched `braces` ships.
-- Follow-up: Add a `braces` floor in `pnpm-workspace.yaml` once `>=3.0.4` is published. See `docs/wiki/security.md` and `SECURITY.md`.
+- Follow-up: Add a `braces` floor in `pnpm-workspace.yaml` once `>=3.0.4` is published. See `docs/security.md` and `SECURITY.md`.
 
 ## Two CircleCI projects fire on every push for this repository (Resolved)
 
@@ -158,7 +158,7 @@ Durable rough edges and risks that future Fleet Pi agents should keep in mind.
   local command and still fail CI. Verified pre-fix: a `debugger` statement in
   `scripts/` gave `pnpm lint` exit 0 and `vp check` exit 1.
 - Affected area: root `package.json` `lint` script, `turbo.json`,
-  `docs/wiki/how-to-contribute/tooling.md`.
+  `AGENTS.md`.
 - Current status: `lint` is `vp check --no-fmt`, identical to CI. Per-package
   `vp lint` scripts remain for direct use but are no longer the documented
   path.

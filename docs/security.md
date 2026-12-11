@@ -19,7 +19,7 @@ Fleet Pi supports two auth backends (`apps/web/src/lib/auth/auth-mode.ts`):
 
 `BETTER_AUTH_SECRET` remains required on Cloudflare for BYOK provider AES-GCM encryption even under Managed Auth. Cookie gate prefers `NEON_AUTH_COOKIE_SECRET`.
 
-Session-scoped chat and workspace APIs require auth on Cloudflare, Neon Managed Auth, or when `FLEET_PI_CHAT_RUNTIME_REQUIRE_AUTH=1`. The route list is in [API endpoints](api/endpoints.md#authentication).
+Session-scoped chat and workspace APIs require auth on Cloudflare, Neon Managed Auth, or when `FLEET_PI_CHAT_RUNTIME_REQUIRE_AUTH=1`. The route list is in [API reference](api.md).
 
 - `auth-mode.ts` stays client-safe. Server-side checks (`isChatAuthRequired`, `node:async_hooks`) live in `chat-api-auth.ts`.
 - Neon Auth clients call same-origin `/api/auth` when `VITE_NEON_AUTH_URL` is set, so cookies stay first-party. Mint JWTs with `authClient.token()` and `credentials: "include"` (cached, single-flight), not Better Auth `getJWTToken()`.
@@ -65,6 +65,6 @@ External LLM calls can be wrapped with Opossum (`apps/web/src/lib/pi/circuit-bre
 
 ## Dependency management
 
-Dependabot, `syncpack`, and `overrides` in root [`pnpm-workspace.yaml`](../../pnpm-workspace.yaml) manage dependency hygiene. See [`SECURITY.md`](../../SECURITY.md) for vulnerability reporting.
+Dependabot, `syncpack`, and `overrides` in root [`pnpm-workspace.yaml`](../pnpm-workspace.yaml) manage dependency hygiene. See [`SECURITY.md`](../SECURITY.md) for vulnerability reporting.
 
 **Accepted advisory (DEP-010):** [GHSA-vfj7-8cjw-p6xm](https://github.com/advisories/GHSA-vfj7-8cjw-p6xm) (`braces` ≤3.0.3, stack-exhaustion DoS via nested brace patterns). No patched release is published yet (latest is 3.0.3). It arrives through `micromatch` / `fast-glob` used by `@daytona/sdk`, `shadcn` registry tooling, and `jscpd` (dev). Glob patterns on those paths come from code, not end-user input. Add a `braces` floor once `>=3.0.4` ships.

@@ -4,9 +4,9 @@ Fleet Pi uses `@earendil-works/pi-coding-agent` as its server-side LLM agent fra
 
 Related pages:
 
-- [Web app overview](./index.md)
-- [Chat API and streaming](./chat-api.md)
-- [Plan mode](./plan-mode.md)
+- [Plan mode](plan-mode.md)
+- [API reference](api.md)
+- [Daytona sandbox](daytona.md)
 
 ---
 
@@ -122,7 +122,7 @@ autocontext_*, autoresearch_*, subagent,
 daytona_get_status, preview_url, web_search, code_search, get_search_content, fetch_content
 ```
 
-The active subset is then narrowed per-turn by `session.setActiveToolsByName()` based on mode (agent / plan / harness). See [Plan mode](./plan-mode.md) for the per-mode allowlists.
+The active subset is then narrowed per-turn by `session.setActiveToolsByName()` based on mode (agent / plan / harness). See [Plan mode](plan-mode.md) for the per-mode allowlists.
 
 ---
 
@@ -250,7 +250,7 @@ When `isDaytonaEnabled(userId, resolvedKey)` returns true (BYOK Daytona key on C
 
 The sandbox is released (`releaseUserSandbox`) when all runtimes for a user are disposed.
 
-See [Daytona sandbox](../../features/daytona-sandbox.md) for the full feature description.
+See [Daytona sandbox](daytona.md) for the full feature description.
 
 ---
 
