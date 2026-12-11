@@ -67,8 +67,10 @@ Worker `fleet-pi-web` via the official `@cloudflare/vite-plugin` and
 
 - Build: `pnpm --filter web build:cloudflare` (sets `FLEET_PI_TARGET=cloudflare`,
   which enables the Cloudflare plugin in `vite.config.ts`). Local workerd
-  preview: `pnpm --filter web preview:cloudflare` with secrets in
-  `apps/web/.dev.vars` (gitignored).
+  dev: `pnpm dev:cloudflare` starts the private Code Mode worker beside
+  `fleet-pi-web`. Secrets stay in `apps/web/.dev.vars` (gitignored).
+  `pnpm --filter web preview:cloudflare` previews the production build, which
+  omits that dev-only worker, so `CODEMODE_SANDBOX` is not served locally there.
 - Production deploy is the CircleCI `deploy-production` job on `main`. It
   deploys the private `fleet-pi-codemode` Worker, then `fleet-pi-web`.
   `pnpm --filter web deploy:cloudflare` updates only `fleet-pi-web` and must

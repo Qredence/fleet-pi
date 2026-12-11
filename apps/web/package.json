@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite dev --port 3000",
+    "dev:cloudflare": "FLEET_PI_TARGET=cloudflare vite dev --port 3000",
     "build": "vite build",
     "build:cloudflare": "FLEET_PI_TARGET=cloudflare vite build",
     "preview:cloudflare": "FLEET_PI_TARGET=cloudflare vite preview",
