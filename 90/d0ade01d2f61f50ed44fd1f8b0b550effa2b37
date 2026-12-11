@@ -1,0 +1,61 @@
+agent-workspace/memory/project/known-issues.md
+  s_0735bc5da54a6d::t_397e60d9ea5d1a 90
+  s_0735bc5da54a6d::t_9309e0eb4aa163 161
+docs/deployment.md
+  s_0735bc5da54a6d::t_e5fdd1097dc76d 5
+  s_0735bc5da54a6d::t_4a91d433b37c05 137
+docs/runbooks/db-role-rotation.md
+  s_0735bc5da54a6d::t_c78b01fc7d4d95 251
+CHANGELOG.md
+  s_0735bc5da54a6d::t_3786ddf9bfe49d 4
+docs/adr/0005-authority-of-domain-and-architecture-records.md
+  s_0735bc5da54a6d::t_a90bbfdb7ebd0b 26-28
+  s_0735bc5da54a6d::t_84c7a045eed6c3 11-13
+docs/README.md
+  s_0735bc5da54a6d::t_54f3de5f3f1b36 18-25,27,29,32,34-35,42,46
+docs/adr/0002-cloudflare-neon-deployment-trust-zones.md
+  s_0735bc5da54a6d::t_4ce63b959bc983 5-6,10-11
+agent-workspace/memory/project/decisions.md
+  s_0735bc5da54a6d::t_f604729480108c 9
+  s_0735bc5da54a6d::t_3e2e4a6fca7b4a 118
+  s_0735bc5da54a6d::t_86df842ba1dc79 11
+AGENTS.md
+  s_0735bc5da54a6d::t_c4a6c98849aa97 126-127
+  s_0735bc5da54a6d::t_7de81e3c8815cd 175
+  s_0735bc5da54a6d::t_60cf1d7ac0c412 239
+  s_0735bc5da54a6d::t_b4e3ce1eb583e8 192
+  s_0735bc5da54a6d::t_fb144a00a5bdb8 40
+  s_0735bc5da54a6d::t_08a58fdf1df467 147
+README.md
+  s_0735bc5da54a6d::t_5efb466dcadd02 121
+  s_0735bc5da54a6d::t_1e0a17f083593d 126-132
+  s_0735bc5da54a6d::t_30bee7755740ea 20
+  s_0735bc5da54a6d::t_19a2f2866740f2 148
+docs/pi-integration.md
+  s_0735bc5da54a6d::t_4a91d433b37c05 7-9,125,253
+docs/adr/0001-agent-workspace-as-canonical-adaptive-state.md
+  s_0735bc5da54a6d::t_05c95aa9f56fec 26-32
+  s_0735bc5da54a6d::t_d654e57baa8897 9-11
+docs/security.md
+  s_0735bc5da54a6d::t_4a91d433b37c05 22,68
+SECURITY.md
+  s_0735bc5da54a6d::t_ffeac18f7db7e2 33
+docs/plan-mode.md
+  s_0735bc5da54a6d::t_4a91d433b37c05 7-8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "90d0ade01d2f61f50ed44fd1f8b0b550effa2b37",
+  "prompts": {},
+  "sessions": {
+    "s_0735bc5da54a6d": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "ea8808e9-e1f8-42ea-ba44-5da6fbfeaae5",
+        "model": "headless"
+      },
+      "human_author": "Zachary BENSALEM <zachary@qredence.ai>"
+    }
+  }
+}
