@@ -1,0 +1,33 @@
+docs/deployment.md
+  s_75ae03ce5f3613::t_6e0ec4657a21cd 70-73
+apps/web/vite.config.ts
+  s_120fdfeac5b265::t_d8acf1ed914771 54-62
+apps/web/package.json
+  s_75ae03ce5f3613::t_54f4a96faa8efc 8
+package.json
+  s_75ae03ce5f3613::t_af60d588cc6594 25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9ce25f6fdd7efac13a50360d73307387bf3a6ae9",
+  "prompts": {},
+  "sessions": {
+    "s_120fdfeac5b265": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "e27c4765-5d63-4224-8a7d-027f78f0b86f",
+        "model": "headless"
+      },
+      "human_author": "Zachary BENSALEM <zachary@qredence.ai>"
+    },
+    "s_75ae03ce5f3613": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "06680ac7-d839-443a-96b0-05926a713643",
+        "model": "headless"
+      },
+      "human_author": "Zachary BENSALEM <zachary@qredence.ai>"
+    }
+  }
+}
