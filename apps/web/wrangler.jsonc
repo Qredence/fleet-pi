@@ -32,7 +32,7 @@
     },
   ],
   // Non-secret config. Secrets (DB URLs, auth, provider keys) go through
-  // `wrangler secret`; see docs/wiki/deployment.md.
+  // `wrangler secret`; see docs/deployment.md.
   "vars": {
     "FLEET_PI_DEPLOYMENT": "cloudflare",
     "NODE_ENV": "production",

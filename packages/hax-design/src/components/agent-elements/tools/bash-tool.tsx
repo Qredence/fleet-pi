@@ -98,18 +98,10 @@ export type BashToolProps = {
 export const BashTool = memo(function BashToolComponent({
   part,
 }: BashToolProps) {
-  const approval = (part.input?.approval ?? part.args?.approval) as
-    | ToolApproval
-    | undefined
   const { step, stepState } = adaptToolPart(part, "Bash")
   const noop = () => {}
 
   return (
-    <BashToolTerminalCard
-      step={step}
-      state={stepState}
-      onComplete={noop}
-      approval={approval}
-    />
+    <BashToolTerminalCard step={step} state={stepState} onComplete={noop} />
   )
 })

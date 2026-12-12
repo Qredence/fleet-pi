@@ -1,5 +1,8 @@
 import React, { memo, useMemo } from "react"
 
+import { Marker, MarkerContent } from "../marker"
+
+import { ActivityTrace, ApprovalItem, ThinkingTrace } from "./activity-trace"
 import { ErrorMessage } from "./error-message"
 import { MessageToolbar, formatTimestamp } from "./message-toolbar"
 import {
@@ -234,6 +237,28 @@ export function buildAssistantElements(
     nestedToolIds.add(part.toolCallId)
   }
 
+  const flushActivity = (buffer: Array<ToolPartBase>, key: string) => {
+    if (buffer.length === 0) return
+    elems.push(
+      <ActivityTrace
+        key={key}
+        parts={buffer}
+        chatStatus={isLast && isStreaming ? "streaming" : undefined}
+        ToolRendererComponent={ToolRendererComponent}
+        toolRenderers={toolRenderers}
+      />
+    )
+  }
+
+  let activity: Array<ToolPartBase> = []
+  let activityKey = ""
+
+  const endActivity = () => {
+    flushActivity(activity, activityKey)
+    activity = []
+    activityKey = ""
+  }
+
   let i = 0
   while (i < parts.length) {
     const part = parts[i]!
@@ -243,7 +268,19 @@ export function buildAssistantElements(
       continue
     }
 
+    if (isCompactionPart(part)) {
+      endActivity()
+      elems.push(
+        <Marker key={`${messageId}-compaction-${i}`} variant="separator">
+          <MarkerContent>{part.text}</MarkerContent>
+        </Marker>
+      )
+      i++
+      continue
+    }
+
     if (isTextPart(part)) {
+      endActivity()
       const text = part.text
       if (text) textChunks.push(text)
       i++
@@ -251,6 +288,7 @@ export function buildAssistantElements(
     }
 
     if (isErrorPart(part)) {
+      endActivity()
       elems.push(
         <ErrorMessage
           key={`${messageId}-error-${i}`}
@@ -271,7 +309,38 @@ export function buildAssistantElements(
         i++
         continue
       }
+      if (part.type === "tool-Thinking") {
+        endActivity()
+        elems.push(
+          <ThinkingTrace
+            key={part.toolCallId ?? `${messageId}-thinking-${i}`}
+            part={part}
+          />
+        )
+        i++
+        continue
+      }
+      if (part.state === "approval-requested") {
+        endActivity()
+        elems.push(
+          <ApprovalItem
+            key={part.toolCallId ?? `${messageId}-approval-${i}`}
+            part={part}
+          />
+        )
+        i++
+        continue
+      }
+      if (isActivityTool(part)) {
+        if (activity.length === 0) {
+          activityKey = part.toolCallId ?? `${messageId}-activity-${i}`
+        }
+        activity.push(part)
+        i++
+        continue
+      }
 
+      endActivity()
       const chatStreamingStatus =
         isLast && isStreaming ? "streaming" : undefined
       const toolCallId = part.toolCallId
@@ -295,6 +364,8 @@ export function buildAssistantElements(
     i++
   }
 
+  endActivity()
+
   const text = textChunks.join("\n\n")
   if (text) {
     elems.push(
@@ -314,6 +385,28 @@ export function buildAssistantElements(
   }
 
   return elems
+}
+
+function isCompactionPart(
+  part: unknown
+): part is { type: "compaction"; text: string } {
+  return (
+    typeof part === "object" &&
+    part !== null &&
+    "type" in part &&
+    part.type === "compaction" &&
+    "text" in part &&
+    typeof part.text === "string"
+  )
+}
+
+function isActivityTool(part: ToolPartBase) {
+  return (
+    part.type !== "tool-Question" &&
+    part.type !== "tool-Task" &&
+    part.type !== "tool-Agent" &&
+    part.type !== "tool-Thinking"
+  )
 }
 
 function AssistantParts({

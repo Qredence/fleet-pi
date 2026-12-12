@@ -12,6 +12,7 @@ export type ChatModelOption = ModelOption & {
   available?: boolean
   reasoning?: boolean
   thinkingLevel?: ChatModelInfo["defaultThinkingLevel"]
+  contextWindow?: number
 }
 
 export const CHAT_MODES = [
@@ -44,6 +45,7 @@ export function toModelOption(model: ChatModelInfo): ChatModelOption {
     available: model.available,
     reasoning: model.reasoning,
     thinkingLevel: model.defaultThinkingLevel,
+    contextWindow: model.contextWindow,
   }
 }
 

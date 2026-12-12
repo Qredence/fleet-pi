@@ -11,6 +11,7 @@ import {
 import type {
   ChatMode,
   ChatModelSelection,
+  ChatPlanAction,
   ChatSessionInfo,
   ChatSessionResponse,
 } from "@workspace/pi-protocol/chat-protocol"
@@ -22,6 +23,7 @@ export type HostedTurnRequest = {
   operationId: string
   model?: ChatModelSelection
   mode?: ChatMode
+  planAction?: ChatPlanAction
   whenBusy?: "steer" | "followUp"
 }
 
@@ -64,6 +66,7 @@ export function streamHostedAgentTurn(input: {
   operationId?: string
   model?: ChatModelSelection
   mode?: ChatMode
+  planAction?: ChatPlanAction
   whenBusy?: "steer" | "followUp"
   signal?: AbortSignal
 }): Promise<Response> {
@@ -74,6 +77,7 @@ export function streamHostedAgentTurn(input: {
     operationId: input.operationId ?? crypto.randomUUID(),
     model: input.model,
     mode: input.mode,
+    planAction: input.planAction,
     whenBusy: input.whenBusy,
   }
   return requestHosted(input.userId, "/agent", {
@@ -160,6 +164,42 @@ export function forkHostedConversation(userId: string, sessionId: string) {
   return requestHosted(userId, "/fork" + sessionQuery(sessionId), {
     method: "POST",
   })
+}
+
+export function signalHostedTool(input: {
+  userId: string
+  sessionId: string
+  callId: string
+  kind: "approval" | "question"
+  decision?: "approve" | "reject"
+  payload?: string
+}) {
+  if (!isDurableSessionId(input.sessionId)) {
+    return Promise.resolve(
+      Response.json(
+        { ok: false, message: "Only a hosted conversation can be signaled." },
+        { status: 400 }
+      )
+    )
+  }
+  return requestHosted(
+    input.userId,
+    "/signal" + sessionQuery(input.sessionId),
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        callId: input.callId,
+        kind: input.kind,
+        decision: input.decision,
+        payload: input.payload,
+      }),
+    }
+  )
+}
+
+export function listHostedCommands(userId: string) {
+  return requestHosted(userId, "/commands")
 }
 
 export function abortHostedAgentTurn(userId: string, sessionId?: string) {

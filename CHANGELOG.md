@@ -6,9 +6,10 @@ All notable changes to Fleet Pi are documented here. This file follows
 ## [Unreleased]
 
 Hosted Agent turns on Cloudflare stream from the signed-in user's Pi Durable
-object (`@earendil-works/pi-durable` 1.2.0 on `@earendil-works/pi-coding-agent`
-1.1). That object's SQLite storage is the transcript. Neon keeps auth, settings,
-and an optional projection. The Daytona volume holds the harness and artifacts.
+object. `PiHarness` runs `@earendil-works/pi-durable` 1.8 inside that object.
+Its SQLite storage is the transcript. Neon keeps auth, settings, and an
+optional projection. The Daytona volume holds the harness and artifacts.
+Local `pnpm dev` stays on `@earendil-works/pi-coding-agent` JSONL.
 
 ### Added
 
@@ -25,14 +26,14 @@ and an optional projection. The Daytona volume holds the harness and artifacts.
   pipeline definition and an `all-pushes` trigger. E2E and the Cloudflare
   release gate stay on GitHub Actions.
 - **Hosted transcript is the Durable Object** — new Cloudflare `/api/chat`
-  sessions address `USER_PI_DURABLE`. Legacy JSONL sessions can still use the
-  Neon Function. Session JSONL is no longer copied to object storage.
+  sessions address `USER_PI_DURABLE`. A legacy JSONL id on Workers is archived.
+  Session JSONL is no longer copied to object storage.
 
 ### Fixed
 
 - **Account erasure reaches hosted transcripts** — `DELETE /api/chat/account`
   now clears the user's Durable Object storage as well as the Neon projection.
-  Deleting a single hosted session still only hides it; Pi Durable 1.2 has no
+  Deleting a single hosted session still only hides it; `PiSessions` has no
   per-conversation delete.
 - **Hosted model changes apply to resumed conversations** — each turn sets the
   conversation's model, so switching models no longer fails on an existing
@@ -45,8 +46,8 @@ and an optional projection. The Daytona volume holds the harness and artifacts.
 ### Removed
 
 - **Session blob client** — `object-storage.ts` and `session-blob-store.ts` are
-  gone, along with `@aws-sdk/client-s3`. `neon.ts` declares no buckets.
-  `wrangler.jsonc` has no R2 binding.
+  gone, along with `@aws-sdk/client-s3`. `neon.ts` still declares the private
+  `fleet-pi-spike` proof bucket. `wrangler.jsonc` has no R2 binding.
 
 ## [Unreleased — prior notes]
 

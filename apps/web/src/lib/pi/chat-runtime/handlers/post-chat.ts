@@ -3,17 +3,9 @@ import {
   enforceChatSessionOwnership,
   withAuthenticatedChatRequest,
 } from "@/lib/auth/chat-api-auth"
-import { isCloudflareDeployment } from "@/lib/deployment/environment"
 import { createRequestLogger } from "@/lib/logger"
 import { isLegacyChatSession } from "@/lib/pi/durable/durable-session"
 import { streamHostedAgentTurn } from "@/lib/pi/durable/hosted-agent-turn"
-import { handleChatTurn } from "@/lib/pi/handle-chat-turn"
-import { createRunProvenanceRecorder } from "@/lib/pi/run-provenance"
-import {
-  encodeEvent,
-  getErrorMessage,
-  queuePromptOnActiveSession,
-} from "@/lib/pi/server"
 import { sanitizePii } from "@/lib/pii/sanitizer"
 import { ChatRequestSchema } from "@workspace/pi-protocol/chat-protocol.zod"
 
@@ -58,7 +50,7 @@ export async function postChatHandler(request: Request) {
         return new Response("Missing message", { status: 400 })
       }
 
-      if (isCloudflareDeployment()) {
+      if (process.env.FLEET_PI_DEPLOYMENT === "cloudflare") {
         if (!body.userId) {
           return Response.json({ message: "Unauthorized" }, { status: 401 })
         }
@@ -78,10 +70,17 @@ export async function postChatHandler(request: Request) {
           operationId: body.operationId,
           model: body.model,
           mode: body.mode,
+          planAction: body.planAction,
           whenBusy: body.streamingBehavior,
           signal: request.signal,
         })
       }
+
+      const { handleChatTurn } = await import("@/lib/pi/handle-chat-turn")
+      const { createRunProvenanceRecorder } =
+        await import("@/lib/pi/run-provenance")
+      const { queuePromptOnActiveSession } =
+        await import("@/lib/pi/server-runtime")
 
       if (body.streamingBehavior) {
         const queued = await queuePromptOnActiveSession(
@@ -149,6 +148,17 @@ export async function postChatHandler(request: Request) {
       )
     }
   })
+}
+
+function getErrorMessage(error: unknown) {
+  if (error instanceof Error) return error.message
+  return String(error)
+}
+
+const encoder = new TextEncoder()
+
+function encodeEvent(event: unknown) {
+  return encoder.encode(`${JSON.stringify(event)}\n`)
 }
 
 function streamEvents(events: Array<ChatStreamEvent>) {

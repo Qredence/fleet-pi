@@ -176,13 +176,14 @@ describe("workspace routes return 403 + message when the Daytona credential is m
     })
   })
 
-  it("GET /api/chat/commands → 403 via getResponseStatus, not 500", async () => {
+  it("GET /api/chat/commands does not require a Daytona credential", async () => {
     const response = await chatCommandsHandler(
       makeRequest("/api/chat/commands")
     )
-    expect(response.status).toBe(403)
+    expect(resolveWorkspaceContextMock).not.toHaveBeenCalled()
+    expect(response.status).toBe(503)
     expect(await response.json()).toEqual({
-      message: "daytona_credential_required",
+      message: "Hosted agent runtime is unavailable.",
     })
   })
 

@@ -95,6 +95,7 @@ const config = defineConfig({
             // at module load.
             define: {
               "import.meta.url": JSON.stringify("file:///bundle/worker.js"),
+              "process.env.FLEET_PI_DEPLOYMENT": JSON.stringify("cloudflare"),
             },
           },
         },

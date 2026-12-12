@@ -1,3 +1,4 @@
+import { ToolApprovalProvider } from "@workspace/hax-design/components/agent-elements/tool-approval-context"
 import { FleetPiAgentChat } from "@workspace/hax-design/components/fleet-pi/chat/fleet-pi-agent-chat"
 import { UiErrorBoundary } from "@workspace/hax-design/components/fleet-pi/ui-error-boundary"
 
@@ -21,6 +22,10 @@ type ChatPanelProps = {
     toolCallId?: string
     answer: QuestionAnswer
   }) => void
+  onToolApproval?: (input: {
+    callId: string
+    decision: "approve" | "reject"
+  }) => void
 }
 
 export function ChatPanel({
@@ -36,35 +41,45 @@ export function ChatPanel({
   onOpenUIAction,
   onStop,
   onQuestionAnswer,
+  onToolApproval,
 }: ChatPanelProps) {
   const archived = archivedSessionId !== undefined
+  const chat = (
+    <FleetPiAgentChat
+      messages={messages}
+      status={status}
+      onSend={(msg) => onSend(msg.content)}
+      onOpenUIAction={archived ? undefined : onOpenUIAction}
+      onStop={onStop}
+      questionTool={
+        archived
+          ? undefined
+          : {
+              submitLabel: "Continue",
+              allowSkip: true,
+              onAnswer: ({ toolCallId, answer }) => {
+                onQuestionAnswer({ toolCallId, answer })
+              },
+            }
+      }
+      suppressQuestionTool={archived || suppressQuestionTool}
+      archivedSessionId={archivedSessionId}
+      onDeleteArchived={onDeleteArchived}
+      error={error ?? undefined}
+      emptyStatePosition="default"
+      suggestions={archived ? undefined : inputSuggestionItems}
+      inputBar={inputBar}
+    />
+  )
   return (
     <UiErrorBoundary>
-      <FleetPiAgentChat
-        messages={messages}
-        status={status}
-        onSend={(msg) => onSend(msg.content)}
-        onOpenUIAction={archived ? undefined : onOpenUIAction}
-        onStop={onStop}
-        questionTool={
-          archived
-            ? undefined
-            : {
-                submitLabel: "Continue",
-                allowSkip: true,
-                onAnswer: ({ toolCallId, answer }) => {
-                  onQuestionAnswer({ toolCallId, answer })
-                },
-              }
-        }
-        suppressQuestionTool={archived || suppressQuestionTool}
-        archivedSessionId={archivedSessionId}
-        onDeleteArchived={onDeleteArchived}
-        error={error ?? undefined}
-        emptyStatePosition="default"
-        suggestions={archived ? undefined : inputSuggestionItems}
-        inputBar={inputBar}
-      />
+      {onToolApproval ? (
+        <ToolApprovalProvider decide={onToolApproval}>
+          {chat}
+        </ToolApprovalProvider>
+      ) : (
+        chat
+      )}
     </UiErrorBoundary>
   )
 }

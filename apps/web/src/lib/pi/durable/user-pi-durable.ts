@@ -7,6 +7,7 @@ import {
   ConversationIdle,
   Harness,
   InboxDoc,
+  LiveDoc,
   createRegistry,
 } from "@earendil-works/pi-durable"
 import { PiHarness } from "agents/harness/pi"
@@ -15,6 +16,11 @@ import { DurableObject } from "cloudflare:workers"
 
 import { loadUserProjectSettings } from "../../db/user-settings"
 import { bindWorkerEnv, runInRequestScope } from "../../runtime/request-scope"
+import {
+  applyPlanModeSelection,
+  isPlanDecisionToolCall,
+  restorePlanState,
+} from "../plan-state"
 import { readMcpServers } from "../runtime/mcp-settings"
 
 import {
@@ -39,9 +45,13 @@ import {
 } from "./durable-sandbox"
 import { durableSessionId } from "./durable-session"
 import { hostedChatStream, readHostedEntries } from "./hosted-chat-stream"
+import { listHostedSlashCommands } from "./hosted-commands"
 import { registerHostedTurn } from "./hosted-harness"
+import { decideHostedPlanAnswer } from "./hosted-plan-decision"
 import { daytonaSandboxPort } from "./hosted-sandbox"
 import { HOSTED_SANDBOX_ID_KEY } from "./hosted-sandbox-record"
+import { QuestionnaireSignal, ToolApprovalSignal } from "./hosted-signals"
+import { hostedWorkspaceReader } from "./hosted-workspace-context"
 import { migratePiStorage } from "./migrate-pi-storage"
 import { bundledSeedTemplate } from "./seed-template-bundle"
 import { awaitPendingWorkspaceCopy } from "./workspace-handover"
@@ -73,6 +83,7 @@ import type { DurableObjectState } from "cloudflare:workers"
 const context = BACKGROUND_CONTEXT
 const deletedConversationsKey = "fleet-pi:deleted-conversations"
 const turnKey = "fleet-pi:active-turn"
+const planKey = "fleet-pi:plan-state"
 
 type HostedBindings = {
   CODEMODE_SANDBOX?: { getByName: (name: string) => CodemodeRemote }
@@ -196,6 +207,10 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
             return await this.#mutate(() => this.#deleteSession(id))
           case "POST /fork":
             return await this.#mutate(() => this.#fork(id))
+          case "POST /signal":
+            return await this.#mutate(() => this.#signal(id, request))
+          case "GET /commands":
+            return await this.#commands()
           default:
             return new Response("Not found", { status: 404 })
         }
@@ -470,6 +485,12 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
       if (operationKey) await this.ctx.storage.put(operationKey, session.id)
     }
     const mode = body.mode ?? "agent"
+    const planState = applyPlanModeSelection(
+      restorePlanState(await this.ctx.storage.get(planKey)),
+      mode,
+      body.planAction
+    )
+    await this.ctx.storage.put(planKey, planState)
     const loop = durableLoopSettingsFromProject(project)
     const config: TurnConfiguration = {
       conversationId: String(conversation.id),
@@ -507,7 +528,13 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
       session,
       conversation,
       request.signal,
-      runtime.diagnostics
+      runtime.diagnostics,
+      {
+        state: planState,
+        onChange: (state) => {
+          void this.ctx.storage.put(planKey, state)
+        },
+      }
     )
   }
 
@@ -542,13 +569,102 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
     if (!conversation) return notFound()
     const session = this.#harness.session(String(conversation.id))
     const saved = await this.ctx.storage.get<TurnConfiguration>(turnKey)
+    const planState = restorePlanState(await this.ctx.storage.get(planKey))
     return hostedChatStream(
       session,
       conversation,
       signal,
       saved?.conversationId === session.id
         ? (this.#runtime?.diagnostics ?? [])
-        : []
+        : [],
+      {
+        state: planState,
+        onChange: (state) => {
+          void this.ctx.storage.put(planKey, state)
+        },
+      }
+    )
+  }
+
+  async #commands() {
+    const volume = await this.resolveSandbox()
+    const reader = hostedWorkspaceReader(volume ?? this.#workspaceStore())
+    return Response.json(await listHostedSlashCommands(reader))
+  }
+
+  async #signal(id: string | null, request: Request) {
+    const conversation = await this.#conversation(id)
+    if (!conversation) return notFound()
+    const body = (await request.json()) as {
+      callId?: string
+      kind?: "approval" | "question"
+      decision?: "approve" | "reject"
+      payload?: string
+    }
+    if (
+      !body.callId ||
+      (body.kind !== "approval" && body.kind !== "question")
+    ) {
+      return Response.json(
+        { ok: false, message: "A call id and signal kind are required." },
+        { status: 400 }
+      )
+    }
+    if (
+      body.kind === "approval" &&
+      body.decision !== "approve" &&
+      body.decision !== "reject"
+    ) {
+      return Response.json(
+        { ok: false, message: "Approve or reject the tool call." },
+        { status: 400 }
+      )
+    }
+    if (body.kind === "question" && isPlanDecisionToolCall(body.callId)) {
+      const current = restorePlanState(await this.ctx.storage.get(planKey))
+      const decided = decideHostedPlanAnswer(current, body.payload)
+      if (!decided.ok) {
+        return Response.json(
+          { ok: false, message: decided.message },
+          { status: 400 }
+        )
+      }
+      await this.ctx.storage.put(planKey, decided.state)
+      return Response.json(decided.response)
+    }
+    const pi = await this.#harness.pi()
+    const live = await pi.snapshot(LiveDoc, conversation.id, context)
+    const slot = [...(live?.tools ?? []), ...(live?.nestedTools ?? [])].find(
+      (candidate) => candidate.callId === body.callId
+    )
+    if (!slot?.taskId) {
+      return Response.json(
+        { ok: false, message: "That tool call is not waiting." },
+        { status: 404 }
+      )
+    }
+    const result =
+      body.kind === "approval"
+        ? await this.#harness.signal(
+            slot.taskId,
+            ToolApprovalSignal,
+            slot.callId,
+            {
+              decision: body.decision === "reject" ? "reject" : "approve",
+            }
+          )
+        : await this.#harness.signal(
+            slot.taskId,
+            QuestionnaireSignal,
+            slot.callId,
+            { payload: body.payload ?? "" }
+          )
+    if (result === "delivered" || result === "duplicate") {
+      return Response.json({ ok: true })
+    }
+    return Response.json(
+      { ok: false, message: "The tool call is no longer waiting." },
+      { status: 404 }
     )
   }
 

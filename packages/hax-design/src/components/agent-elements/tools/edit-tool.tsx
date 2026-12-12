@@ -272,9 +272,6 @@ export const EditTool = memo(function EditToolComponent({
   isCollapsible = false,
   onFilePathClick,
 }: EditToolProps) {
-  const approval = (part.input?.approval ?? part.args?.approval) as
-    | ToolApproval
-    | undefined
   const toolName = (part.type as string)?.replace("tool-", "") || "Edit"
   const { step, stepState } = adaptToolPart(part, toolName)
   const noop = () => {}
@@ -287,7 +284,6 @@ export const EditTool = memo(function EditToolComponent({
       input={part.input ?? part.args}
       output={part.output ?? part.result}
       isCollapsible={isCollapsible}
-      approval={approval}
       onFilePathClick={onFilePathClick}
     />
   )

@@ -1,7 +1,19 @@
-import { FileError, err, ok } from "@earendil-works/pi-durable/env"
+import { posix } from "node:path"
+
+import { FileError, LineScanner, err, ok } from "@earendil-works/pi-durable/env"
+
+import { USER_VOLUME_ROOT } from "../mutation-tier"
+
+import { resolveHostedSandboxPath } from "./hosted-sandbox"
 
 import type { Context } from "@earendil-works/chord/context"
-import type { ExecutionEnv } from "@earendil-works/pi-durable/env"
+import type {
+  BinaryReader,
+  ExecutionEnv,
+  FileInfo,
+  LineScan,
+  Result,
+} from "@earendil-works/pi-durable/env"
 
 export type HostedCommandResult = {
   exitCode: number
@@ -26,23 +38,17 @@ type ShellOptions = {
 }
 
 const unsupportedFileMethods = [
-  "absolutePath",
-  "joinPath",
   "openTextLineReader",
   "readTextLines",
   "readBinaryFile",
-  "openBinaryReader",
   "appendFile",
   "truncateFile",
   "flushFile",
   "flushDir",
   "renameFile",
-  "fileInfo",
   "listDir",
   "openDirReader",
   "watch",
-  "canonicalPath",
-  "exists",
   "createDir",
   "remove",
   "createTempDir",
@@ -53,22 +59,164 @@ function unsupported(method: string) {
   return () => Promise.resolve(err(new FileError("not_supported", method)))
 }
 
+function bounded(path: string): Result<string, FileError> {
+  try {
+    return ok(resolveHostedSandboxPath(path))
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Invalid path"
+    return err(new FileError("invalid", message, path))
+  }
+}
+
+/** Workspace-relative path the text port stores. */
+function portPath(absolute: string) {
+  if (absolute === USER_VOLUME_ROOT) return ""
+  return absolute.slice(USER_VOLUME_ROOT.length + 1)
+}
+
+function toFileError(error: unknown, path: string) {
+  const code =
+    error && typeof error === "object" && "code" in error
+      ? String(Reflect.get(error, "code"))
+      : ""
+  const message =
+    error instanceof Error ? error.message : "Could not read the file."
+  const cause = error instanceof Error ? error : undefined
+  if (
+    code === "ENOENT" ||
+    code === "not_found" ||
+    /no such file|enoent/i.test(message)
+  ) {
+    return new FileError("not_found", message, path, cause)
+  }
+  if (
+    code === "EACCES" ||
+    code === "EPERM" ||
+    /escapes workspace|outside the workspace|permission/i.test(message)
+  ) {
+    return new FileError("permission_denied", message, path, cause)
+  }
+  return new FileError("unknown", message, path, cause)
+}
+
+function fileInfoOf(absolute: string, bytes: Uint8Array): FileInfo {
+  return {
+    name: posix.basename(absolute),
+    path: absolute,
+    kind: "file",
+    size: bytes.byteLength,
+    mtimeMs: 0,
+  }
+}
+
+function binaryReader(info: FileInfo, bytes: Uint8Array): BinaryReader {
+  let closed = false
+  const closedError = <T>(): Result<T, FileError> =>
+    err(new FileError("invalid", "Binary reader is closed", info.path))
+  return {
+    info(): Promise<Result<FileInfo, FileError>> {
+      if (closed) return Promise.resolve(closedError())
+      return Promise.resolve(ok(info))
+    },
+    read(offset, length): Promise<Result<Uint8Array, FileError>> {
+      if (closed) return Promise.resolve(closedError())
+      if (
+        !Number.isSafeInteger(offset) ||
+        offset < 0 ||
+        !Number.isSafeInteger(length) ||
+        length < 0
+      ) {
+        return Promise.resolve(
+          err(new FileError("invalid", "Invalid read range", info.path))
+        )
+      }
+      const start = Math.min(offset, bytes.length)
+      const end = Math.min(start + length, bytes.length)
+      return Promise.resolve(ok(bytes.subarray(start, end)))
+    },
+    scanLines(options): Promise<Result<LineScan, FileError>> {
+      if (closed) return Promise.resolve(closedError())
+      try {
+        const scanner = new LineScanner(options.startLine, options.endLine)
+        scanner.push(bytes)
+        return Promise.resolve(ok(scanner.finish()))
+      } catch {
+        return Promise.resolve(
+          err(new FileError("invalid", "Invalid line range", info.path))
+        )
+      }
+    },
+    close() {
+      closed = true
+      return Promise.resolve()
+    },
+  }
+}
+
 /** Exposes the selected workspace's file and shell operations to Pi tools. */
 export function createHostedExecutionEnv(
   id: string,
   port: HostedSandboxPort
 ): ExecutionEnv {
+  const readPort = async (
+    absolute: string
+  ): Promise<Result<string, FileError>> => {
+    try {
+      return ok(await port.read(portPath(absolute)))
+    } catch (error) {
+      return err(toFileError(error, absolute))
+    }
+  }
+
   const env: Record<string, unknown> = {
     id,
-    cwd: "/home/daytona/agent-workspace",
-    readTextFile: async (path: string) => ok(await port.read(path)),
+    cwd: USER_VOLUME_ROOT,
+    absolutePath: (path: string) => Promise.resolve(bounded(path)),
+    joinPath: (parts: string[]) =>
+      Promise.resolve(bounded(posix.normalize(posix.join(...parts)))),
+    canonicalPath: (path: string) => Promise.resolve(bounded(path)),
+    readTextFile: async (path: string) => {
+      const located = bounded(path)
+      if (!located.ok) return located
+      return readPort(located.value)
+    },
     writeFile: async (path: string, content: string | Uint8Array) => {
+      const located = bounded(path)
+      if (!located.ok) return located
       const text =
         typeof content === "string"
           ? content
           : new TextDecoder().decode(content)
-      await port.write(path, text)
-      return ok(undefined)
+      try {
+        await port.write(portPath(located.value), text)
+        return ok(undefined)
+      } catch (error) {
+        return err(toFileError(error, located.value))
+      }
+    },
+    exists: async (path: string) => {
+      const located = bounded(path)
+      if (!located.ok) return located
+      const text = await readPort(located.value)
+      if (text.ok) return ok(true)
+      if (text.error.code === "not_found") return ok(false)
+      return text
+    },
+    fileInfo: async (path: string) => {
+      const located = bounded(path)
+      if (!located.ok) return located
+      const text = await readPort(located.value)
+      if (!text.ok) return text
+      const bytes = new TextEncoder().encode(text.value)
+      return ok(fileInfoOf(located.value, bytes))
+    },
+    openBinaryReader: async (path: string) => {
+      const located = bounded(path)
+      if (!located.ok) return located
+      const text = await readPort(located.value)
+      if (!text.ok) return text
+      const bytes = new TextEncoder().encode(text.value)
+      return ok(binaryReader(fileInfoOf(located.value, bytes), bytes))
     },
     exec: async (
       command: string | ReadonlyArray<string>,

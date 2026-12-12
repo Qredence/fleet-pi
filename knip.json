@@ -37,13 +37,17 @@
         "src/components/breadcrumb.tsx": ["exports"],
         "src/components/card.tsx": ["exports"],
         "src/components/command.tsx": ["exports"],
+        "src/components/code-block.tsx": ["exports"],
         "src/components/dialog.tsx": ["exports"],
+        "src/components/item.tsx": ["exports"],
+        "src/components/marker.tsx": ["exports"],
         "src/components/field.tsx": ["exports"],
         "src/components/input-group.tsx": ["exports"],
         "src/components/sheet.tsx": ["exports"],
         "src/components/sidebar.tsx": ["exports"],
         "src/components/table.tsx": ["exports"],
-        "src/components/tooltip.tsx": ["exports"]
+        "src/components/tooltip.tsx": ["exports"],
+        "src/components/trace.tsx": ["exports"]
       }
     },
     "packages/pi-protocol": {

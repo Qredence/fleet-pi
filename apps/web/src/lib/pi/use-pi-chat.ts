@@ -25,6 +25,7 @@ import type {
   ChatQuestionAnswer,
   ChatSessionInfo,
   ChatSessionMetadata,
+  ChatUsageSnapshot,
 } from "@workspace/pi-protocol/chat-protocol"
 import type { ChatMessage, ChatStatus } from "@workspace/pi-protocol/chat-types"
 
@@ -42,6 +43,114 @@ export type UsePiChatOptions = {
   hostedAgentOnly?: boolean
   /** Saved Settings › Agent loop steering mode. */
   steeringMode?: string
+}
+
+function syncRef<T>(ref: { current: T }, set: (value: T) => void, value: T) {
+  ref.current = value
+  set(value)
+}
+
+async function removeArchivedSession(
+  client: ChatClient,
+  sessionId: string,
+  current: { current: ChatSessionMetadata },
+  startNewSession: () => Promise<void>,
+  refreshSessions: () => Promise<void>
+) {
+  const metadata = current.current
+  if (!metadata.archived || metadata.sessionId !== sessionId) return
+  try {
+    await client.deleteSession(metadata)
+    if (current.current === metadata) await startNewSession()
+    await refreshSessions()
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : "Archive deletion failed.")
+  }
+}
+
+function approveHostedTool(
+  client: ChatClient,
+  sessionId: string | undefined,
+  input: { callId: string; decision: "approve" | "reject" }
+) {
+  if (!sessionId) return Promise.resolve({ ok: false })
+  return client.decideToolApproval({
+    sessionId,
+    callId: input.callId,
+    decision: input.decision,
+  })
+}
+
+async function forkHostedSession(input: {
+  client: ChatClient
+  sessionId: string | undefined
+  inFlight: { current: boolean }
+  setForking: (forking: boolean) => void
+  resumeSession: (
+    metadata: ChatSessionMetadata,
+    notice: string
+  ) => Promise<void>
+  setError: (error: Error) => void
+  setStatus: (status: ChatStatus) => void
+}) {
+  if (input.inFlight.current || !input.sessionId) return
+  input.inFlight.current = true
+  input.setForking(true)
+  try {
+    const forked = await input.client.forkSession({
+      sessionId: input.sessionId,
+    })
+    await input.resumeSession(
+      { sessionId: forked.sessionId },
+      "Conversation forked"
+    )
+  } catch (err) {
+    const nextError = err instanceof Error ? err : new Error(String(err))
+    input.setError(nextError)
+    input.setStatus("error")
+    toast.error(nextError.message)
+  } finally {
+    input.inFlight.current = false
+    input.setForking(false)
+  }
+}
+
+async function beginChatSession(input: {
+  hostedAgentOnly: boolean
+  abortHosted: () => void
+  client: ChatClient
+  setStatus: (status: "ready") => void
+  setError: (error: null) => void
+  setSessionMetadataSynced: (metadata: ChatSessionMetadata) => void
+  setMessagesSynced: (messages: Array<ChatMessage>) => void
+  setQueueSynced: (queue: QueueState) => void
+  setActivityLabelSynced: (label: string | undefined) => void
+  setPlanLabelSynced: (label: string | undefined) => void
+  setUsageSynced: (usage: ChatUsageSnapshot | undefined) => void
+  refreshSessions: () => Promise<void>
+}) {
+  if (input.hostedAgentOnly) {
+    input.abortHosted()
+    input.setStatus("ready")
+    input.setError(null)
+    input.setSessionMetadataSynced({})
+    input.setMessagesSynced([])
+    input.setQueueSynced(EMPTY_QUEUE_STATE)
+    input.setActivityLabelSynced(undefined)
+    input.setPlanLabelSynced(undefined)
+    input.setUsageSynced(undefined)
+    toast.success("New session started")
+    return
+  }
+  const result = await input.client.createSession()
+  input.setSessionMetadataSynced(result.session)
+  input.setMessagesSynced([])
+  input.setQueueSynced(EMPTY_QUEUE_STATE)
+  input.setActivityLabelSynced(undefined)
+  input.setPlanLabelSynced(undefined)
+  input.setUsageSynced(undefined)
+  toast.success("New session started")
+  await input.refreshSessions()
 }
 
 function releaseAbortController(controller: {
@@ -73,6 +182,7 @@ export function usePiChat(
   const [sessions, setSessions] = useState<Array<ChatSessionInfo>>([])
   const [activityLabel, setActivityLabel] = useState<string | undefined>()
   const [planLabel, setPlanLabel] = useState<string | undefined>()
+  const [usage, setUsage] = useState<ChatUsageSnapshot | undefined>()
   const [queue, setQueue] = useState<QueueState>(EMPTY_QUEUE_STATE)
   const [forking, setForking] = useState(false)
   const sessionScope = getChatSessionScope(mode)
@@ -81,6 +191,7 @@ export function usePiChat(
   const sessionMetadataRef = useRef(sessionMetadata)
   const activityLabelRef = useRef(activityLabel)
   const planLabelRef = useRef(planLabel)
+  const usageRef = useRef(usage)
   const queueRef = useRef(queue)
   const abortRef = useRef<AbortController | null>(null)
   const followUpAbortRef = useRef<AbortController | null>(null)
@@ -131,6 +242,12 @@ export function usePiChat(
     planLabelRef.current = nextLabel
     setPlanLabel(nextLabel)
   }, [])
+
+  const setUsageSynced = useCallback(
+    (nextUsage: ChatUsageSnapshot | undefined) =>
+      syncRef(usageRef, setUsage, nextUsage),
+    []
+  )
 
   const setQueueSynced = useCallback((nextQueue: QueueState) => {
     queueRef.current = nextQueue
@@ -219,6 +336,7 @@ export function usePiChat(
     mode,
     model,
     planLabelRef,
+    usageRef,
     queueRef,
     recoverFromForbiddenSession,
     refreshSessions,
@@ -227,6 +345,7 @@ export function usePiChat(
     setError,
     setMessagesSynced,
     setPlanLabelSynced,
+    setUsageSynced,
     setQueueSynced,
     setSessionMetadataSynced,
     setStatus,
@@ -288,6 +407,7 @@ export function usePiChat(
       setQueueSynced(EMPTY_QUEUE_STATE)
       setActivityLabelSynced(undefined)
       setPlanLabelSynced(undefined)
+      setUsageSynced(undefined)
       setMessagesSynced([])
 
       const storedSession = initialSessionMetadataRef.current
@@ -338,6 +458,7 @@ export function usePiChat(
     setPlanLabelSynced,
     setQueueSynced,
     setSessionMetadataSynced,
+    setUsageSynced,
     recoverFromForbiddenSession,
   ])
 
@@ -365,38 +486,35 @@ export function usePiChat(
     setActivityLabelSynced(undefined)
   }, [client, hostedAgentOnly, setActivityLabelSynced, setQueueSynced])
 
-  const startNewSession = useCallback(async () => {
-    if (hostedAgentOnly) {
-      abortRef.current?.abort()
-      followUpAbortRef.current?.abort()
-      setStatus("ready")
-      setError(null)
-      setSessionMetadataSynced({})
-      setMessagesSynced([])
-      setQueueSynced(EMPTY_QUEUE_STATE)
-      setActivityLabelSynced(undefined)
-      setPlanLabelSynced(undefined)
-      toast.success("New session started")
-      return
-    }
-    const result = await client.createSession()
-    setSessionMetadataSynced(result.session)
-    setMessagesSynced([])
-    setQueueSynced(EMPTY_QUEUE_STATE)
-    setActivityLabelSynced(undefined)
-    setPlanLabelSynced(undefined)
-    toast.success("New session started")
-    await refreshSessions()
-  }, [
-    client,
-    hostedAgentOnly,
-    refreshSessions,
-    setActivityLabelSynced,
-    setMessagesSynced,
-    setPlanLabelSynced,
-    setQueueSynced,
-    setSessionMetadataSynced,
-  ])
+  const startNewSession = useCallback(
+    () =>
+      beginChatSession({
+        hostedAgentOnly,
+        abortHosted: () =>
+          [abortRef, followUpAbortRef].forEach(releaseAbortController),
+        client,
+        setStatus,
+        setError,
+        setSessionMetadataSynced,
+        setMessagesSynced,
+        setQueueSynced,
+        setActivityLabelSynced,
+        setPlanLabelSynced,
+        setUsageSynced,
+        refreshSessions,
+      }),
+    [
+      client,
+      hostedAgentOnly,
+      refreshSessions,
+      setActivityLabelSynced,
+      setMessagesSynced,
+      setPlanLabelSynced,
+      setQueueSynced,
+      setSessionMetadataSynced,
+      setUsageSynced,
+    ]
+  )
 
   const resumeSession = useCallback(
     async (metadata: ChatSessionMetadata, notice = "Session resumed") => {
@@ -415,6 +533,7 @@ export function usePiChat(
           result.sessionReset ? "Started a fresh Pi session" : undefined
         )
         setPlanLabelSynced(undefined)
+        setUsageSynced(undefined)
         if (hostedAgentOnly && isDurableSessionId(result.session.sessionId)) {
           attachHostedSession(result.session.sessionId)
         }
@@ -438,45 +557,32 @@ export function usePiChat(
       setPlanLabelSynced,
       setQueueSynced,
       setSessionMetadataSynced,
+      setUsageSynced,
     ]
   )
 
-  async function deleteArchivedSession(sessionId: string) {
-    const metadata = sessionMetadataRef.current
-    if (!metadata.archived || metadata.sessionId !== sessionId) return
-    try {
-      await client.deleteSession(metadata)
-      if (sessionMetadataRef.current === metadata) await startNewSession()
-      await refreshSessions()
-    } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Archive deletion failed."
-      )
-    }
-  }
+  const deleteArchivedSession = (sessionId: string) =>
+    removeArchivedSession(
+      client,
+      sessionId,
+      sessionMetadataRef,
+      startNewSession,
+      refreshSessions
+    )
 
-  const forkSession = useCallback(async () => {
-    if (forkInFlight.current) return
-    const sessionId = sessionMetadata.sessionId
-    if (!sessionId) return
-    forkInFlight.current = true
-    setForking(true)
-    try {
-      const forked = await client.forkSession({ sessionId })
-      await resumeSession(
-        { sessionId: forked.sessionId },
-        "Conversation forked"
-      )
-    } catch (err) {
-      const nextError = err instanceof Error ? err : new Error(String(err))
-      setError(nextError)
-      setStatus("error")
-      toast.error(nextError.message)
-    } finally {
-      forkInFlight.current = false
-      setForking(false)
-    }
-  }, [client, resumeSession, sessionMetadata.sessionId])
+  const forkSession = useCallback(
+    () =>
+      forkHostedSession({
+        client,
+        sessionId: sessionMetadata.sessionId,
+        inFlight: forkInFlight,
+        setForking,
+        resumeSession,
+        setError,
+        setStatus,
+      }),
+    [client, resumeSession, sessionMetadata.sessionId]
+  )
 
   useEffect(() => {
     sendMessageRef.current = sendMessage
@@ -494,6 +600,12 @@ export function usePiChat(
     error,
     messages: enhancedMessages,
     planLabel,
+    usage,
+    decideToolApproval: (input: {
+      callId: string
+      decision: "approve" | "reject"
+    }) =>
+      approveHostedTool(client, sessionMetadataRef.current.sessionId, input),
     queue,
     forkSession,
     forking,

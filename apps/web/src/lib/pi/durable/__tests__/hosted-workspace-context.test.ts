@@ -317,9 +317,9 @@ describe("hosted harness workspace context", () => {
     })
     expect(turn.agent.tools.map((tool) => tool.name)).toEqual([
       "read",
-      "search",
       "write",
       "edit",
+      "questionnaire",
     ])
     const context = BACKGROUND_CONTEXT
     const harness = await Harness.open(

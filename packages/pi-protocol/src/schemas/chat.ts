@@ -314,6 +314,16 @@ export const HostedChatSnapshotSchema = z
     followUp: z.array(z.string()),
     activityLabel: z.string().optional(),
     failure: z.string().optional(),
+    planLabel: z.string().nullable().optional(),
+    usage: z
+      .object({
+        input: z.number(),
+        output: z.number(),
+        totalTokens: z.number(),
+        cost: z.number().optional(),
+      })
+      .nullable()
+      .optional(),
   })
   .openapi("HostedChatSnapshot")
 
