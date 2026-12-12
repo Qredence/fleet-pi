@@ -39,6 +39,20 @@ export type QuestionToolProps = {
   chatStatus?: string
 }
 
+type StoredAnswer = {
+  id?: string
+  questionId?: string
+  value?: string
+  label?: string
+  wasCustom?: boolean
+}
+
+type StoredQuestionnaireDetails = {
+  questions?: Array<{ id?: string; prompt?: string }>
+  answers?: Array<StoredAnswer>
+  cancelled?: boolean
+}
+
 function isQuestionAnswer(value: unknown): value is QuestionAnswer {
   if (!value || typeof value !== "object") return false
   const kind: unknown = Reflect.get(value, "kind")
@@ -59,6 +73,45 @@ function readStoredAnswer(output: unknown): QuestionAnswer | undefined {
   if (isQuestionAnswer(output)) return output
   if (Object.hasOwn(output, "answer")) {
     return readStoredAnswer(Reflect.get(output, "answer"))
+  }
+  const details = (output as { details?: unknown }).details
+  if (details && typeof details === "object") {
+    const stored = details as StoredQuestionnaireDetails
+    if (stored.cancelled) return { kind: "skip" }
+    const answers = Array.isArray(stored.answers) ? stored.answers : []
+    const labels = answers
+      .map((item) => item?.label ?? item?.value ?? "")
+      .filter((label): label is string => label.length > 0)
+    if (labels.length > 0) {
+      return { kind: "text", text: labels.join(", ") }
+    }
+    if (answers.length > 0) return { kind: "text", text: "Answered" }
+  }
+  return undefined
+}
+
+function questionIdAt(
+  questions: Array<QuestionConfig>,
+  index: number
+): string | undefined {
+  return questions[index]?.id
+}
+
+function readStoredAnswerRecords(
+  output: unknown
+): Array<StoredAnswer> | undefined {
+  if (typeof output === "string") {
+    try {
+      return readStoredAnswerRecords(JSON.parse(output) as unknown)
+    } catch {
+      return undefined
+    }
+  }
+  if (!output || typeof output !== "object") return undefined
+  const details = (output as { details?: unknown }).details
+  if (details && typeof details === "object") {
+    const stored = details as StoredQuestionnaireDetails
+    if (Array.isArray(stored.answers)) return stored.answers
   }
   return undefined
 }
@@ -82,8 +135,16 @@ function normalizeQuestions(
   })
 }
 
-function optionLabel(questions: Array<QuestionConfig>, id: string) {
-  for (const question of questions) {
+function optionLabel(
+  questions: Array<QuestionConfig>,
+  id: string,
+  questionIndex?: number
+) {
+  const candidates =
+    typeof questionIndex === "number" && questions[questionIndex]
+      ? [questions[questionIndex]]
+      : questions
+  for (const question of candidates) {
     const option = question.options?.find(
       (item) => (item.id ?? item.value ?? item.label) === id
     )
@@ -94,12 +155,13 @@ function optionLabel(questions: Array<QuestionConfig>, id: string) {
 
 function formatAnswer(
   answer: QuestionAnswer,
-  questions: Array<QuestionConfig>
+  questions: Array<QuestionConfig>,
+  questionIndex?: number
 ) {
   if (answer.kind === "skip") return "Skipped"
   if (answer.kind === "text") return answer.text || "Answered"
   const labels = (answer.selectedIds ?? [])
-    .map((id) => optionLabel(questions, id))
+    .map((id) => optionLabel(questions, id, questionIndex))
     .filter(Boolean)
     .join(", ")
   if (answer.text) return labels ? `${labels} (${answer.text})` : answer.text
@@ -139,6 +201,10 @@ export function QuestionTool({ part }: QuestionToolProps) {
     setLocalIndex(part.input?.questionIndex ?? 1)
   }, [part.toolCallId])
 
+  const storedAnswers = useMemo(
+    () => readStoredAnswerRecords(part.output),
+    [part.output]
+  )
   const answeredCount = Object.keys(localAnswers).length
   const isComplete =
     settled ||
@@ -150,27 +216,57 @@ export function QuestionTool({ part }: QuestionToolProps) {
   const canGoNext = clampedIndex < totalQuestions
   const summaryAnswers = useMemo(() => {
     if (!isComplete || totalQuestions <= 1) return []
-    return Array.from({ length: totalQuestions }, (_, idx) => ({
-      index: idx + 1,
-      answer: localAnswers[idx + 1],
-    }))
-  }, [isComplete, localAnswers, totalQuestions])
+    return Array.from({ length: totalQuestions }, (_, idx) => {
+      const questionId = questionIdAt(questions, idx)
+      const storedRecord = storedAnswers?.find(
+        (item) =>
+          (questionId && (item.id ?? item.questionId) === questionId) ||
+          (!questionId && storedAnswers?.length === totalQuestions)
+      )
+      const storedAnswer: QuestionAnswer | undefined = storedRecord
+        ? {
+            kind: "text",
+            text: storedRecord.label ?? storedRecord.value ?? "",
+          }
+        : undefined
+      return {
+        index: idx + 1,
+        answer: localAnswers[idx + 1] ?? storedAnswer,
+      }
+    })
+  }, [isComplete, localAnswers, storedAnswers, totalQuestions, questions])
   const summaryText = useMemo(() => {
     if (!isComplete) return ""
+    if (part.state === "output-error" && !outputAnswer) {
+      return summaryAnswers.some((item) => item.answer)
+        ? summaryAnswers
+            .map(
+              (item) =>
+                `${item.index}: ${item.answer ? formatAnswer(item.answer, questions, item.index - 1) : "Pending"}`
+            )
+            .join(" • ")
+        : "Failed"
+    }
     if (summaryAnswers.length > 0) {
       return summaryAnswers
         .map(
           (item) =>
-            `${item.index}: ${item.answer ? formatAnswer(item.answer, questions) : "Pending"}`
+            `${item.index}: ${item.answer ? formatAnswer(item.answer, questions, item.index - 1) : "Pending"}`
         )
         .join(" • ")
     }
-    if (outputAnswer) return formatAnswer(outputAnswer, questions)
+    if (outputAnswer)
+      return formatAnswer(outputAnswer, questions, clampedIndex - 1)
     if (localAnswers[clampedIndex])
-      return formatAnswer(localAnswers[clampedIndex], questions)
+      return formatAnswer(
+        localAnswers[clampedIndex],
+        questions,
+        clampedIndex - 1
+      )
     return settled ? "Answered" : "Pending"
   }, [
     isComplete,
+    part.state,
     summaryAnswers,
     outputAnswer,
     localAnswers,
