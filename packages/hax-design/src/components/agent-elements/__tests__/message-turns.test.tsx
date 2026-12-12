@@ -1,6 +1,7 @@
 import { isValidElement } from "react"
 import { describe, expect, it } from "vitest"
 
+import { ActivityTrace } from "../activity-trace"
 import { ErrorMessage } from "../error-message"
 import { buildAssistantElements } from "../message-turns"
 
@@ -39,6 +40,7 @@ function buildOptions(
 
 type ElementProps = {
   part?: ToolRendererProps["part"]
+  parts?: Array<ToolRendererProps["part"]>
   nestedTools?: ToolRendererProps["nestedTools"]
   chatStatus?: string
   title?: string
@@ -92,11 +94,9 @@ describe("buildAssistantElements", () => {
     expect(taskElement.props.nestedTools).toEqual([childPart])
     expect(taskElement.props.nestedTools).toHaveLength(1)
 
-    const bashElement = asElement(
-      elements.find((el) => asElement(el).props.part?.toolCallId === "bash1")
-    )
-    // Only Task/Agent parts receive a nestedTools list.
-    expect(bashElement.props.nestedTools).toBeUndefined()
+    const bashElement = asElement(elements[1])
+    expect(bashElement.type).toBe(ActivityTrace)
+    expect(bashElement.props.parts).toEqual([loosePart])
 
     // The child must not render as a standalone top-level card.
     expect(
@@ -125,8 +125,8 @@ describe("buildAssistantElements", () => {
 
     expect(elements).toHaveLength(1)
     const element = asElement(elements[0])
-    expect(element.props.part).toBe(looseChild)
-    expect(element.props.nestedTools).toBeUndefined()
+    expect(element.type).toBe(ActivityTrace)
+    expect(element.props.parts).toEqual([looseChild])
   })
 
   it("renders error parts with their title and message intact", () => {
@@ -137,6 +137,7 @@ describe("buildAssistantElements", () => {
     const elements = buildAssistantElements(parts, buildOptions())
 
     expect(elements).toHaveLength(2)
+    expect(asElement(elements[0]).type).toBe(ActivityTrace)
     const errorElement = asElement(elements[1])
     expect(errorElement.type).toBe(ErrorMessage)
     expect(errorElement.props.title).toBe("Boom")
@@ -158,7 +159,8 @@ describe("buildAssistantElements", () => {
     expect(elements).toHaveLength(2)
     // Tool renders first, joined text always trails.
     const toolElement = asElement(elements[0])
-    expect(toolElement.type).toBe(StubToolRenderer)
+    expect(toolElement.type).toBe(ActivityTrace)
+    expect(toolElement.props.chatStatus).toBe("streaming")
 
     const textWrapper = asElement(elements[1])
     expect(textWrapper.type).toBe("div")
@@ -178,8 +180,7 @@ describe("buildAssistantElements", () => {
     const elements = buildAssistantElements(parts, buildOptions())
 
     expect(elements).toHaveLength(1)
-    const toolElement = asElement(elements[0])
-    expect(toolElement.type).toBe(StubToolRenderer)
+    expect(asElement(elements[0]).type).toBe(ActivityTrace)
   })
 
   it("hides tool-Question parts only when suppressQuestionTool is set", () => {
@@ -206,6 +207,7 @@ describe("buildAssistantElements", () => {
       [part],
       buildOptions({ isLast: true, isStreaming: true })
     )
+    expect(asElement(streamingLast[0]).type).toBe(ActivityTrace)
     expect(asElement(streamingLast[0]).props.chatStatus).toBe("streaming")
 
     const settled = buildAssistantElements(
@@ -226,7 +228,8 @@ describe("buildAssistantElements", () => {
     const withoutId = { type: "tool-Read" }
     const elements = buildAssistantElements([withId, withoutId], buildOptions())
 
+    expect(elements).toHaveLength(1)
     expect(asElement(elements[0]).key).toBe("bash1")
-    expect(asElement(elements[1]).key).toBe("m1-tool-1")
+    expect(asElement(elements[0]).props.parts).toEqual([withId, withoutId])
   })
 })

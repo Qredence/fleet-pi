@@ -180,6 +180,8 @@ function ChatWorkspaceShell() {
     error,
     messages,
     planLabel,
+    usage,
+    decideToolApproval,
     forkSession,
     forking,
     queue,
@@ -323,10 +325,15 @@ function ChatWorkspaceShell() {
       workspaceTree,
     })
 
+  const contextWindow = models.find(
+    (model) => model.id === modelKey
+  )?.contextWindow
   const header = useChatWorkspaceHeader({
     activeSessionId: sessionMetadata.sessionId,
     activeSessionLabel,
     sessions,
+    usage,
+    contextWindow,
     forkDisabled: forking || status === "streaming" || status === "submitted",
     onForkSession: isDurableSessionId(sessionMetadata.sessionId)
       ? () => void forkSession()
@@ -407,6 +414,9 @@ function ChatWorkspaceShell() {
             onStop={stop}
             onQuestionAnswer={({ toolCallId, answer }) => {
               void answerQuestion({ toolCallId, answer }).catch(() => undefined)
+            }}
+            onToolApproval={(decision) => {
+              void decideToolApproval(decision).catch(() => undefined)
             }}
           />
         </ChatWorkspaceLayout>

@@ -17,7 +17,7 @@ When a user selects **Plan** in the mode selector, the next message is handled d
 2. Pi is instructed to produce a response with a `Plan:` header followed by numbered steps.
 3. The server extracts the numbered steps, stores them as a `PlanModeState`, and emits a `tool-PlanWrite` tool card in the chat.
 4. The tool card presents three choices: **Execute**, **Refine**, or **Stay in plan mode**.
-5. The user's choice is delivered to the server via `POST /api/chat/question`. The server resolves the pending promise inside the `questionnaire` tool and the Pi session continues.
+5. The user's choice is delivered to the server via `POST /api/chat/question`. Locally, the server resolves the pending promise inside the `questionnaire` tool and the Pi session continues. On Cloudflare, plan state lives in the user's Durable Object, and the same route delivers the answer to the questionnaire signal parked on that object.
 
 ---
 

@@ -1,10 +1,14 @@
+import { createThinkingToolPart } from "../chat-message-helpers"
+
 import type {
   ChatMessage,
+  ChatMessagePart,
   ChatToolPart,
 } from "@workspace/pi-protocol/chat-types"
 
 type ViewEntry = {
   id: string | number
+  kind?: string
   model?: ReadonlyArray<ViewMessage>
 }
 
@@ -19,7 +23,12 @@ type ViewMessage = {
 
 type ToolSnapshot = {
   name: string
-  state: "input-available" | "output-available" | "output-error"
+  state:
+    | "input-available"
+    | "input-streaming"
+    | "output-available"
+    | "output-error"
+    | "approval-requested"
   input?: unknown
   output?: unknown
 }
@@ -39,12 +48,34 @@ export async function countMessagesFromEntryPages<Cursor>(
   }
 }
 
+export type LiveToolSlot = {
+  callId: string
+  name: string
+  status: "pending" | "running" | "sleeping" | "waiting" | "done"
+  output?: string
+  arguments?: unknown
+}
+
+const PARKED_TOOLS = new Set(["write", "edit", "bash"])
+
 export function messagesFromEntries(
-  entries: ReadonlyArray<ViewEntry>
+  entries: ReadonlyArray<ViewEntry>,
+  options: { thinkingState?: string } = {}
 ): Array<ChatMessage> {
   const messages: Array<ChatMessage> = []
   const toolStarts = new Map<string, number>()
   for (const entry of entries) {
+    if (entry.kind === "pi.compaction") {
+      const summary = textFromContent(entry.model?.[0]?.content)
+      if (summary) {
+        messages.push({
+          id: `compaction-${String(entry.id)}`,
+          role: "assistant",
+          parts: [{ type: "compaction", text: summary }],
+        })
+      }
+      continue
+    }
     const model = entry.model ?? []
     for (const message of model) {
       if (message.role === "user") {
@@ -62,16 +93,27 @@ export function messagesFromEntries(
         continue
       }
       const text = textFromContent(message.content)
+      const thought = thinkingFromContent(message.content)
       const tools = toolCallsFromContent(message.content)
       for (const tool of tools) {
         if (message.timestamp !== undefined)
           toolStarts.set(tool.id, message.timestamp)
       }
-      if (!text && tools.length === 0) continue
+      if (!text && !thought && tools.length === 0) continue
+      const id = `assistant-${String(entry.id)}`
       messages.push({
-        id: `assistant-${String(entry.id)}`,
+        id,
         role: "assistant",
         parts: [
+          ...(thought
+            ? [
+                createThinkingToolPart({
+                  messageId: id,
+                  thought,
+                  state: options.thinkingState ?? "output-available",
+                }),
+              ]
+            : []),
           ...(text ? [{ type: "text" as const, text }] : []),
           ...tools.map((tool) =>
             toolPart({
@@ -86,6 +128,82 @@ export function messagesFromEntries(
     }
   }
   return messages
+}
+
+export function applyLiveToolSlots(
+  messages: Array<ChatMessage>,
+  slots: ReadonlyArray<LiveToolSlot>
+): Array<ChatMessage> {
+  if (slots.length === 0) return messages
+  const next = messages.map((message) => ({
+    ...message,
+    parts: message.parts.map((part) => ({ ...part })),
+  }))
+  for (const slot of slots) {
+    const part = findToolPart(next, slot.callId)
+    const state = liveToolState(slot)
+    if (part) {
+      part.state = state
+      if (state === "approval-requested" || slot.name === "questionnaire") {
+        delete part.output
+      } else if (slot.output) {
+        part.output = slot.output
+      }
+      continue
+    }
+    const created = toolPart({
+      id: slot.callId,
+      name: slot.name,
+      state,
+      input: slot.arguments,
+      output:
+        state === "approval-requested" || slot.name === "questionnaire"
+          ? undefined
+          : slot.output,
+    })
+    let host: (typeof next)[number] | undefined
+    for (let index = next.length - 1; index >= 0; index -= 1) {
+      const message = next[index]
+      if (message.role === "assistant") {
+        host = message
+        break
+      }
+    }
+    if (host) {
+      host.parts = [...host.parts, created]
+      continue
+    }
+    next.push({
+      id: `live-${slot.callId}`,
+      role: "assistant",
+      parts: [created],
+    })
+  }
+  return next
+}
+
+function liveToolState(slot: LiveToolSlot) {
+  if (
+    (slot.status === "sleeping" || slot.status === "waiting") &&
+    PARKED_TOOLS.has(slot.name)
+  ) {
+    return "approval-requested"
+  }
+  if (slot.status === "done") return "output-available"
+  if (slot.status === "running" || slot.status === "pending") {
+    return "input-streaming"
+  }
+  return "input-available"
+}
+
+function findToolPart(messages: Array<ChatMessage>, callId: string) {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const part = messages[index]?.parts.find(
+      (item) => isToolPart(item) && item.toolCallId === callId
+    )
+    if (part && isToolPart(part)) return part
+  }
+  return undefined
 }
 
 function toolPart(tool: ToolSnapshot & { id: string }): ChatToolPart {
@@ -108,9 +226,25 @@ function normalizeDurableToolName(toolName: string) {
       return "Edit"
     case "bash":
       return "Bash"
+    case "questionnaire":
+    case "question":
+      return "Question"
     default:
       return toolName
   }
+}
+
+function thinkingFromContent(content: unknown): string {
+  if (!Array.isArray(content)) return ""
+  return content
+    .map((part) => {
+      if (!part || typeof part !== "object") return ""
+      if (!("type" in part) || part.type !== "thinking") return ""
+      if (!("thinking" in part) || typeof part.thinking !== "string") return ""
+      return part.thinking
+    })
+    .filter((thought) => thought.length > 0)
+    .join("\n\n")
 }
 
 function textFromContent(content: unknown): string {
@@ -150,8 +284,10 @@ function toolCallsFromContent(content: unknown): Array<{
   return calls
 }
 
-function isToolPart(part: ChatMessage["parts"][number]): part is ChatToolPart {
-  return part.type !== "text" && part.type !== "error"
+function isToolPart(part: ChatMessagePart): part is ChatToolPart {
+  return (
+    part.type !== "text" && part.type !== "error" && part.type !== "compaction"
+  )
 }
 
 function applyToolResult(

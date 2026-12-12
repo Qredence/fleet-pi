@@ -13,6 +13,7 @@ import type { QueueState } from "./chat-fetch"
 import type {
   ChatSessionMetadata,
   ChatStreamEvent,
+  ChatUsageSnapshot,
   ChatWorkspaceStatus,
 } from "@workspace/pi-protocol/chat-protocol"
 import type { ChatMessage } from "@workspace/pi-protocol/chat-types"
@@ -21,6 +22,7 @@ export type ChatStreamSnapshot = {
   activityLabel?: string
   messages: Array<ChatMessage>
   planLabel?: string
+  usage?: ChatUsageSnapshot
   queue: QueueState
   sessionMetadata: ChatSessionMetadata
 }
@@ -52,6 +54,16 @@ function workspaceUnavailableLabel(workspace: ChatWorkspaceStatus) {
   }
 }
 
+/** `null` clears the field. A missing field keeps the previous snapshot value. */
+function clearedSnapshotField<T>(
+  value: T | null | undefined,
+  previous: T | undefined
+) {
+  if (value === null) return undefined
+  if (value === undefined) return previous
+  return value
+}
+
 export function applyChatStreamEvent(
   transition: ChatStreamTransition,
   event: ChatStreamEvent
@@ -73,6 +85,8 @@ export function applyChatStreamEvent(
         ...snapshot,
         messages: [...messages.values()],
         activityLabel: event.activityLabel,
+        planLabel: clearedSnapshotField(event.planLabel, snapshot.planLabel),
+        usage: clearedSnapshotField(event.usage, snapshot.usage),
         queue: { steering: event.steering, followUp: event.followUp },
         sessionMetadata: {
           ...snapshot.sessionMetadata,

@@ -105,6 +105,8 @@ export async function discoverHostedMcpTools(
               parameters: unsafe<Record<string, unknown>>(tool.inputSchema),
               // A remote tool can have effects even when its description says read-only.
               replay: "unsafe",
+              // The model loads these through tool_search instead of seeing the full list.
+              deferred: true,
               async execute(args, _api, context): Promise<ToolExecutionResult> {
                 try {
                   const result = await withMcpClient(

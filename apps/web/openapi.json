@@ -253,6 +253,27 @@
           },
           "failure": {
             "type": "string"
+          },
+          "planLabel": {
+            "type": ["string", "null"]
+          },
+          "usage": {
+            "type": ["object", "null"],
+            "properties": {
+              "input": {
+                "type": "number"
+              },
+              "output": {
+                "type": "number"
+              },
+              "totalTokens": {
+                "type": "number"
+              },
+              "cost": {
+                "type": "number"
+              }
+            },
+            "required": ["input", "output", "totalTokens"]
           }
         },
         "required": [

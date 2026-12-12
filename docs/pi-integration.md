@@ -1,6 +1,6 @@
 # Pi server integration
 
-Fleet Pi uses `@earendil-works/pi-coding-agent` as its server-side LLM agent framework. This page explains how the web app creates, manages, and tears down Pi `AgentSessionRuntime` instances, how tools and extensions are wired in, how models are selected, and how Pi JSONL sessions persist across page reloads.
+Local `pnpm dev` uses `@earendil-works/pi-coding-agent`: `AgentSessionRuntime` instances, JSONL sessions, and the tool wiring described below. Hosted Cloudflare chat uses `PiHarness` (`@earendil-works/pi-durable` 1.8) inside the signed-in user's Durable Object. That object's SQLite transcript is the hosted source of truth; the sections below describe the local runtime.
 
 Related pages:
 

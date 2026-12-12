@@ -64,6 +64,12 @@ const CHAT_ROUTE_AUTH_MATRIX: Array<ChatRouteAuthExpectation> = [
     ownershipWhenSessionPresent: true,
   },
   {
+    route: "POST /api/chat/tool-approval",
+    file: "lib/pi/chat-runtime/handlers/tool-approval.ts",
+    hostedAuthRequired: true,
+    ownershipWhenSessionPresent: true,
+  },
+  {
     route: "GET /api/chat/runs",
     file: "lib/pi/chat-runtime/handlers/runs.ts",
     hostedAuthRequired: true,

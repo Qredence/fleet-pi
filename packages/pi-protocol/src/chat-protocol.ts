@@ -210,6 +210,14 @@ type ChatStartEvent = {
   thinkingLevel?: ChatThinkingLevel
 }
 
+/** Token totals from a hosted conversation's `pi.usage` ledger. */
+export type ChatUsageSnapshot = {
+  input: number
+  output: number
+  totalTokens: number
+  cost?: number
+}
+
 /**
  * A single NDJSON frame emitted on the chat turn stream (`POST /api/chat`).
  *
@@ -231,6 +239,10 @@ export type ChatStreamEvent =
       followUp: Array<string>
       activityLabel?: string
       failure?: string
+      /** `null` clears a label the previous snapshot still showed. */
+      planLabel?: string | null
+      /** `null` clears usage the previous snapshot still showed. */
+      usage?: ChatUsageSnapshot | null
     }
   | { type: "delta"; text: string; messageId?: string }
   | { type: "tool"; part: ChatToolPart; messageId?: string }

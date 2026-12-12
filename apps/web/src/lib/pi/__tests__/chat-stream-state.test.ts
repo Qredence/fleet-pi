@@ -190,6 +190,46 @@ describe("chat stream state", () => {
     })
   })
 
+  it("clears usage and the plan label only when the snapshot sends null", () => {
+    const held = applyChatStreamEvent(
+      {
+        assistantId: null,
+        snapshot: {
+          messages: [],
+          planLabel: "Plan ready for review",
+          usage: { input: 3, output: 1, totalTokens: 4 },
+          queue: EMPTY_QUEUE_STATE,
+          sessionMetadata: {},
+        },
+      },
+      {
+        type: "snapshot",
+        sessionId: "durable:4",
+        replace: true,
+        isRunning: false,
+        messages: [],
+        steering: [],
+        followUp: [],
+      }
+    )
+    expect(held.snapshot.planLabel).toBe("Plan ready for review")
+    expect(held.snapshot.usage?.totalTokens).toBe(4)
+
+    const cleared = applyChatStreamEvent(held, {
+      type: "snapshot",
+      sessionId: "durable:4",
+      replace: true,
+      isRunning: false,
+      messages: [],
+      steering: [],
+      followUp: [],
+      planLabel: null,
+      usage: null,
+    })
+    expect(cleared.snapshot.planLabel).toBeUndefined()
+    expect(cleared.snapshot.usage).toBeUndefined()
+  })
+
   it("clears the activity label when a turn finishes", () => {
     const finished = applyChatStreamEvent(
       {

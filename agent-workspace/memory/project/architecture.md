@@ -64,12 +64,12 @@ The retrieval engine utilizes the following TypeScript domain models located in 
 
 ## Key data flows
 
-- Browser chat sends one user message plus session metadata to `/api/chat`; the server resumes or creates a persistent Pi JSONL session and streams normalized events back to the client.
+- Browser chat sends one user message plus session metadata to `/api/chat`. Local development resumes or creates a persistent Pi JSONL session. Hosted Cloudflare chat keeps the transcript in the user's Durable Object. Both stream normalized events back to the client.
 - Pi resources flow from `.pi/settings.json` through Pi resource loading into runtime skills, prompts, extensions, packages, and the Fleet Pi resource browser.
 - Workspace memory flows from `agent-workspace/memory/project/*.md` through `.pi/extensions/lib/workspace-memory-index.ts` into startup context and `workspace_index` summaries.
 - Chat-installed resources flow through `resource_install` into `agent-workspace/pi/*`; executable extensions and package bundles should remain staged unless explicitly activated.
 - Run evidence flows into provenance and artifacts, then should be synthesized into memory, plans, evals, or backlog items when durable learning is justified.
-- When `FLEET_PI_CHAT_DATABASE_URL` is set, Pi session entries, run events, tool executions, and file mutations are mirrored into Neon Postgres tables prefixed with `pi_`. Pi JSONL remains the source of truth; mirror failures must not break chat streaming.
+- When `FLEET_PI_CHAT_DATABASE_URL` is set, local Pi session entries, run events, tool executions, and file mutations are mirrored into Neon Postgres tables prefixed with `pi_`. Local JSONL remains the source of truth for that path; mirror failures must not break chat streaming. Hosted transcripts stay in the Durable Object.
 
 ## Source anchors
 

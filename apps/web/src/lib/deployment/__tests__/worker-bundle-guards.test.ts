@@ -77,4 +77,20 @@ describe("Cloudflare worker bundle guards", () => {
     })
     expect(offenders).toEqual([])
   })
+
+  it("keeps the local AgentSession graph out of hosted chat and commands", () => {
+    const hosted = [
+      join(WEB_SRC, "lib/pi/chat-runtime/handlers/post-chat.ts"),
+      join(WEB_SRC, "routes/api/chat/commands.ts"),
+    ]
+    const offenders = hosted.filter((path) => {
+      const source = readFileSync(path, "utf8")
+      return (
+        /from\s+["']@\/lib\/pi\/handle-chat-turn["']/.test(source) ||
+        /from\s+["']@\/lib\/pi\/runtime\/session-factory["']/.test(source) ||
+        /from\s+["'][^"']*\.pi\//.test(source)
+      )
+    })
+    expect(offenders).toEqual([])
+  })
 })

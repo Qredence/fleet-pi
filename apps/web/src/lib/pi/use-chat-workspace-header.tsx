@@ -3,6 +3,7 @@ import { useNavigate } from "@tanstack/react-router"
 import { resetAnalytics } from "@/lib/analytics/posthog"
 import { signOut, useOptionalUser } from "@/lib/auth/use-auth"
 import { clearBrowserChatSessions } from "@/lib/pi/use-chat-storage"
+import { UsageHoverCard } from "@workspace/hax-design/components/fleet-pi/chat/usage-hover-card"
 import {
   AccountMenu,
   SessionControls,
@@ -12,6 +13,7 @@ import { RightPanelLauncherFromContext } from "@workspace/hax-design/components/
 import type {
   ChatSessionInfo,
   ChatSessionMetadata,
+  ChatUsageSnapshot,
 } from "@workspace/pi-protocol/chat-protocol"
 
 type UseChatWorkspaceHeaderOptions = {
@@ -23,6 +25,8 @@ type UseChatWorkspaceHeaderOptions = {
   onNewSession: () => void
   onResumeSession: (metadata: ChatSessionMetadata) => void
   onOpenSettings: () => void
+  usage?: ChatUsageSnapshot
+  contextWindow?: number
 }
 
 export function useChatWorkspaceHeader({
@@ -34,6 +38,8 @@ export function useChatWorkspaceHeader({
   onNewSession,
   onResumeSession,
   onOpenSettings,
+  usage,
+  contextWindow,
 }: UseChatWorkspaceHeaderOptions) {
   const navigate = useNavigate()
   const user = useOptionalUser()
@@ -53,15 +59,20 @@ export function useChatWorkspaceHeader({
       />
     ),
     center: (
-      <SessionControls
-        activeSessionId={activeSessionId}
-        activeSessionLabel={activeSessionLabel}
-        forkDisabled={forkDisabled}
-        sessions={sessions}
-        onForkSession={onForkSession}
-        onNewSession={onNewSession}
-        onResumeSession={onResumeSession}
-      />
+      <div className="flex items-center gap-2">
+        <SessionControls
+          activeSessionId={activeSessionId}
+          activeSessionLabel={activeSessionLabel}
+          forkDisabled={forkDisabled}
+          sessions={sessions}
+          onForkSession={onForkSession}
+          onNewSession={onNewSession}
+          onResumeSession={onResumeSession}
+        />
+        {usage ? (
+          <UsageHoverCard usage={usage} contextWindow={contextWindow} />
+        ) : null}
+      </div>
     ),
     right: <RightPanelLauncherFromContext />,
   }

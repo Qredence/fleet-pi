@@ -13,6 +13,7 @@ function hostedModes(name: string): ReadonlyArray<ChatMode> | undefined {
   switch (name) {
     case "read":
     case "search":
+    case "questionnaire":
       return ["agent", "plan", "harness"]
     case "write":
     case "edit":

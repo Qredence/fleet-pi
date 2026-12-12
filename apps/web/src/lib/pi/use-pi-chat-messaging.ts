@@ -25,6 +25,7 @@ import type {
   ChatRequest,
   ChatSessionMetadata,
   ChatStreamEvent,
+  ChatUsageSnapshot,
 } from "@workspace/pi-protocol/chat-protocol"
 import type { ChatMessage, ChatStatus } from "@workspace/pi-protocol/chat-types"
 import type { MutableRefObject } from "react"
@@ -35,6 +36,7 @@ type PiChatMessagingRefs = {
   activityLabelRef: MutableRefObject<string | undefined>
   messagesRef: MutableRefObject<Array<ChatMessage>>
   planLabelRef: MutableRefObject<string | undefined>
+  usageRef: MutableRefObject<ChatUsageSnapshot | undefined>
   queueRef: MutableRefObject<QueueState>
   sessionMetadataRef: MutableRefObject<ChatSessionMetadata>
 }
@@ -47,6 +49,7 @@ export type UsePiChatMessagingOptions = PiChatMessagingRefs &
     model: ChatModelSelection | undefined
     recoverFromForbiddenSession: () => Promise<void>
     refreshSessions: () => Promise<void>
+    setUsageSynced: (usage: ChatUsageSnapshot | undefined) => void
     status: ChatStatus
     steeringMode?: string
   }
@@ -61,6 +64,7 @@ export function usePiChatMessaging({
   mode,
   model,
   planLabelRef,
+  usageRef,
   queueRef,
   recoverFromForbiddenSession,
   refreshSessions,
@@ -69,6 +73,7 @@ export function usePiChatMessaging({
   setError,
   setMessagesSynced,
   setPlanLabelSynced,
+  setUsageSynced,
   setQueueSynced,
   setSessionMetadataSynced,
   setStatus,
@@ -88,6 +93,7 @@ export function usePiChatMessaging({
             activityLabel: activityLabelRef.current,
             messages: messagesRef.current,
             planLabel: planLabelRef.current,
+            usage: usageRef.current,
             queue: queueRef.current,
             sessionMetadata: sessionMetadataRef.current,
           },
@@ -101,6 +107,7 @@ export function usePiChatMessaging({
       setQueueSynced(next.snapshot.queue)
       setActivityLabelSynced(next.snapshot.activityLabel)
       setPlanLabelSynced(next.snapshot.planLabel)
+      setUsageSynced(next.snapshot.usage)
 
       if (event.type === "start") {
         setStatus("streaming")
@@ -122,6 +129,7 @@ export function usePiChatMessaging({
       activityLabelRef,
       messagesRef,
       planLabelRef,
+      usageRef,
       queueRef,
       refreshSessions,
       sessionMetadataRef,
@@ -129,6 +137,7 @@ export function usePiChatMessaging({
       setError,
       setMessagesSynced,
       setPlanLabelSynced,
+      setUsageSynced,
       setQueueSynced,
       setSessionMetadataSynced,
       setStatus,

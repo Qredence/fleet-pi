@@ -52,6 +52,11 @@ export type ChatClient = {
   answerQuestion: (
     request: ChatQuestionAnswerRequest
   ) => Promise<ChatQuestionAnswerResponse>
+  decideToolApproval: (request: {
+    sessionId: string
+    callId: string
+    decision: "approve" | "reject"
+  }) => Promise<{ ok: boolean; message?: string }>
   createSession: (signal?: AbortSignal) => Promise<ChatSessionResponse>
   deleteSession: (metadata: ChatSessionMetadata) => Promise<void>
   getModels: (options?: {
@@ -110,6 +115,17 @@ export const chatClient: ChatClient = {
     return fetchValidatedJson(
       "/api/chat/question",
       ChatQuestionAnswerResponseSchema,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(request),
+      }
+    )
+  },
+
+  async decideToolApproval(request) {
+    return fetchJson<{ ok: boolean; message?: string }>(
+      "/api/chat/tool-approval",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
