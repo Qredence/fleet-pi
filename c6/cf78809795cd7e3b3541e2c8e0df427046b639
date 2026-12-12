@@ -1,0 +1,29 @@
+packages/hax-design/src/components/agent-elements/question/question-tool.tsx
+  s_f7127b31e59de3::t_d9cf91b0b65e89 258-259
+  s_f7127b31e59de3::t_7a15f77d5ac610 138-147,158-159,164
+  s_f7127b31e59de3::t_61a545818517b5 100-115
+  s_f7127b31e59de3::t_2c1332416071d5 261-265
+  s_f7127b31e59de3::t_1581572a84f033 42-55,77-98
+  s_f7127b31e59de3::t_3ed05f142ed591 204-207,219-237
+  s_f7127b31e59de3::t_855ce707b3544c 240-249,254,269
+  s_f7127b31e59de3::t_23ac3e6e6c1d24 99
+packages/hax-design/src/components/agent-elements/question/__tests__/question-tool.test.tsx
+  s_f7127b31e59de3::t_2c1332416071d5 137-139
+  s_f7127b31e59de3::t_4ff0373e051642 43-136,140-171
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c6cf78809795cd7e3b3541e2c8e0df427046b639",
+  "prompts": {},
+  "sessions": {
+    "s_f7127b31e59de3": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "76d93297-05b3-4a3d-a6ab-135b0de515e1",
+        "model": "headless"
+      },
+      "human_author": "Zachary BENSALEM <zachary@qredence.ai>"
+    }
+  }
+}
