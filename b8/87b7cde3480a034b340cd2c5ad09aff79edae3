@@ -1,0 +1,53 @@
+packages/hax-design/src/components/agent-elements/message-turns.tsx
+  s_f7127b31e59de3::t_44a8a60c3c99aa 8
+  s_f7127b31e59de3::t_d11d54c39013d6 316
+  s_f7127b31e59de3::t_4789bb7f1f4375 5
+packages/hax-design/src/components/agent-elements/question/question-tool.tsx
+  s_f7127b31e59de3::t_1313bc016e975a 238
+  s_f7127b31e59de3::t_44a8a60c3c99aa 78-79,116-117
+  s_f7127b31e59de3::t_ba1e4094999b2e 12-14
+  s_f7127b31e59de3::t_a1f68aab8f218b 164
+  s_f7127b31e59de3::t_fa1861bc56d6c3 111-115
+  s_f7127b31e59de3::t_91c27f9d5d2d98 172-178,180
+  s_f7127b31e59de3::t_02c39b182aea29 171
+  s_f7127b31e59de3::t_2caf2e1ac52519 168,170
+  s_f7127b31e59de3::t_ad25a0a459a996 42-77,80-84
+  s_f7127b31e59de3::t_4a7df4f481580f 179,182
+  s_f7127b31e59de3::t_c47e497ba52064 144-145,147
+  s_f7127b31e59de3::t_7a82d800700438 260
+  s_f7127b31e59de3::t_c951f0a61238b4 15-17,23,34
+  s_f7127b31e59de3::t_665ddfbd4e3943 85-98,101-106
+packages/hax-design/src/components/agent-elements/__tests__/activity-trace.test.tsx
+  s_f7127b31e59de3::t_1ad24e997eecde 40-57,59-60
+  s_f7127b31e59de3::t_824e74385acf9b 58
+  s_f7127b31e59de3::t_c5bf8a3f69d84e 4
+packages/hax-design/src/components/agent-elements/reasoning.tsx
+  s_f7127b31e59de3::t_13078b8d87ded0 1-56
+packages/hax-design/src/components/agent-elements/activity-trace.tsx
+  s_f7127b31e59de3::t_44a8a60c3c99aa 156
+  s_f7127b31e59de3::t_aee3b74ed989dd 191
+  s_f7127b31e59de3::t_f6772c94ecaf92 138-147,149-155,157-165
+packages/hax-design/src/components/agent-elements/__tests__/reasoning.test.tsx
+  s_f7127b31e59de3::t_5f8f52539879b0 34-35
+  s_f7127b31e59de3::t_6f7ffd51beeec4 1-18,21-33,36-37
+  s_f7127b31e59de3::t_5b8311600cc044 19-20
+packages/hax-design/src/components/agent-elements/question/__tests__/question-tool.test.tsx
+  s_f7127b31e59de3::t_68f53eaba47eec 1-12,14-43
+  s_f7127b31e59de3::t_c7861822be48a3 13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b887b7cde3480a034b340cd2c5ad09aff79edae3",
+  "prompts": {},
+  "sessions": {
+    "s_f7127b31e59de3": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "76d93297-05b3-4a3d-a6ab-135b0de515e1",
+        "model": "headless"
+      },
+      "human_author": "Zachary BENSALEM <zachary@qredence.ai>"
+    }
+  }
+}
