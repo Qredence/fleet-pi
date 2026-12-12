@@ -1,0 +1,21 @@
+packages/hax-design/src/components/agent-elements/message-turns.tsx
+  s_f7127b31e59de3::t_6840eb6127f9de 455-456
+  s_f7127b31e59de3::t_4586d41f6e2aef 243,248
+  s_f7127b31e59de3::t_c3321bea923b6d 349,351-352
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5ea73a6c554db9e381371bcf2ed68dd3dd9e4ec2",
+  "prompts": {},
+  "sessions": {
+    "s_f7127b31e59de3": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "76d93297-05b3-4a3d-a6ab-135b0de515e1",
+        "model": "headless"
+      },
+      "human_author": "Zachary BENSALEM <zachary@qredence.ai>"
+    }
+  }
+}
