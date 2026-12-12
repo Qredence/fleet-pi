@@ -1,0 +1,19 @@
+packages/hax-design/src/components/agent-elements/question/__tests__/question-tool.test.tsx
+  s_f7127b31e59de3::t_1adf777111e7d4 6-41,44-50,58-67,73-78,83-92,95-101,103-113,119-121
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3c55f5da2dc01beb0d0db084de9ebd8f70c761a4",
+  "prompts": {},
+  "sessions": {
+    "s_f7127b31e59de3": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "76d93297-05b3-4a3d-a6ab-135b0de515e1",
+        "model": "headless"
+      },
+      "human_author": "Zachary BENSALEM <zachary@qredence.ai>"
+    }
+  }
+}
