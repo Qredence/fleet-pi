@@ -1,0 +1,23 @@
+packages/hax-design/src/components/agent-elements/activity-trace.tsx
+  s_f7127b31e59de3::t_1839e6026ee663 22
+packages/hax-design/src/components/agent-elements/reasoning.tsx
+  s_f7127b31e59de3::t_0d5ca12129561b 12-13
+packages/hax-design/src/components/agent-elements/utils/chat-message-parts.ts
+  s_f7127b31e59de3::t_a91236cac02e5b 24-30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "323859836ffaa2ed2c7740848853e7fb55202520",
+  "prompts": {},
+  "sessions": {
+    "s_f7127b31e59de3": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "76d93297-05b3-4a3d-a6ab-135b0de515e1",
+        "model": "headless"
+      },
+      "human_author": "Zachary BENSALEM <zachary@qredence.ai>"
+    }
+  }
+}
