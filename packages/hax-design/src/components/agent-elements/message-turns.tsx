@@ -2,9 +2,10 @@ import React, { memo, useMemo } from "react"
 
 import { Marker, MarkerContent } from "../marker"
 
-import { ActivityTrace, ApprovalItem, ThinkingTrace } from "./activity-trace"
+import { ActivityTrace, ApprovalItem } from "./activity-trace"
 import { ErrorMessage } from "./error-message"
 import { MessageToolbar, formatTimestamp } from "./message-toolbar"
+import { Reasoning } from "./reasoning"
 import {
   getTextFromParts,
   isErrorPart,
@@ -312,7 +313,7 @@ export function buildAssistantElements(
       if (part.type === "tool-Thinking") {
         endActivity()
         elems.push(
-          <ThinkingTrace
+          <Reasoning
             key={part.toolCallId ?? `${messageId}-thinking-${i}`}
             part={part}
           />

@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it } from "vitest"
 
-import { ApprovalItem } from "../activity-trace"
+import { ActivityTrace, ApprovalItem } from "../activity-trace"
 
 describe("ApprovalItem", () => {
   it("shows the write contents while approval is pending", () => {
@@ -35,5 +35,26 @@ describe("ApprovalItem", () => {
       />
     )
     expect(html).toContain("alpha → omega")
+  })
+})
+
+describe("ActivityTrace", () => {
+  it("shows a settled read path on a tool row", () => {
+    const html = renderToStaticMarkup(
+      <ActivityTrace
+        parts={[
+          {
+            type: "tool-Read",
+            toolCallId: "read-1",
+            state: "output-available",
+            input: { path: "README.md" },
+            output: "# Agent Workspace",
+          },
+        ]}
+        ToolRendererComponent={() => null}
+      />
+    )
+    expect(html).toContain("Read README.md")
+    expect(html).toContain('aria-expanded="false"')
   })
 })

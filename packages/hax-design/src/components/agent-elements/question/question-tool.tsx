@@ -9,12 +9,18 @@ import { QuestionPrompt } from "./question-prompt"
 
 import type { QuestionAnswer, QuestionConfig } from "./question-prompt"
 
+type RawQuestion = Omit<QuestionConfig, "kind" | "title"> & {
+  kind?: QuestionConfig["kind"]
+  title?: string
+  prompt?: string
+}
+
 export type QuestionToolPart = {
   type: string
   toolCallId?: string
   state?: string
   input?: {
-    questions: Array<QuestionConfig>
+    questions: Array<RawQuestion>
     questionIndex?: number
     totalQuestions?: number
     onPreviousQuestion?: () => void
@@ -25,9 +31,7 @@ export type QuestionToolPart = {
     allowSkip?: boolean
     onSubmitAnswer?: (answer: QuestionAnswer) => void
   }
-  output?: {
-    answer?: QuestionAnswer
-  }
+  output?: unknown
 }
 
 export type QuestionToolProps = {
@@ -35,17 +39,82 @@ export type QuestionToolProps = {
   chatStatus?: string
 }
 
-function formatAnswer(answer: QuestionAnswer) {
+function isQuestionAnswer(value: unknown): value is QuestionAnswer {
+  if (!value || typeof value !== "object") return false
+  const kind: unknown = Reflect.get(value, "kind")
+  return (
+    kind === "single" || kind === "multi" || kind === "text" || kind === "skip"
+  )
+}
+
+function readStoredAnswer(output: unknown): QuestionAnswer | undefined {
+  if (typeof output === "string") {
+    try {
+      return readStoredAnswer(JSON.parse(output) as unknown)
+    } catch {
+      return undefined
+    }
+  }
+  if (!output || typeof output !== "object") return undefined
+  if (isQuestionAnswer(output)) return output
+  if (Object.hasOwn(output, "answer")) {
+    return readStoredAnswer(Reflect.get(output, "answer"))
+  }
+  return undefined
+}
+
+function normalizeQuestions(
+  raw: Array<RawQuestion> | undefined
+): Array<QuestionConfig> {
+  return (raw ?? []).map((question) => {
+    const options = question.options?.map((option) => ({
+      ...option,
+      id: option.id ?? option.value ?? option.label,
+      label: option.label || option.value || option.id || "",
+    }))
+    return {
+      ...question,
+      title: question.title || question.prompt || "",
+      kind:
+        question.kind ?? (options && options.length > 0 ? "single" : "text"),
+      options,
+    }
+  })
+}
+
+function optionLabel(questions: Array<QuestionConfig>, id: string) {
+  for (const question of questions) {
+    const option = question.options?.find(
+      (item) => (item.id ?? item.value ?? item.label) === id
+    )
+    if (option) return option.label
+  }
+  return id
+}
+
+function formatAnswer(
+  answer: QuestionAnswer,
+  questions: Array<QuestionConfig>
+) {
   if (answer.kind === "skip") return "Skipped"
   if (answer.kind === "text") return answer.text || "Answered"
-  const ids = answer.selectedIds?.length ? answer.selectedIds.join(", ") : ""
-  if (answer.text) return ids ? `${ids} (${answer.text})` : answer.text
-  return ids || "Answered"
+  const labels = (answer.selectedIds ?? [])
+    .map((id) => optionLabel(questions, id))
+    .filter(Boolean)
+    .join(", ")
+  if (answer.text) return labels ? `${labels} (${answer.text})` : answer.text
+  return labels || "Answered"
 }
 
 export function QuestionTool({ part }: QuestionToolProps) {
   const [localIndex, setLocalIndex] = useState(part.input?.questionIndex ?? 1)
-  const questions: Array<QuestionConfig> = part.input?.questions ?? []
+  const questions = useMemo(
+    () => normalizeQuestions(part.input?.questions),
+    [part.input?.questions]
+  )
+  const outputAnswer = readStoredAnswer(part.output)
+  const settled =
+    part.state === "output-available" || part.state === "output-error"
   const totalQuestions = part.input?.totalQuestions ?? questions.length
   const isControlled = typeof part.input?.questionIndex === "number"
   const questionIndex = isControlled
@@ -70,12 +139,12 @@ export function QuestionTool({ part }: QuestionToolProps) {
     setLocalIndex(part.input?.questionIndex ?? 1)
   }, [part.toolCallId])
 
-  const outputAnswer = part.output?.answer
   const answeredCount = Object.keys(localAnswers).length
   const isComplete =
-    totalQuestions === 1
+    settled ||
+    (totalQuestions === 1
       ? !!outputAnswer || answeredCount >= 1
-      : totalQuestions > 0 && answeredCount >= totalQuestions
+      : totalQuestions > 0 && answeredCount >= totalQuestions)
   const showNavigation = totalQuestions > 1 && !isComplete
   const canGoPrev = clampedIndex > 1
   const canGoNext = clampedIndex < totalQuestions
@@ -92,17 +161,25 @@ export function QuestionTool({ part }: QuestionToolProps) {
       return summaryAnswers
         .map(
           (item) =>
-            `${item.index}: ${item.answer ? formatAnswer(item.answer) : "Pending"}`
+            `${item.index}: ${item.answer ? formatAnswer(item.answer, questions) : "Pending"}`
         )
         .join(" • ")
     }
-    if (outputAnswer) return formatAnswer(outputAnswer)
+    if (outputAnswer) return formatAnswer(outputAnswer, questions)
     if (localAnswers[clampedIndex])
-      return formatAnswer(localAnswers[clampedIndex])
-    return "Pending"
-  }, [isComplete, summaryAnswers, outputAnswer, localAnswers, clampedIndex])
+      return formatAnswer(localAnswers[clampedIndex], questions)
+    return settled ? "Answered" : "Pending"
+  }, [
+    isComplete,
+    summaryAnswers,
+    outputAnswer,
+    localAnswers,
+    clampedIndex,
+    questions,
+    settled,
+  ])
 
-  if (!question) return null
+  if (!isComplete && !question) return null
 
   const goPrev = () => {
     if (!canGoPrev) return
@@ -158,7 +235,7 @@ export function QuestionTool({ part }: QuestionToolProps) {
         <div className="bg-background px-3 py-2 text-xs text-an-tool-color-muted">
           {summaryText}
         </div>
-      ) : (
+      ) : question ? (
         <QuestionPrompt
           key={`${clampedIndex}-${question.title}`}
           questions={questions}
@@ -180,7 +257,7 @@ export function QuestionTool({ part }: QuestionToolProps) {
             }
           }}
         />
-      )}
+      ) : null}
     </div>
   )
 }
