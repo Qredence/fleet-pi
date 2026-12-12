@@ -1,0 +1,334 @@
+apps/web/src/lib/pi/durable/durable-events.ts
+  s_21e8851e3cc31b::t_416309c05e5bab 207,237-249
+  s_21e8851e3cc31b::t_c7271c46aff0b0 164-166,168-171
+  s_21e8851e3cc31b::t_0157c09fc01897 287
+  s_21e8851e3cc31b::t_23f53102d98254 96,102-103,105,108-116,133-163,172-206
+  s_21e8851e3cc31b::t_d5a06353041152 51-60,62-63,68-78
+  s_21e8851e3cc31b::t_46cc6aa0e3154b 1-2,5,11
+  s_21e8851e3cc31b::t_4daaab88b8cc81 288-290
+  s_21e8851e3cc31b::t_8228bfdbdef6ad 167
+  s_21e8851e3cc31b::t_264ebbedf3bfbb 26-31
+  s_21e8851e3cc31b::t_02bc7bba1182ab 229-231
+  s_21e8851e3cc31b::t_df0cb5739725a1 208
+apps/web/src/routes/api/workspace/__tests__/daytona-403.test.ts
+  s_21e8851e3cc31b::t_64e6904e2f3c87 179,183-184,186
+apps/web/src/lib/pi/durable/__tests__/hosted-tool-gate.test.ts
+  s_21e8851e3cc31b::t_4daaab88b8cc81 28-30,100-102,115-117
+  s_21e8851e3cc31b::t_4bc7f382a9d9e1 70
+  s_21e8851e3cc31b::t_281f1bed92ffe8 27
+  s_21e8851e3cc31b::t_ef33ff39f37fd3 1-26,31-34,36-69,71-99,103-114,118-119
+  s_21e8851e3cc31b::t_e86acc6754d971 35
+apps/web/src/lib/pi/durable/hosted-plan-decision.ts
+  s_21e8851e3cc31b::t_004db8d749748a 1-65
+apps/web/src/routes/api/chat/tool-approval.ts
+  s_21e8851e3cc31b::t_c5b48872de9d1b 1-11
+packages/hax-design/src/components/agent-elements/tool-approval-context.tsx
+  s_21e8851e3cc31b::t_dc7d4f263fdcf7 1-2,5-18,20-30
+  s_21e8851e3cc31b::t_1e1965a4bdd75f 19
+  s_21e8851e3cc31b::t_b2ec37db722e9a 3-4
+CHANGELOG.md
+  s_21e8851e3cc31b::t_d2a862a070f8f0 36
+  s_21e8851e3cc31b::t_c03be51ee673ab 9-12
+  s_21e8851e3cc31b::t_b3e8da8cf6ff88 29-30
+  s_21e8851e3cc31b::t_2cd9e66e1a68ee 49-50
+apps/web/openapi.json
+  s_21e8851e3cc31b::t_254fe51068d0a5 256-257,259-260,262-276
+  s_21e8851e3cc31b::t_74c7d9ec8007fa 258,261
+apps/web/src/lib/pi/durable/hosted-tool-gate.ts
+  s_21e8851e3cc31b::t_254691fe232782 109
+  s_21e8851e3cc31b::t_8f25dea2749d76 117
+  s_21e8851e3cc31b::t_15143b808fa475 169,180
+  s_21e8851e3cc31b::t_018e310ec8fdd1 101
+  s_21e8851e3cc31b::t_927428896a53c4 1-7,13-26,31-47,49-100,102-104,106-108,110-116,118-119,125-168,170-179,181-186
+  s_21e8851e3cc31b::t_fb7fd09e9cdd2b 48
+  s_21e8851e3cc31b::t_4daaab88b8cc81 8-12,27-30,105,120-124
+apps/web/src/lib/pi/chat-panel.tsx
+  s_21e8851e3cc31b::t_af990887a9e4e4 44,47
+  s_21e8851e3cc31b::t_ffca4cac4efcd4 1
+  s_21e8851e3cc31b::t_4daaab88b8cc81 48-72,77-79
+  s_21e8851e3cc31b::t_a7e684bccc47af 73,76,80-82
+  s_21e8851e3cc31b::t_64e06afcc8880d 25-28
+apps/web/src/lib/pi/chat-stream-state.ts
+  s_21e8851e3cc31b::t_734c2624e15b7b 88-89
+  s_21e8851e3cc31b::t_9a844c2527729f 25
+  s_21e8851e3cc31b::t_95e7a2d5b916be 16
+  s_21e8851e3cc31b::t_166f5d17617b1c 57-66
+apps/web/src/routes/index.tsx
+  s_21e8851e3cc31b::t_5cf021c944d16a 183-184
+  s_21e8851e3cc31b::t_49e1378ec558dc 335-336
+  s_21e8851e3cc31b::t_4daaab88b8cc81 328-330
+  s_21e8851e3cc31b::t_7c4b2e236d1b30 418-420
+docs/pi-integration.md
+  s_21e8851e3cc31b::t_5a9f04caadae74 3
+apps/web/src/lib/pi/durable/durable-mcp.ts
+  s_21e8851e3cc31b::t_b1ca0c6191774e 108-109
+apps/web/src/lib/pi/__tests__/use-pi-chat-messaging.test.ts
+  s_21e8851e3cc31b::t_19847f5da88c04 56
+  s_21e8851e3cc31b::t_32428d26c2bbd2 65
+packages/hax-design/src/components/hover-card.tsx
+  s_21e8851e3cc31b::t_b7ef929e7e286d 3
+  s_21e8851e3cc31b::t_9e353c4e507360 1,4-49
+  s_21e8851e3cc31b::t_4daaab88b8cc81 2
+packages/pi-protocol/src/chat-protocol.ts
+  s_21e8851e3cc31b::t_a8c56547112cb1 242-245
+  s_21e8851e3cc31b::t_0b8e2fbc0985e8 213-220
+agent-workspace/memory/project/known-issues.md
+  s_21e8851e3cc31b::t_6f6c755a4260d7 202
+apps/web/src/lib/pi/durable/__tests__/hosted-harness.test.ts
+  s_21e8851e3cc31b::t_7f7b6af98760be 5-8
+  s_21e8851e3cc31b::t_98c8bcc8b0eff9 2
+  s_21e8851e3cc31b::t_5dcfc7ee67a297 17-21
+  s_21e8851e3cc31b::t_47bb24d371d888 14-16,22-27
+  s_21e8851e3cc31b::t_687e379802548c 59,65
+  s_21e8851e3cc31b::t_c6f8bb8523d905 1
+  s_21e8851e3cc31b::t_16d87858a9c0c0 45
+  s_21e8851e3cc31b::t_80b8300865322d 48-58,60-64,66-74
+packages/hax-design/src/components/agent-elements/activity-trace.tsx
+  s_21e8851e3cc31b::t_65a5ccc9b93f17 24,119,128,138,142,171,175-177,179,183-184,186,210-218
+  s_21e8851e3cc31b::t_03743af9001cc1 140-141
+  s_21e8851e3cc31b::t_ab930e0dcbe767 45-80,86-90
+  s_21e8851e3cc31b::t_4daaab88b8cc81 20,199-204
+  s_21e8851e3cc31b::t_813ddcb3a54e0c 81-85
+  s_21e8851e3cc31b::t_ebaffbe81993ba 30-37,41
+  s_21e8851e3cc31b::t_edc833680e86f8 104,109-111
+  s_21e8851e3cc31b::t_6d6c76ed0b8f0f 1-19,21-23,25-29,38-40,42-44,91-103,105-108,112-118,120-127,129-137,139,143-170,172-174,178,180-182,185,187-198,205-209,219-220
+apps/web/src/lib/pi/chat-client.ts
+  s_21e8851e3cc31b::t_cb329f2020e519 55-59
+  s_21e8851e3cc31b::t_0c0532bedd3bcb 126-136
+packages/hax-design/src/components/agent-elements/__tests__/activity-trace.test.tsx
+  s_21e8851e3cc31b::t_1347b6d074361d 1-39
+packages/hax-design/src/components/agent-elements/tools/bash-tool.tsx
+  s_21e8851e3cc31b::t_4daaab88b8cc81 105
+packages/hax-design/src/components/trace.tsx
+  s_21e8851e3cc31b::t_ea73c883da4bf5 2,5-9,11-122,124-162
+  s_21e8851e3cc31b::t_f865780d07f914 4,10
+  s_21e8851e3cc31b::t_4daaab88b8cc81 1,3,123
+apps/web/src/routes/api/chat/commands.ts
+  s_21e8851e3cc31b::t_4daaab88b8cc81 16-19
+  s_21e8851e3cc31b::t_cbf6d63f9956ac 5,10-15,29-30
+packages/hax-design/src/components/agent-elements/message-turns.tsx
+  s_21e8851e3cc31b::t_0054063f1ac7bc 5
+  s_21e8851e3cc31b::t_4daaab88b8cc81 3-4,315-318
+  s_21e8851e3cc31b::t_5fba303057b0ed 390-411
+  s_21e8851e3cc31b::t_6db0f472d730f6 271-281,291
+  s_21e8851e3cc31b::t_f962d554a5160b 283
+  s_21e8851e3cc31b::t_442cb4434fd70f 367-368
+  s_21e8851e3cc31b::t_9031aa6832caa6 312-314,319-341,343
+  s_21e8851e3cc31b::t_ef1c78f7e80702 240-261
+apps/web/src/lib/pi/durable/hosted-signals.ts
+  s_21e8851e3cc31b::t_f0d57a9afe6fcf 1-21
+packages/hax-design/src/lib/pi/chat-helpers.ts
+  s_21e8851e3cc31b::t_5b957852015f0c 48
+  s_21e8851e3cc31b::t_5cf23290a30fef 15
+apps/web/src/lib/pi/use-pi-chat-messaging.ts
+  s_21e8851e3cc31b::t_cbb6a0b91ad6a1 39
+  s_21e8851e3cc31b::t_6e906e2c666305 132
+  s_21e8851e3cc31b::t_f0fa3699c60a51 76
+  s_21e8851e3cc31b::t_598c867989f22e 140
+  s_21e8851e3cc31b::t_ed50d8fb56877d 96
+  s_21e8851e3cc31b::t_50399f00db6203 52
+  s_21e8851e3cc31b::t_8a5875bf74b060 28
+  s_21e8851e3cc31b::t_b44f5b08585d54 67
+  s_21e8851e3cc31b::t_4ebc5628ac4c12 110
+apps/web/src/lib/pi/durable/__tests__/hosted-commands.test.ts
+  s_21e8851e3cc31b::t_4daaab88b8cc81 33-37,39
+  s_21e8851e3cc31b::t_84feddf8f746a8 1-32,38
+apps/web/src/lib/pi/durable/hosted-coding-tools.ts
+  s_21e8851e3cc31b::t_4daaab88b8cc81 70-72,193-194,235-239
+  s_21e8851e3cc31b::t_70d6b45f1b77df 1-47,59-69,73-192,195-234,240-251
+  s_21e8851e3cc31b::t_f1b9094c263cc7 48-58
+apps/web/src/lib/pi/durable/__tests__/hosted-plan-decision.test.ts
+  s_21e8851e3cc31b::t_5dcfc7ee67a297 53
+  s_21e8851e3cc31b::t_42c0fa24757045 1-52
+apps/web/src/lib/deployment/__tests__/worker-bundle-guards.test.ts
+  s_21e8851e3cc31b::t_a947cdbe9d14da 80-95
+apps/web/src/lib/pi/use-pi-chat.ts
+  s_21e8851e3cc31b::t_0a91b5807b0068 489-491,495-517
+  s_21e8851e3cc31b::t_bcc4a5e54aa9dd 185
+  s_21e8851e3cc31b::t_4f84152aab41df 28
+  s_21e8851e3cc31b::t_2bfb60960dda51 194
+  s_21e8851e3cc31b::t_4daaab88b8cc81 246,249-250
+  s_21e8851e3cc31b::t_067bb2d0bed2a4 573-585
+  s_21e8851e3cc31b::t_8168e73c431a11 49-66,68-70
+  s_21e8851e3cc31b::t_02ba36783c24c5 251
+  s_21e8851e3cc31b::t_d17fe8c48272a0 339
+  s_21e8851e3cc31b::t_b82773a83921ce 71-117
+  s_21e8851e3cc31b::t_a7cf1ce839c216 247-248
+  s_21e8851e3cc31b::t_be8bd951e88640 492
+  s_21e8851e3cc31b::t_e243d98ac158cd 48,67
+  s_21e8851e3cc31b::t_071cf1cc88f16e 348
+  s_21e8851e3cc31b::t_93297432ed711c 410
+  s_21e8851e3cc31b::t_320470f82b30f2 461
+  s_21e8851e3cc31b::t_5200a611f6640b 536
+  s_21e8851e3cc31b::t_f8cf95700cd0a6 603
+  s_21e8851e3cc31b::t_59f4be8d0d4952 607-608
+  s_21e8851e3cc31b::t_a661cdb91e6190 493-494
+  s_21e8851e3cc31b::t_01966f6bdbf211 560
+  s_21e8851e3cc31b::t_2bd9ba66f8f9bb 604-606
+  s_21e8851e3cc31b::t_61eb8fe7fd6c93 118-155
+  s_21e8851e3cc31b::t_31635514423ccf 564-571
+apps/web/src/lib/pi/durable/hosted-tool-registry.ts
+  s_21e8851e3cc31b::t_64d2844f059460 16
+agent-workspace/memory/project/architecture.md
+  s_21e8851e3cc31b::t_e7c16e268d8f08 67
+  s_21e8851e3cc31b::t_1d3d86abb86bc3 72
+packages/hax-design/package.json
+  s_21e8851e3cc31b::t_9e353c4e507360 25,34
+packages/hax-design/src/components/code-block.tsx
+  s_21e8851e3cc31b::t_ea73c883da4bf5 1,6,8-97,99-122,124-242
+  s_21e8851e3cc31b::t_c7e097614b342b 5,7
+  s_21e8851e3cc31b::t_023bc14256a25a 98
+  s_21e8851e3cc31b::t_4daaab88b8cc81 2-4,123
+apps/web/src/lib/pi/durable/hosted-agent-turn.ts
+  s_21e8851e3cc31b::t_b05650ecf6fa83 26
+  s_21e8851e3cc31b::t_45be818a080291 14
+  s_21e8851e3cc31b::t_f710c9bf2240cc 69,80
+  s_21e8851e3cc31b::t_9857794375b531 169-184,199-204
+  s_21e8851e3cc31b::t_4daaab88b8cc81 185-198
+packages/hax-design/src/lib/highlighter.tsx
+  s_21e8851e3cc31b::t_ea73c883da4bf5 1-52,54,59-114,116,118
+  s_21e8851e3cc31b::t_e24e1b6bf3702a 53,55-58
+  s_21e8851e3cc31b::t_e7e483d5928007 115,117
+packages/hax-design/src/components/agent-elements/__tests__/message-turns.test.tsx
+  s_21e8851e3cc31b::t_0e637d925f06da 140
+  s_21e8851e3cc31b::t_9a9b9efa20638f 162-163
+  s_21e8851e3cc31b::t_b81a1267ec356a 43
+  s_21e8851e3cc31b::t_f7a5228e0d9d26 183
+  s_21e8851e3cc31b::t_167a810eaf442d 97-99
+  s_21e8851e3cc31b::t_3aae82a4bcabe0 128-129
+  s_21e8851e3cc31b::t_212851972aa322 4
+  s_21e8851e3cc31b::t_d55bd3af7767ea 231,233
+  s_21e8851e3cc31b::t_ec340f9b96ad92 210
+apps/web/wrangler.jsonc
+  s_21e8851e3cc31b::t_38fa14ce3c1351 35
+apps/web/src/lib/pi/chat-runtime/handlers/post-chat.ts
+  s_21e8851e3cc31b::t_a63967d5f93049 53
+  s_21e8851e3cc31b::t_6fab16df3af5ce 153-163
+  s_21e8851e3cc31b::t_4daaab88b8cc81 80-83
+  s_21e8851e3cc31b::t_1c507d23c57106 73,79
+  s_21e8851e3cc31b::t_a4e38a236257b7 84
+packages/hax-design/src/components/marker.tsx
+  s_21e8851e3cc31b::t_886b3d8a3d7b1e 6
+  s_21e8851e3cc31b::t_9e353c4e507360 1-3,7-71
+  s_21e8851e3cc31b::t_4daaab88b8cc81 4-5
+docs/plan-mode.md
+  s_21e8851e3cc31b::t_06f44214a5aa08 20
+apps/web/src/lib/pi/__tests__/chat-stream-state.test.ts
+  s_21e8851e3cc31b::t_ca389d74f3f50b 193-232
+apps/web/src/lib/pi/durable/hosted-sandbox-env.ts
+  s_21e8851e3cc31b::t_87411eef750a7f 1,4-7,10-13,15-16,62-113,115-116,118-120,122-136,138-155,164-170,173-182,184-185,190-219
+  s_21e8851e3cc31b::t_5dcfc7ee67a297 3
+  s_21e8851e3cc31b::t_b7766c55b05639 14
+  s_21e8851e3cc31b::t_9769693203ad02 114,117,121,137
+  s_21e8851e3cc31b::t_48ec3c7c5791a6 161-163
+  s_21e8851e3cc31b::t_8038b934b85482 2
+apps/web/src/lib/pi/durable/hosted-commands.ts
+  s_21e8851e3cc31b::t_dbb1e12add67df 37
+  s_21e8851e3cc31b::t_30b331515fba2a 1-36,38-42
+packages/hax-design/src/hooks/use-highlighted-code.ts
+  s_21e8851e3cc31b::t_b8f78b30213eb9 3
+  s_21e8851e3cc31b::t_ea73c883da4bf5 1-2,4-75
+apps/web/src/lib/pi/durable/__tests__/durable-events.test.ts
+  s_21e8851e3cc31b::t_e69277a3f5c503 78-153,157-158
+  s_21e8851e3cc31b::t_5307c1d3dcc7d2 4
+  s_21e8851e3cc31b::t_4daaab88b8cc81 154-156
+apps/web/src/lib/pi/durable/user-pi-durable.ts
+  s_21e8851e3cc31b::t_f64bd44617160a 623-634
+  s_21e8851e3cc31b::t_3cec57fbc19577 651
+  s_21e8851e3cc31b::t_81d0f911f231d5 10
+  s_21e8851e3cc31b::t_84bc3b78352247 613-622
+  s_21e8851e3cc31b::t_4daaab88b8cc81 48,53-54,604-607
+  s_21e8851e3cc31b::t_ca8a14f8025470 86
+  s_21e8851e3cc31b::t_4fe6994a3287a8 210-213
+  s_21e8851e3cc31b::t_0f7acaa694ea04 19-23
+  s_21e8851e3cc31b::t_a62a276c6a5d49 488-493
+  s_21e8851e3cc31b::t_495736b5eb3dda 531-537
+  s_21e8851e3cc31b::t_94de5ba234b07c 572,579-603,608-612,635-650,652-667
+  s_21e8851e3cc31b::t_55d7bffe4bf5f1 50
+apps/web/vite.config.ts
+  s_21e8851e3cc31b::t_b304dd9a917d92 98
+apps/web/src/routeTree.gen.ts
+  s_21e8851e3cc31b::t_ddcd1c178edca7 35,163-167,248,285,323,362,399,436,632-638,749,770
+apps/web/src/lib/pi/durable/__tests__/hosted-sandbox-env.test.ts
+  s_21e8851e3cc31b::t_adec11322ac24d 1-13,15-85,90-94,97-98
+  s_21e8851e3cc31b::t_5dcfc7ee67a297 14,86-89,95
+  s_21e8851e3cc31b::t_d6c628180dc2c9 96
+apps/web/src/lib/pi/durable/__tests__/hosted-workspace-context.test.ts
+  s_21e8851e3cc31b::t_fcdcebcc451206 322
+apps/web/src/lib/auth/__tests__/chat-route-matrix.test.ts
+  s_21e8851e3cc31b::t_35651c10929612 67-71
+  s_21e8851e3cc31b::t_3d7cfee4302a18 66
+apps/web/src/lib/pi/durable/hosted-chat-stream.ts
+  s_21e8851e3cc31b::t_79329a2a9a41b9 8
+  s_21e8851e3cc31b::t_4daaab88b8cc81 12-13,16,84-89,209-215,217,231-233,252-253
+  s_21e8851e3cc31b::t_c9a94dafd735a8 90-92,94-97
+  s_21e8851e3cc31b::t_8c9d531ebe124e 273
+  s_21e8851e3cc31b::t_518030190ada31 218-220,222
+  s_21e8851e3cc31b::t_065f23a5876002 225,242-250
+  s_21e8851e3cc31b::t_e70bb8bea2c5da 127
+  s_21e8851e3cc31b::t_2336cea34f10d6 54-83,98-105,145-149
+  s_21e8851e3cc31b::t_7887ce860ff968 159-160
+  s_21e8851e3cc31b::t_f7b5c3abf22a5f 107-108
+  s_21e8851e3cc31b::t_fb7421c91a6bfd 27-30
+  s_21e8851e3cc31b::t_a95fc8bd8ceb8c 31
+  s_21e8851e3cc31b::t_286bcb675768fe 93
+  s_21e8851e3cc31b::t_35f3ae890a9400 106,109-126,128-140
+  s_21e8851e3cc31b::t_7dae7fca23a2e8 226-228,230,234-241,251
+  s_21e8851e3cc31b::t_5aed6c920a2794 6-7,9-11
+  s_21e8851e3cc31b::t_8ebf994d68f4a4 272
+packages/hax-design/src/components/item.tsx
+  s_21e8851e3cc31b::t_ea73c883da4bf5 1-3,7,9-202
+  s_21e8851e3cc31b::t_4daaab88b8cc81 4-5
+  s_21e8851e3cc31b::t_6b83eab553c480 6,8
+packages/pi-protocol/src/schemas/chat.ts
+  s_21e8851e3cc31b::t_3d99d7d45eea90 318-324,326
+  s_21e8851e3cc31b::t_030b020d620447 317,325
+apps/web/src/lib/pi/chat-runtime/handlers/tool-approval.ts
+  s_21e8851e3cc31b::t_8bde9d80d16762 3-10,22-41,46,51-57,59-60,63-69
+  s_21e8851e3cc31b::t_13f14de9525549 58,61-62
+  s_21e8851e3cc31b::t_ca8257e032dabd 11-21
+  s_21e8851e3cc31b::t_4daaab88b8cc81 1-2,42-45,47-50
+apps/web/src/lib/pi/durable/hosted-harness.ts
+  s_21e8851e3cc31b::t_c80569d2ad4796 64,66-67,69
+  s_21e8851e3cc31b::t_ba495e7e694bc6 176-202
+  s_21e8851e3cc31b::t_895f9ecb2edc93 54-61,79,82,88,96-98,103,109-110,112-116,137-139,141,165
+  s_21e8851e3cc31b::t_cf27d6014d783b 95,99-102,126,129,134-136,140,155,164
+  s_21e8851e3cc31b::t_394e43d6526c84 62-63,65,68,70
+  s_21e8851e3cc31b::t_4daaab88b8cc81 104-108
+  s_21e8851e3cc31b::t_f2cbc5b9e753c7 3-4,10-15,18-19,30
+apps/web/src/lib/pi/chat-runtime/handlers/question.ts
+  s_21e8851e3cc31b::t_e1b0dea6ec5b4a 9
+  s_21e8851e3cc31b::t_d17cd104190846 19-21,33-34
+  s_21e8851e3cc31b::t_0b186f2cc56098 44-47,63-65,70-79,81-83,85-89
+  s_21e8851e3cc31b::t_10b5dec7cf0e3f 14-18,22-32
+  s_21e8851e3cc31b::t_4daaab88b8cc81 66-69
+  s_21e8851e3cc31b::t_2b8d845ff45601 80
+  s_21e8851e3cc31b::t_726dcf5058581d 84
+packages/hax-design/src/components/fleet-pi/chat/usage-hover-card.tsx
+  s_21e8851e3cc31b::t_4daaab88b8cc81 1
+  s_21e8851e3cc31b::t_e8a3a9b0df7231 2-51
+apps/web/src/lib/pi/use-chat-workspace-header.tsx
+  s_21e8851e3cc31b::t_ffa8f75f986e5a 6
+  s_21e8851e3cc31b::t_ced2f908b3489b 41-42
+  s_21e8851e3cc31b::t_31ba3a032ff2eb 16
+  s_21e8851e3cc31b::t_c5ba7ffb17d7c9 62-75
+  s_21e8851e3cc31b::t_cb678ef3f1afed 28-29
+pnpm-lock.yaml
+  s_21e8851e3cc31b::t_7fcd20b349466f 281-283,308-310,5295-5299,10774,10778,10789,10795,13087-13088,13737,15370,15376,15401
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3d2962e0916a6a278ce75ddca9effcbd41726652",
+  "prompts": {},
+  "sessions": {
+    "s_21e8851e3cc31b": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "13801772-6e58-4d54-bb0b-cb805bf4d303",
+        "model": "headless"
+      },
+      "human_author": "Zachary BENSALEM <zachary@qredence.ai>"
+    }
+  }
+}
