@@ -248,9 +248,7 @@ export async function hostedChatStream(
       sentMessages.set(message.id, encoded)
       return true
     })
-    const usage = usageFromLedger(
-      view.docs["pi.usage"]
-    )
+    const usage = usageFromLedger(view.docs["pi.usage"])
     const failure = live?.runFailure
     const activityLabel = live?.generation?.retry
       ? "Retrying model request"
