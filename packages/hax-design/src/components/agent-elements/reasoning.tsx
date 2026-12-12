@@ -9,17 +9,11 @@ import {
   TraceTitle,
 } from "../trace"
 
+import { stringField } from "./utils/chat-message-parts"
+
 import type { ToolRendererProps } from "./utils/chat-message-parts"
 
 type ActivityPart = ToolRendererProps["part"]
-
-function stringField(value: unknown, key: string) {
-  if (!value || typeof value !== "object" || !Object.hasOwn(value, key)) {
-    return undefined
-  }
-  const field: unknown = Reflect.get(value, key)
-  return typeof field === "string" ? field : undefined
-}
 
 function thoughtText(part: ActivityPart) {
   return (

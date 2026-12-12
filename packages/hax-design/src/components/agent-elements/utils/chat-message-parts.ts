@@ -21,6 +21,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null
 }
 
+/** Read a string field off a possibly-unknown record (e.g. tool input). */
+export function stringField(value: unknown, key: string): string | undefined {
+  if (!isRecord(value) || !Object.hasOwn(value, key)) return undefined
+  const field: unknown = Reflect.get(value, key)
+  return typeof field === "string" ? field : undefined
+}
+
 export function isTextPart(
   part: unknown
 ): part is { type: "text"; text: string } {

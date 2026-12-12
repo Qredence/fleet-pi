@@ -19,6 +19,7 @@ import {
 } from "../trace"
 
 import { useToolApproval } from "./tool-approval-context"
+import { stringField } from "./utils/chat-message-parts"
 
 import type { ToolRendererProps } from "./utils/chat-message-parts"
 import type { ComponentType } from "react"
@@ -26,14 +27,6 @@ import type { ComponentType } from "react"
 type ActivityPart = ToolRendererProps["part"]
 
 const DIFF_TOOLS = new Set(["tool-Edit", "tool-Write", "tool-Bash"])
-
-function stringField(value: unknown, key: string) {
-  if (!value || typeof value !== "object" || !Object.hasOwn(value, key)) {
-    return undefined
-  }
-  const field: unknown = Reflect.get(value, key)
-  return typeof field === "string" ? field : undefined
-}
 
 function toolTitle(part: ActivityPart) {
   const name = part.type.replace(/^tool-/, "")
