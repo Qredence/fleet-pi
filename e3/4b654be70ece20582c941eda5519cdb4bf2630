@@ -1,0 +1,24 @@
+knip.json
+  s_21e8851e3cc31b::t_788bba3c2d59ab 49-50
+  s_21e8851e3cc31b::t_ac372c9b44e089 40,42-43
+apps/web/src/lib/pi/durable/hosted-chat-stream.ts
+  s_21e8851e3cc31b::t_e2c756e63d04f1 251
+pnpm-lock.yaml
+  s_21e8851e3cc31b::t_79d5b016aad184 12597,12599,12646
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e34b654be70ece20582c941eda5519cdb4bf2630",
+  "prompts": {},
+  "sessions": {
+    "s_21e8851e3cc31b": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "13801772-6e58-4d54-bb0b-cb805bf4d303",
+        "model": "headless"
+      },
+      "human_author": "Zachary BENSALEM <zachary@qredence.ai>"
+    }
+  }
+}
