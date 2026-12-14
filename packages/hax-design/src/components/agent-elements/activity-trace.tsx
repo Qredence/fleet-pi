@@ -19,6 +19,7 @@ import {
 } from "../trace"
 
 import { useToolApproval } from "./tool-approval-context"
+import { stringField } from "./utils/chat-message-parts"
 
 import type { ToolRendererProps } from "./utils/chat-message-parts"
 import type { ComponentType } from "react"
@@ -26,14 +27,6 @@ import type { ComponentType } from "react"
 type ActivityPart = ToolRendererProps["part"]
 
 const DIFF_TOOLS = new Set(["tool-Edit", "tool-Write", "tool-Bash"])
-
-function stringField(value: unknown, key: string) {
-  if (!value || typeof value !== "object" || !Object.hasOwn(value, key)) {
-    return undefined
-  }
-  const field: unknown = Reflect.get(value, key)
-  return typeof field === "string" ? field : undefined
-}
 
 function toolTitle(part: ActivityPart) {
   const name = part.type.replace(/^tool-/, "")
@@ -135,28 +128,34 @@ export function ApprovalItem({ part }: { part: ActivityPart }) {
   )
 }
 
-export function ThinkingTrace({ part }: { part: ActivityPart }) {
-  const thought =
-    stringField(part.input, "thought") ??
-    (typeof part.output === "string" ? part.output : "")
-  if (part.state === "input-streaming") {
-    return (
-      <Trace>
-        <TraceLine status="running">
-          <TraceTitle>Thinking</TraceTitle>
-        </TraceLine>
-      </Trace>
-    )
-  }
+function inputText(input: unknown) {
+  if (input === undefined || input === null) return ""
+  if (typeof input === "string") return input
+  return JSON.stringify(input, null, 2)
+}
+
+function ToolActivity({ part }: { part: ActivityPart }) {
+  const failed = part.state === "output-error"
+  const input = inputText(part.input)
+  const output = outputText(part)
   return (
-    <Trace>
-      <TraceCollapsible>
-        <TraceCollapsibleTrigger>
-          <TraceTitle>Thought</TraceTitle>
-        </TraceCollapsibleTrigger>
-        <TraceCollapsibleContent>{thought}</TraceCollapsibleContent>
-      </TraceCollapsible>
-    </Trace>
+    <TraceCollapsible>
+      <TraceCollapsibleTrigger>
+        <TraceLine status={failed ? "error" : undefined}>
+          <TraceTitle>{toolTitle(part)}</TraceTitle>
+        </TraceLine>
+      </TraceCollapsibleTrigger>
+      <TraceCollapsibleContent>
+        {input ? <p className="mb-2 whitespace-pre-wrap">{input}</p> : null}
+        {output ? (
+          <CodeBlock size="sm">
+            <CodeBlockContent wrap className="max-h-64">
+              {output}
+            </CodeBlockContent>
+          </CodeBlock>
+        ) : null}
+      </TraceCollapsibleContent>
+    </TraceCollapsible>
   )
 }
 
@@ -182,18 +181,7 @@ export function ActivityTrace({
           const title = toolTitle(part)
           const key = part.toolCallId ?? title
           if (hasSettledOutput(part) && !DIFF_TOOLS.has(part.type)) {
-            return (
-              <TraceCollapsible key={key}>
-                <TraceCollapsibleTrigger>
-                  <TraceTitle>{title}</TraceTitle>
-                </TraceCollapsibleTrigger>
-                <TraceCollapsibleContent>
-                  <CodeBlock>
-                    <CodeBlockContent>{outputText(part)}</CodeBlockContent>
-                  </CodeBlock>
-                </TraceCollapsibleContent>
-              </TraceCollapsible>
-            )
+            return <ToolActivity key={key} part={part} />
           }
           return (
             <TraceLine

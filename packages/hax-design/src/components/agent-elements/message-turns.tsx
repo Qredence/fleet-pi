@@ -2,9 +2,10 @@ import React, { memo, useMemo } from "react"
 
 import { Marker, MarkerContent } from "../marker"
 
-import { ActivityTrace, ApprovalItem, ThinkingTrace } from "./activity-trace"
+import { ActivityTrace, ApprovalItem } from "./activity-trace"
 import { ErrorMessage } from "./error-message"
 import { MessageToolbar, formatTimestamp } from "./message-toolbar"
+import { Reasoning } from "./reasoning"
 import {
   getTextFromParts,
   isErrorPart,
@@ -239,11 +240,12 @@ export function buildAssistantElements(
 
   const flushActivity = (buffer: Array<ToolPartBase>, key: string) => {
     if (buffer.length === 0) return
+    const chatStatus = isLast && isStreaming ? "streaming" : undefined
     elems.push(
       <ActivityTrace
         key={key}
         parts={buffer}
-        chatStatus={isLast && isStreaming ? "streaming" : undefined}
+        chatStatus={chatStatus}
         ToolRendererComponent={ToolRendererComponent}
         toolRenderers={toolRenderers}
       />
@@ -312,7 +314,7 @@ export function buildAssistantElements(
       if (part.type === "tool-Thinking") {
         endActivity()
         elems.push(
-          <ThinkingTrace
+          <Reasoning
             key={part.toolCallId ?? `${messageId}-thinking-${i}`}
             part={part}
           />
@@ -344,9 +346,10 @@ export function buildAssistantElements(
       const chatStreamingStatus =
         isLast && isStreaming ? "streaming" : undefined
       const toolCallId = part.toolCallId
+      const isNested = part.type === "tool-Task" || part.type === "tool-Agent"
       const nestedTools =
-        (part.type === "tool-Task" || part.type === "tool-Agent") && toolCallId
-          ? nestedToolsMap.get(toolCallId) || []
+        isNested && toolCallId
+          ? (nestedToolsMap.get(toolCallId) ?? [])
           : undefined
       elems.push(
         <ToolRendererComponent
@@ -448,6 +451,8 @@ function AssistantParts({
       onOpenUIAction,
     ]
   )
+
+  if (elements.length === 0) return null
 
   if (elements.length > 1) {
     return (
