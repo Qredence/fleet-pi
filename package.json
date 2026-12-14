@@ -59,7 +59,7 @@
     "@neondatabase/serverless": "^1.2.2",
     "husky": "^9.1.7",
     "jscpd": "^5.4.3",
-    "knip": "^6.52.0",
+    "knip": "^6.55.0",
     "lint-staged": "^17.6.3",
     "neon": "^9.3.2",
     "syncpack": "^15.4.0",
