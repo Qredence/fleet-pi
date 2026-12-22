@@ -71,17 +71,12 @@ describe("runtime provider catalog", () => {
     ).toBe(false)
   })
 
-  it("marks local providers configured from modelRuntime auth", async () => {
+  it("shows only configured local environment providers", async () => {
     delete process.env.FLEET_PI_DEPLOYMENT
-    mocks.isEnvVarConfigured.mockReturnValue(false)
-
-    const providers = await getProviderConfigStatus({
-      services: {
-        modelRuntime: {
-          hasConfiguredAuth: (providerId: string) => providerId === "anthropic",
-        },
-      } as never,
-    })
+    mocks.isEnvVarConfigured.mockImplementation(
+      (key) => key === "ANTHROPIC_API_KEY"
+    )
+    const providers = await getProviderConfigStatus()
 
     expect(
       providers.find((provider) => provider.id === "anthropic")?.isConfigured

@@ -90,7 +90,7 @@ function createFileBackedManager(settingsPath: string) {
       state.project.themes = [...value]
       writeNormalized()
     }),
-    setEnableSkillCommands: vi.fn(),
+    applyOverrides: vi.fn(),
     flush: vi.fn(() => Promise.resolve()),
   }
 }

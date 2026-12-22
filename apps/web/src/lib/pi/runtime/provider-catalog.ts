@@ -11,18 +11,16 @@ import {
 import { resolveNeonAiGatewayConfig } from "./neon-ai-gateway"
 import { isLocalDbBackedUser } from "./user-provider-secrets"
 
-import type { AgentSessionServices } from "@earendil-works/pi-coding-agent"
 import type { ChatProviderInfo } from "@workspace/pi-protocol/chat-protocol"
 
 export async function getProviderConfigStatus(options?: {
   userId?: string
-  services?: AgentSessionServices
 }): Promise<Array<ChatProviderInfo>> {
   if (isHostedDeployment()) {
     return getHostedProviderConfigStatus(options?.userId)
   }
 
-  return getLocalProviderConfigStatus(options?.userId, options?.services)
+  return getLocalProviderConfigStatus(options?.userId)
 }
 
 async function getHostedProviderConfigStatus(userId?: string) {
@@ -50,10 +48,7 @@ async function getHostedProviderConfigStatus(userId?: string) {
   }))
 }
 
-async function getLocalProviderConfigStatus(
-  userId: string | undefined,
-  services?: AgentSessionServices
-) {
+async function getLocalProviderConfigStatus(userId: string | undefined) {
   // Signed-in local accounts backed by the chat database see their stored
   // BYOK rows as configured, mirroring the Cloudflare path. Anonymous/dev
   // accounts stay env-driven.
@@ -68,7 +63,6 @@ async function getLocalProviderConfigStatus(
     envVarName: provider.envVarName,
     isConfigured: isProviderConfigured(provider.id, {
       configuredProviderIds,
-      services,
       userId,
     }),
   }))
@@ -78,7 +72,6 @@ function isProviderConfigured(
   providerId: string,
   options: {
     configuredProviderIds?: Set<string>
-    services?: AgentSessionServices
     userId?: string
   }
 ): boolean {
@@ -101,9 +94,7 @@ function isProviderConfigured(
       )
     }
 
-    const keyConfigured =
-      isEnvVarConfigured("OPENAI_CHAT_COMPLETIONS_API_KEY") ||
-      hasRuntimeApiKey(options.services, OPENAI_CHAT_COMPLETIONS_PROVIDER_ID)
+    const keyConfigured = isEnvVarConfigured("OPENAI_CHAT_COMPLETIONS_API_KEY")
     const baseUrlConfigured = isEnvVarConfigured(
       "OPENAI_CHAT_COMPLETIONS_BASE_URL"
     )
@@ -118,16 +109,5 @@ function isProviderConfigured(
   const provider = KNOWN_PROVIDERS.find((entry) => entry.id === providerId)
   if (!provider) return false
 
-  return (
-    isEnvVarConfigured(provider.envVarName) ||
-    hasRuntimeApiKey(options.services, provider.id)
-  )
-}
-
-function hasRuntimeApiKey(
-  services: AgentSessionServices | undefined,
-  providerId: string
-) {
-  if (!services) return false
-  return services.modelRuntime.hasConfiguredAuth(providerId)
+  return isEnvVarConfigured(provider.envVarName)
 }

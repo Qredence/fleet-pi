@@ -51,6 +51,8 @@ declare module "cloudflare:workers" {
         hasAnswered: () => Promise<boolean>
         disableFixtureSettings: () => Promise<void>
         enableFixtureVolume: () => Promise<void>
+        copyPending: () => Promise<boolean>
+        resumeCopy: () => Promise<void>
         reportSandboxNotReady: () => Promise<void>
         readFixtureVolume: (path: string) => Promise<string | undefined>
       }
