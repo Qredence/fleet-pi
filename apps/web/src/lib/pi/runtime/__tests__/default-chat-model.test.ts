@@ -68,13 +68,14 @@ describe("resolveDefaultChatModel", () => {
     ).resolves.toBe(google)
   })
 
-  it("falls back to any authenticated model when none is enabled", async () => {
+  it("rejects even authenticated defaults when none is enabled", async () => {
     await expect(
       resolveDefaultChatModel({
         modelRuntime: runtime([google]),
+        configuredDefault: google,
         isEnabled: () => false,
       })
-    ).resolves.toBe(google)
+    ).rejects.toBeInstanceOf(NoChatModelAvailableError)
   })
 
   it("ignores available models whose provider lacks configured auth", async () => {

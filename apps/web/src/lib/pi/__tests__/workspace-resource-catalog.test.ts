@@ -2,15 +2,19 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 
+import { loadChatResources } from "../runtime/resource-catalog"
 import {
   applyWorkspaceResourceMetadata,
-  loadWorkspaceResourceCatalog,
   mergeResourceInfo,
 } from "../workspace-resource-catalog"
 
 import type { AppRuntimeContext } from "@/lib/app-runtime"
+
+const createSessionServices = vi.hoisted(() => vi.fn())
+vi.mock("../runtime/session-factory", () => ({ createSessionServices }))
+vi.mock("../runtime/diagnostics", () => ({ collectDiagnostics: () => [] }))
 
 describe("workspace resource catalog", () => {
   const tempRoots: Array<string> = []
@@ -26,36 +30,45 @@ describe("workspace resource catalog", () => {
   it("reports workspace-installed active and staged resources", async () => {
     const root = await createTempProject()
     await writeFile(
-      join(root, "agent-workspace/pi/skills/frontend-helper/SKILL.md"),
-      "---\nname: frontend-helper\n---\n# Frontend Helper\n"
-    )
-    await writeFile(
-      join(root, "agent-workspace/pi/prompts/daily-brief.md"),
-      "# Daily Brief\n"
-    )
-    await writeFile(
       join(root, "agent-workspace/pi/extensions/staged/draft-tool.ts"),
       "export default function draftTool() {}\n"
-    )
-    await writeFile(
-      join(root, "agent-workspace/pi/extensions/enabled/live-tool.ts"),
-      "export default function liveTool() {}\n"
     )
     await mkdir(join(root, "agent-workspace/pi/packages/example"), {
       recursive: true,
     })
-    await writeFile(
-      join(root, ".pi/settings.json"),
-      JSON.stringify({
-        extensions: ["../agent-workspace/pi/extensions/enabled"],
-        packages: ["../agent-workspace/pi/packages/example"],
-        prompts: ["../agent-workspace/pi/prompts"],
-        skills: ["../agent-workspace/pi/skills"],
-      })
+    const skill = {
+      name: "frontend-helper",
+      filePath: join(
+        root,
+        "agent-workspace/pi/skills/frontend-helper/SKILL.md"
+      ),
+    }
+    const path = join(
+      root,
+      "agent-workspace/pi/extensions/enabled/live-tool.ts"
     )
-
-    const catalog = await loadWorkspaceResourceCatalog(contextFor(root))
-
+    createSessionServices.mockResolvedValue({
+      settingsManager: { getEnableSkillCommands: () => false },
+      resourceLoader: {
+        getSkills: () => ({ skills: [skill, skill] }),
+        getPrompts: () => ({
+          prompts: [
+            {
+              name: "daily-brief",
+              filePath: join(root, "agent-workspace/pi/prompts/daily-brief.md"),
+            },
+          ],
+        }),
+        getExtensions: () => ({ extensions: [{ path, resolvedPath: path }] }),
+        getThemes: () => ({ themes: [] }),
+        getAgentsFiles: () => ({ agentsFiles: [] }),
+      },
+    })
+    const catalog = await loadChatResources(contextFor(root))
+    expect(catalog.diagnostics).toContain(
+      "Skill slash commands are disabled in project Pi settings."
+    )
+    expect(catalog.skills).toHaveLength(1)
     expect(catalog.skills[0]).toMatchObject({
       activationStatus: "active",
       installedInWorkspace: true,
@@ -64,6 +77,7 @@ describe("workspace resource catalog", () => {
     expect(catalog.prompts[0]).toMatchObject({
       activationStatus: "active",
       name: "daily-brief",
+      path: "agent-workspace/pi/prompts/daily-brief.md",
     })
     expect(catalog.extensions).toEqual(
       expect.arrayContaining([
@@ -77,6 +91,11 @@ describe("workspace resource catalog", () => {
         }),
       ])
     )
+    await writeFile(join(root, ".pi/settings.json"), "{}")
+    const updated = await loadChatResources(contextFor(root))
+    expect(updated.skills[0].activationStatus).toBe("reload-required")
+    expect(updated.prompts[0].activationStatus).toBe("reload-required")
+    expect(updated.packages[0].activationStatus).toBe("staged")
     expect(catalog.packages[0]).toMatchObject({
       activationStatus: "active",
       name: "example",

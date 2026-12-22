@@ -69,7 +69,7 @@ export const FleetPiToolRenderer = memo(function FleetPiToolRendererComponent(
       <GenericTool
         icon={meta.icon}
         title={meta.title(props.part)}
-        subtitle={meta.subtitle?.(props.part)}
+        subtitle={target.path.split("/").filter(Boolean).at(-1) ?? target.path}
         isPending={isPending}
         isError={isError}
         onSubtitleClick={() => openWorkspacePath(target.path)}

@@ -119,6 +119,34 @@ describe("buildAssistantElements", () => {
     expect(agentElement.props.nestedTools).toEqual([childPart])
   })
 
+  it("keeps plan decisions and workspace links interactive in restored turns", () => {
+    const parts = [
+      { type: "tool-PlanWrite", toolCallId: "plan" },
+      { type: "tool-Read", input: { path: "agent-workspace/README.md" } },
+      { type: "tool-Read", args: { path: "agent-workspace/README.md" } },
+    ]
+    const elements = buildAssistantElements(parts, buildOptions())
+    expect(elements.map((element) => asElement(element).type)).toEqual([
+      StubToolRenderer,
+      StubToolRenderer,
+      StubToolRenderer,
+    ])
+  })
+
+  it("keeps failed workspace Read parts in ActivityTrace for diagnostics", () => {
+    const failedRead = {
+      type: "tool-Read",
+      toolCallId: "read-err",
+      state: "output-error",
+      input: { path: "agent-workspace/missing.md" },
+      output: "ENOENT: no such file",
+    }
+    const elements = buildAssistantElements([failedRead], buildOptions())
+    expect(elements).toHaveLength(1)
+    expect(asElement(elements[0]).type).toBe(ActivityTrace)
+    expect(asElement(elements[0]).props.parts).toEqual([failedRead])
+  })
+
   it("renders colon-suffixed tools without a matching Task parent as top-level cards", () => {
     const looseChild = { type: "tool-Read", toolCallId: "missing:read1" }
     const elements = buildAssistantElements([looseChild], buildOptions())

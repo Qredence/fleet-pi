@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest"
 
+import { isDaytonaSecretsEligibleProvider } from "../secret-hosts"
 import {
   fingerprintDaytonaSecretsConfig,
-  isOccSecretsEligible,
   syncDaytonaSecrets,
 } from "../sync-daytona-secrets"
 
@@ -136,17 +136,18 @@ describe("syncDaytonaSecrets", () => {
     )
   })
 
-  it("treats OCC as eligible only with HTTPS base URL", () => {
+  it("treats OCC as eligible only with an HTTPS base URL", () => {
+    const provider = { id: "openai-chat-completions" }
     expect(
-      isOccSecretsEligible(
-        new Map([
-          ["openai-chat-completions", "key"],
-          ["openai-chat-completions-base-url", "https://api.example.com"],
-        ])
-      )
+      isDaytonaSecretsEligibleProvider(provider, {
+        occBaseUrl: "https://api.example.com",
+      })
     ).toBe(true)
     expect(
-      isOccSecretsEligible(new Map([["openai-chat-completions", "key"]]))
+      isDaytonaSecretsEligibleProvider(provider, {
+        occBaseUrl: "http://api.example.com",
+      })
     ).toBe(false)
+    expect(isDaytonaSecretsEligibleProvider(provider)).toBe(false)
   })
 })
