@@ -6,6 +6,7 @@ export type ActiveSessionRecord = {
   sessionId: string
   userId?: string
   lastUsedAt: number
+  retainCount?: number
   disposeTimer?: ReturnType<typeof setTimeout>
 }
 

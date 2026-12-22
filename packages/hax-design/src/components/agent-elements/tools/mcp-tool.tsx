@@ -1,4 +1,5 @@
 import { createCodePlugin } from "@streamdown/code"
+import { IconCircleX } from "@tabler/icons-react"
 import { memo, useMemo } from "react"
 import { Streamdown } from "streamdown"
 
@@ -179,14 +180,15 @@ export const McpTool = memo(function McpToolComponent({
   chatStatus,
   defaultOpen,
 }: McpToolProps) {
-  const { isPending, isInterrupted } = getToolStatus(part, chatStatus)
+  const { isPending, isError, isInterrupted } = getToolStatus(part, chatStatus)
 
   const title = useMemo(() => {
     if (part.state === "input-streaming")
       return `Preparing ${mcpInfo.displayName}`
     if (isPending) return getActiveTitle(mcpInfo)
+    if (isError) return `${mcpInfo.displayName} failed`
     return getCompletedTitle(mcpInfo)
-  }, [part.state, isPending, mcpInfo])
+  }, [part.state, isPending, isError, mcpInfo])
 
   const subtitle = useMemo(() => {
     if (part.state === "input-streaming") return ""
@@ -220,6 +222,11 @@ export const McpTool = memo(function McpToolComponent({
   return (
     <div className="an-tool-mcp">
       <ToolRowBase
+        icon={
+          isError ? (
+            <IconCircleX className="size-full shrink-0 text-destructive" />
+          ) : undefined
+        }
         shimmerLabel={title}
         completeLabel={title}
         isAnimating={isPending}

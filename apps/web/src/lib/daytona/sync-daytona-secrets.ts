@@ -3,7 +3,6 @@ import { createHash } from "node:crypto"
 import {
   KNOWN_PROVIDERS,
   OPENAI_CHAT_COMPLETIONS_BASE_URL_PROVIDER_ID,
-  OPENAI_CHAT_COMPLETIONS_PROVIDER_ID,
 } from "@workspace/pi-protocol/provider-catalog"
 
 import {
@@ -173,14 +172,4 @@ async function upsertSecret(
 
 function hashValue(value: string): string {
   return createHash("sha256").update(value).digest("hex")
-}
-
-/** True when OCC provider id should use Secrets (exported for tests). */
-export function isOccSecretsEligible(configured: Map<string, string>): boolean {
-  return isDaytonaSecretsEligibleProvider(
-    { id: OPENAI_CHAT_COMPLETIONS_PROVIDER_ID },
-    {
-      occBaseUrl: configured.get(OPENAI_CHAT_COMPLETIONS_BASE_URL_PROVIDER_ID),
-    }
-  )
 }

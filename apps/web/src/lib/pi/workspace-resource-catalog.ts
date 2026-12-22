@@ -1,15 +1,8 @@
-import { readFile, readdir, stat } from "node:fs/promises"
+import { readFile, readdir } from "node:fs/promises"
 import { basename, extname, isAbsolute, relative, resolve } from "node:path"
 
 import type { AppRuntimeContext } from "@/lib/app-runtime"
 import type { ChatResourceInfo } from "@workspace/pi-protocol/chat-protocol"
-
-type WorkspaceResourceCatalog = {
-  extensions: Array<ChatResourceInfo>
-  packages: Array<ChatResourceInfo>
-  prompts: Array<ChatResourceInfo>
-  skills: Array<ChatResourceInfo>
-}
 
 const WORKSPACE_PI_ROOT = "agent-workspace/pi"
 
@@ -21,51 +14,19 @@ const WORKSPACE_PROMPT_ROOT = `${WORKSPACE_PI_ROOT}/prompts`
 const WORKSPACE_SKILL_ROOT = `${WORKSPACE_PI_ROOT}/skills`
 
 export async function loadWorkspaceResourceOverlay(
-  context: AppRuntimeContext
-): Promise<WorkspaceResourceCatalog> {
-  const settings = await readWorkspacePiSettings(context.projectRoot)
+  context: AppRuntimeContext,
+  settings: WorkspacePiSettings
+) {
   return {
-    extensions: await readExtensionFiles(
-      context,
-      settings,
-      "agent-workspace/pi/extensions/staged",
-      "staged"
-    ),
+    extensions: await readStagedExtensions(context, settings),
     packages: await readPackages(context, settings),
-    prompts: [],
-    skills: [],
-  }
-}
-
-export async function loadWorkspaceResourceCatalog(
-  context: AppRuntimeContext
-): Promise<WorkspaceResourceCatalog> {
-  const settings = await readWorkspacePiSettings(context.projectRoot)
-  return {
-    extensions: [
-      ...(await readExtensionFiles(
-        context,
-        settings,
-        "agent-workspace/pi/extensions/enabled",
-        "active"
-      )),
-      ...(await readExtensionFiles(
-        context,
-        settings,
-        "agent-workspace/pi/extensions/staged",
-        "staged"
-      )),
-    ],
-    packages: await readPackages(context, settings),
-    prompts: await readPromptFiles(context, settings),
-    skills: await readSkillDirectories(context, settings),
   }
 }
 
 export function mergeResourceInfo(
   projectRoot: string,
   primary: Array<ChatResourceInfo>,
-  secondary: Array<ChatResourceInfo>
+  secondary: Array<ChatResourceInfo> = []
 ) {
   const merged = new Map<string, ChatResourceInfo>()
 
@@ -121,62 +82,14 @@ export async function readWorkspacePiSettings(projectRoot: string) {
   }
 }
 
-async function readSkillDirectories(
+async function readStagedExtensions(
   context: AppRuntimeContext,
   settings: WorkspacePiSettings
 ) {
-  const skillsRoot = resolve(context.projectRoot, WORKSPACE_PI_ROOT, "skills")
-  const entries = await readDirectoryEntries(skillsRoot)
-  const skills: Array<ChatResourceInfo> = []
-
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue
-    const skillPath = resolve(skillsRoot, entry.name, "SKILL.md")
-    if (!(await pathExists(skillPath))) continue
-    const workspacePath = toProjectPath(context.projectRoot, skillPath)
-    skills.push(
-      applyWorkspaceResourceMetadata(context.projectRoot, settings, {
-        name: entry.name,
-        path: workspacePath,
-        workspacePath,
-      })
-    )
-  }
-
-  return skills
-}
-
-async function readPromptFiles(
-  context: AppRuntimeContext,
-  settings: WorkspacePiSettings
-) {
-  const promptsRoot = resolve(context.projectRoot, WORKSPACE_PI_ROOT, "prompts")
-  const entries = await readDirectoryEntries(promptsRoot)
-
-  return entries
-    .filter(
-      (entry) => entry.isFile() && [".md", ".txt"].includes(extname(entry.name))
-    )
-    .map((entry) => {
-      const workspacePath = toProjectPath(
-        context.projectRoot,
-        resolve(promptsRoot, entry.name)
-      )
-      return applyWorkspaceResourceMetadata(context.projectRoot, settings, {
-        name: basename(entry.name, extname(entry.name)),
-        path: workspacePath,
-        workspacePath,
-      })
-    })
-}
-
-async function readExtensionFiles(
-  context: AppRuntimeContext,
-  settings: WorkspacePiSettings,
-  directory: string,
-  activationStatus: "active" | "staged"
-) {
-  const root = resolve(context.projectRoot, directory)
+  const root = resolve(
+    context.projectRoot,
+    "agent-workspace/pi/extensions/staged"
+  )
   const entries = await readDirectoryEntries(root)
 
   return entries
@@ -187,7 +100,7 @@ async function readExtensionFiles(
         resolve(root, entry.name)
       )
       return applyWorkspaceResourceMetadata(context.projectRoot, settings, {
-        activationStatus,
+        activationStatus: "staged",
         name: basename(entry.name, ".ts"),
         path: workspacePath,
         workspacePath,
@@ -248,15 +161,6 @@ async function readDirectoryEntries(directory: string) {
     return await readdir(directory, { withFileTypes: true })
   } catch {
     return []
-  }
-}
-
-async function pathExists(path: string) {
-  try {
-    await stat(path)
-    return true
-  } catch {
-    return false
   }
 }
 
