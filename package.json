@@ -73,14 +73,8 @@
     "*.{ts,tsx,js,jsx,json,css,md}": [
       "vp fmt --no-error-on-unmatched-pattern"
     ],
-    "apps/web/**/*.{ts,tsx,js,jsx}": [
-      "pnpm --filter web exec vp lint --fix"
-    ],
-    "packages/hax-design/**/*.{ts,tsx,js,jsx}": [
-      "pnpm --filter @workspace/hax-design exec vp lint --fix"
-    ],
-    "packages/pi-protocol/**/*.{ts,tsx,js,jsx}": [
-      "pnpm --filter @workspace/pi-protocol exec vp lint --fix --no-error-on-unmatched-pattern"
+    "{apps/web,packages/hax-design,packages/pi-protocol}/**/*.{ts,tsx,js,jsx}": [
+      "vp lint --fix --no-error-on-unmatched-pattern"
     ],
     ".pi/extensions/**/*.ts": [
       "vp lint --fix .pi/extensions"
