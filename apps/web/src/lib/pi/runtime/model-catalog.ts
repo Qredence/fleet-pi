@@ -58,7 +58,6 @@ export async function loadChatModels(
   const scope = options?.scope ?? "enabled"
   const services = await createSessionServices(context, undefined, {
     userId: options?.userId,
-    projectRoot: context.projectRoot,
   })
   await applyRuntimeAuth(services, { userId: options?.userId })
   const available = await services.modelRuntime.getAvailable()

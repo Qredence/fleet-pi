@@ -34,15 +34,13 @@ const mocks = vi.hoisted(() => ({
   ),
   loadWorkspaceResourceOverlay: vi.fn(() => ({
     packages: [{ name: "pi-web-access", path: "agent-workspace/pi/packages" }],
-    skills: [],
-    prompts: [],
     extensions: [],
   })),
   mergeResourceInfo: vi.fn(
     (
       _projectRoot: string,
       runtimeResources: Array<unknown>,
-      workspaceResources
+      workspaceResources: Array<unknown> = []
     ) => [...runtimeResources, ...workspaceResources]
   ),
   readWorkspacePiSettings: vi.fn(() => ({ packages: ["npm:pi-web-access"] })),
@@ -611,10 +609,9 @@ describe("server catalog", () => {
       userId: "user-123",
     })
 
-    expect(mocks.createSessionServices).toHaveBeenCalledWith(
-      { projectRoot: "/repo" },
-      undefined,
-      { userId: "user-123", projectRoot: "/repo" }
-    )
+    expect(mocks.createSessionServices.mock.calls).toEqual([
+      [{ projectRoot: "/repo" }, undefined, { userId: "user-123" }],
+      [{ projectRoot: "/repo" }, undefined, { userId: "user-123" }],
+    ])
   })
 })

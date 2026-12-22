@@ -373,7 +373,19 @@ describe("UserPiDurable", () => {
     await owner.stub.enableFixtureVolume()
     const id = await owner.create()
     await events(await owner.submit(id))
-    await events(await owner.submit(id))
-    await expect.poll(() => owner.stub.readFixtureVolume(path)).toBe("keep me")
+    expect(await owner.stub.readFixtureVolume(path)).toBe("")
+    let submitted = false
+    const retry = owner.submit(id).then((response) => {
+      submitted = true
+      return response
+    })
+    try {
+      await expect.poll(() => owner.stub.copyPending()).toBe(true)
+      expect(submitted).toBe(false)
+    } finally {
+      await owner.stub.resumeCopy()
+    }
+    await events(await retry)
+    expect(await owner.stub.readFixtureVolume(path)).toBe("keep me")
   })
 })

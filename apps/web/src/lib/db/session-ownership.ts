@@ -9,19 +9,6 @@ export type SessionOwnershipStatus =
   | "orphan"
   | "deleted"
 
-/**
- * Resolves mirror-backed session ownership for an authenticated user.
- * Returns true when access is allowed, false when it must be denied.
- */
-export function resolveSessionOwnershipFromRow(
-  row: SessionOwnershipRow | undefined,
-  userId: string
-): boolean {
-  return isSessionAccessAllowed(
-    resolveSessionOwnershipStatusFromRow(row, userId)
-  )
-}
-
 export function resolveSessionOwnershipStatusFromRow(
   row: SessionOwnershipRow | undefined,
   userId: string

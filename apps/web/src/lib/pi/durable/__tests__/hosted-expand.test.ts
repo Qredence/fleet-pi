@@ -1,12 +1,13 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
+import { selectHostedExtensions } from "@workspace/pi-protocol/hosted-resources"
+
 import {
   hostedMcpUrl,
   protectHostedMcpServers,
 } from "../../runtime/mcp-settings"
 import { discoverHostedMcpTools } from "../durable-mcp"
-import { selectHostedExtensions } from "../hosted-extensions"
 
 describe("hosted extensions, code mode, and MCP", () => {
   afterEach(() => {

@@ -55,7 +55,6 @@ import { QuestionnaireSignal, ToolApprovalSignal } from "./hosted-signals"
 import { hostedWorkspaceReader } from "./hosted-workspace-context"
 import { migratePiStorage } from "./migrate-pi-storage"
 import { bundledSeedTemplate } from "./seed-template-bundle"
-import { awaitPendingWorkspaceCopy } from "./workspace-handover"
 
 import type { McpServerSetting } from "../runtime/mcp-settings"
 import type { DoWorkspaceStore, WorkspaceFsRequest } from "./do-workspace-store"
@@ -117,7 +116,6 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
   #registry = createRegistry()
   #runtime: TurnRuntime | undefined
   #store: DoWorkspaceStore | undefined
-  #workspaceSync = Promise.resolve()
   #mutations = Promise.resolve()
   #ready: Promise<void>
 
@@ -307,13 +305,7 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
             this.ctx.id.toString() + "-" + config.conversationId
           ),
       })
-    if (volume) {
-      await awaitPendingWorkspaceCopy(this.#workspaceSync, () =>
-        this.#copyWorkspaceToVolume(volume)
-      )
-    } else {
-      await this.#workspaceSync
-    }
+    if (volume) await this.#copyWorkspaceToVolume(volume)
     const port = volume ?? this.#workspaceStore()
     const turn = await registerHostedTurn(this.#registry, {
       port,
@@ -783,7 +775,6 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
     // Close any live work without recovering an evicted turn or loading its settings.
     await this.#lifecycle.disableAlarms()
     await this.#lifecycle.dispose()
-    await this.#workspaceSync
     await this.ctx.storage.deleteAll()
     this.#store = undefined
     this.#runtime = undefined

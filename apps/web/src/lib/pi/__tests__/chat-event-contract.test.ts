@@ -32,7 +32,7 @@ import {
 import { Type } from "typebox"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-import { encodeEvent } from "@/lib/pi/server-shared"
+import { encodeEvent } from "@/lib/pi/chat-runtime/stream"
 
 import type { AppRuntimeContext } from "@/lib/app-runtime"
 import type { RunProvenanceRecorder } from "@/lib/pi/run-provenance"

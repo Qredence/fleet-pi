@@ -50,16 +50,30 @@ export class UserPiDurable extends HostedUserPiDurable {
     this.#sandboxNotReady = true
   }
 
+  #resumeCopy?: () => void
+
+  copyPending() {
+    return Boolean(this.#resumeCopy)
+  }
+
+  resumeCopy() {
+    this.#resumeCopy?.()
+    this.#resumeCopy = undefined
+  }
+
   enableFixtureVolume() {
     const port = createScriptedSandboxPort(createHostedTrace())
     let first = true
     this.#port = {
       ...port,
-      async write(path, content) {
+      write: async (path, content) => {
         if (first) {
           first = false
           throw new Error("offline")
         }
+        await new Promise<void>((resolve) => {
+          this.#resumeCopy = resolve
+        })
         await port.write(path, content)
       },
     }

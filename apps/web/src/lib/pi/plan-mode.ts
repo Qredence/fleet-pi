@@ -86,10 +86,6 @@ class BoundedSessionMap<V> extends Map<string, V> {
 
 const chatModes = new BoundedSessionMap<ChatMode>(1000)
 
-export function isSafeCommand(command: string) {
-  return evaluatePlanCommand(command).allowed
-}
-
 export function createPlanModeExtension() {
   return (pi: ExtensionAPI) => {
     registerPlanQuestionnaireTool(pi)

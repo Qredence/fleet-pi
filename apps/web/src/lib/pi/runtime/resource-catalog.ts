@@ -26,7 +26,6 @@ export async function loadChatResources(
 ): Promise<ChatResourcesResponse> {
   const services = await createSessionServices(context, undefined, {
     userId: options?.userId,
-    projectRoot: context.projectRoot,
   })
   const workspaceSettings = await readWorkspacePiSettings(context.projectRoot)
   const skills = services.resourceLoader.getSkills()
@@ -34,7 +33,10 @@ export async function loadChatResources(
   const extensions = services.resourceLoader.getExtensions()
   const themes = services.resourceLoader.getThemes()
   const agentsFiles = services.resourceLoader.getAgentsFiles()
-  const workspaceOverlay = await loadWorkspaceResourceOverlay(context)
+  const workspaceOverlay = await loadWorkspaceResourceOverlay(
+    context,
+    workspaceSettings
+  )
   const enableSkillCommands = services.settingsManager.getEnableSkillCommands()
 
   const response: ChatResourcesResponse = {
@@ -47,8 +49,7 @@ export async function loadChatResources(
           workspaceSettings,
           skillToResourceInfo(skill)
         )
-      ),
-      workspaceOverlay.skills
+      )
     ),
     prompts: mergeResourceInfo(
       context.projectRoot,
@@ -58,8 +59,7 @@ export async function loadChatResources(
           workspaceSettings,
           promptToResourceInfo(prompt)
         )
-      ),
-      workspaceOverlay.prompts
+      )
     ),
     extensions: mergeResourceInfo(
       context.projectRoot,
