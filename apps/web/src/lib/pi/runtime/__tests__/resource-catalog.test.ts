@@ -4,7 +4,10 @@ import { join } from "node:path"
 
 import { afterEach, describe, expect, it } from "vitest"
 
-import { loadWorkspaceResourceOverlay } from "../../workspace-resource-catalog"
+import {
+  loadWorkspaceResourceOverlay,
+  readWorkspacePiSettings,
+} from "../../workspace-resource-catalog"
 
 import type { AppRuntimeContext } from "@/lib/app-runtime"
 
@@ -19,7 +22,7 @@ describe("workspace resource overlay", () => {
     )
   })
 
-  it("returns staged extensions and unstaged packages only", async () => {
+  it("returns staged extensions and workspace packages only", async () => {
     const root = await createTempProject()
     await mkdir(join(root, "agent-workspace/pi/extensions/staged"), {
       recursive: true,
@@ -52,10 +55,11 @@ describe("workspace resource overlay", () => {
       })
     )
 
-    const overlay = await loadWorkspaceResourceOverlay(contextFor(root))
+    const overlay = await loadWorkspaceResourceOverlay(
+      contextFor(root),
+      await readWorkspacePiSettings(root)
+    )
 
-    expect(overlay.skills).toEqual([])
-    expect(overlay.prompts).toEqual([])
     expect(overlay.extensions).toEqual([
       expect.objectContaining({
         activationStatus: "staged",

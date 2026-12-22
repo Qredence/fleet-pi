@@ -402,24 +402,3 @@ export async function resolveOwnedMirrorSession(
 /** On conflict, never assign user_id to a previously ownerless row. */
 export const PI_SESSION_USER_ID_ON_CONFLICT_SQL =
   "user_id = pi_sessions.user_id"
-
-/**
- * Get current pool health metrics for monitoring dashboards.
- * Useful for detecting connection leaks or exhaustion.
- */
-export function getPoolHealthMetrics() {
-  if (!sharedPool) {
-    return { active: 0, idle: 0, total: 0, connected: false }
-  }
-
-  // Calculate busy connections (total capacity minus idle)
-  const socketConnectionCount = sharedPool.options.max
-  const busyConnections = socketConnectionCount - sharedPool.idleCount
-
-  return {
-    active: Math.max(0, busyConnections),
-    idle: sharedPool.idleCount,
-    total: socketConnectionCount,
-    connected: true,
-  }
-}

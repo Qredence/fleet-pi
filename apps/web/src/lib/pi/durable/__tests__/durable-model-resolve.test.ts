@@ -110,6 +110,74 @@ describe("resolveDurableAgentModel", () => {
     })
   })
 
+  it("enforces allowlists on implicit OCC and explicitly added custom models", async () => {
+    const { resolveDurableAgentModel } =
+      await import("../durable-model-resolve")
+    mocks.loadUserProjectSettings.mockResolvedValue({ enabledModels: [] })
+    await expect(
+      resolveDurableAgentModel("u", undefined)
+    ).resolves.toBeUndefined()
+    expect(mocks.resolveOpenAiChatCompletionsConfig).not.toHaveBeenCalled()
+    mocks.loadUserProjectSettings.mockResolvedValue({
+      enabledModels: ["openai-chat-completions/b", "custom+demo/extra"],
+    })
+    mocks.resolveOpenAiChatCompletionsConfig.mockResolvedValue({
+      modelIds: ["a", "b"],
+    })
+    await expect(
+      resolveDurableAgentModel("u", undefined)
+    ).resolves.toMatchObject({ modelId: "b" })
+    mocks.listCustomProviderRegistrations.mockResolvedValue({
+      registrations: [{ id: "custom+demo", modelIds: ["a"] }],
+    })
+    await expect(
+      resolveDurableAgentModel("u", "custom+demo/extra")
+    ).resolves.toMatchObject({ modelId: "extra" })
+    await expect(
+      resolveDurableAgentModel("u", "custom+demo/a")
+    ).resolves.toBeUndefined()
+  })
+
+  it("falls through to enabled custom providers when implicit OCC is disabled", async () => {
+    mocks.resolveOpenAiChatCompletionsConfig.mockResolvedValue({
+      apiKey: "gateway-key",
+      baseUrl: "https://gateway.example/v1",
+      modelIds: ["qwen35-122b-a10b"],
+    })
+    mocks.listCustomProviderRegistrations.mockResolvedValue({
+      registrations: [
+        {
+          id: "custom+demo",
+          apiKey: "custom-key",
+          baseUrl: "https://demo.example/v1",
+          api: "openai-completions",
+          modelIds: ["demo-1"],
+        },
+      ],
+    })
+    mocks.loadUserProjectSettings.mockResolvedValue({
+      enabledModels: ["custom+demo/demo-1"],
+    })
+
+    const { resolveDurableAgentModel } =
+      await import("../durable-model-resolve")
+    await expect(
+      resolveDurableAgentModel("user-1", undefined)
+    ).resolves.toEqual({
+      provider: "custom+demo",
+      modelId: "demo-1",
+      apiKey: "custom-key",
+      baseUrl: "https://demo.example/v1",
+      api: "openai-completions",
+    })
+    await expect(
+      resolveDurableAgentModel("user-1", {
+        provider: "openai-chat-completions",
+        id: "qwen35-122b-a10b",
+      })
+    ).resolves.toBeUndefined()
+  })
+
   it("denies disabled model selections", async () => {
     mocks.resolveOpenAiChatCompletionsConfig.mockResolvedValue({
       apiKey: "gateway-key",

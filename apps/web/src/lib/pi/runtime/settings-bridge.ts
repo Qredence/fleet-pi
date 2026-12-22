@@ -47,7 +47,6 @@ export async function loadChatSettings(
 ): Promise<ChatSettingsResponse> {
   const services = await createSessionServices(context, undefined, {
     userId: options?.userId,
-    projectRoot: context.projectRoot,
   })
   const projectOverrides = await loadPersistedProjectSettingsOverrides({
     userId: options?.userId,

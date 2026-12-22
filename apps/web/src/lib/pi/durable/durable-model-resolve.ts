@@ -10,6 +10,7 @@ import {
   listCustomProviderRegistrations,
   toPiApi,
 } from "../runtime/custom-provider-registry"
+import { modelIdsForRegistration } from "../runtime/explicit-enabled-model-ids"
 import { resolveOpenAiChatCompletionsConfig } from "../runtime/openai-chat-completions-provider"
 import { resolveUserProviderSecret } from "../runtime/user-provider-secrets"
 
@@ -57,20 +58,14 @@ export async function resolveDurableAgentModel(
   const selection = parseSelection(model) ?? parseDefaultSelection(settings)
   const enabledPatterns = readEnabledModels(settings)
 
+  if (enabledPatterns?.length === 0) return undefined
   const custom = await listCustomProviderRegistrations(userId)
   if (selection) {
     const match = custom.registrations.find(
       (item) => item.id === selection.provider
     )
     if (match) {
-      const config = configFromCustom(match, selection.id)
-      if (
-        config &&
-        !isEnabledChatModelSelection(match.id, config.modelId, enabledPatterns)
-      ) {
-        return undefined
-      }
-      return config
+      return configFromCustom(match, enabledPatterns, selection.id)
     }
 
     const builtinEndpoint =
@@ -111,37 +106,36 @@ export async function resolveDurableAgentModel(
 
     const modelId = resolveOccChatModelSelection(
       selection,
-      occ.modelIds,
+      selection
+        ? occ.modelIds
+        : modelIdsForRegistration(
+            occ.modelIds,
+            enabledPatterns,
+            OCC_CHAT_PROVIDER
+          ),
       userId
     )
-    if (!modelId) return undefined
     if (
-      selection &&
-      !isEnabledChatModelSelection(OCC_CHAT_PROVIDER, modelId, enabledPatterns)
+      modelId &&
+      isEnabledChatModelSelection(OCC_CHAT_PROVIDER, modelId, enabledPatterns)
     ) {
-      return undefined
+      return {
+        provider: OCC_CHAT_PROVIDER,
+        modelId,
+        apiKey: occ.apiKey,
+        baseUrl: occ.baseUrl,
+        api: "openai-completions",
+      }
     }
-    return {
-      provider: OCC_CHAT_PROVIDER,
-      modelId,
-      apiKey: occ.apiKey,
-      baseUrl: occ.baseUrl,
-      api: "openai-completions",
-    }
+    if (selection) return undefined
   }
 
   if (selection) return undefined
-  const first = custom.registrations.at(0)
-  if (!first) return undefined
-  const fallbackId = first.modelIds.at(0) ?? ""
-  const config = configFromCustom(first, fallbackId)
-  if (
-    config &&
-    !isEnabledChatModelSelection(first.id, config.modelId, enabledPatterns)
-  ) {
-    return undefined
+  for (const registration of custom.registrations) {
+    const config = configFromCustom(registration, enabledPatterns)
+    if (config) return config
   }
-  return config
+  return undefined
 }
 
 function readEnabledModels(
@@ -161,12 +155,12 @@ function configFromCustom(
     api: Parameters<typeof toPiApi>[0]
     modelIds: Array<string>
   },
-  requestedId: string
+  patterns: ReadonlyArray<string> | undefined,
+  requestedId?: string
 ): DurableAgentModelConfig | undefined {
-  const modelId = match.modelIds.includes(requestedId)
-    ? requestedId
-    : match.modelIds[0]
-  if (!modelId) return undefined
+  const ids = modelIdsForRegistration(match.modelIds, patterns, match.id)
+  const modelId = requestedId ?? ids.at(0)
+  if (!modelId || !ids.includes(modelId)) return undefined
   return {
     provider: match.id,
     modelId,

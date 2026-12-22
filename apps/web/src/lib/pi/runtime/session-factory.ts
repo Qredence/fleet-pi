@@ -117,7 +117,6 @@ export async function createSessionServices(
   overrides?: Parameters<typeof createAgentSessionServices>[0],
   options?: {
     userId?: string
-    projectRoot?: string
     workspace?: ChatWorkspaceStatus
   }
 ) {

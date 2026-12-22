@@ -12,7 +12,7 @@ import {
   AlertDialogTitle,
 } from "../../alert-dialog"
 import { Button } from "../../button"
-import { GenerativeTextRenderer } from "../../openui/inline-renderer"
+import { GenerativeTextRenderer } from "../../openui/openui-renderer"
 import { PI_TOOL_RENDERERS } from "../pi/tool-renderers"
 
 import {

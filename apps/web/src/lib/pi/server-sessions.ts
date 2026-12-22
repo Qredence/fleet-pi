@@ -19,7 +19,7 @@ import {
 import { isDurableSessionId } from "@/lib/pi/durable/durable-session"
 import { normalizeSessionLabel } from "@workspace/pi-protocol/session-label"
 
-import { createPlanToolPart, restorePlanState } from "./plan-state"
+import { attachPersistedPlanPart, restorePlanState } from "./plan-state"
 import {
   createSessionServices,
   getSessionDir,
@@ -395,32 +395,4 @@ function restorePersistedPlanState(sessionManager: SessionManager) {
     .pop() as { data?: unknown } | undefined
 
   return restorePlanState(entry?.data)
-}
-
-function attachPersistedPlanPart(
-  messages: ChatSessionResponse["messages"],
-  planState: ReturnType<typeof restorePlanState>
-) {
-  if (messages.length === 0 || planState.todos.length === 0) return messages
-
-  const lastAssistantIndex = [...messages]
-    .map((message, index) => ({ index, role: message.role, id: message.id }))
-    .reverse()
-    .find((message) => message.role === "assistant")?.index
-
-  if (typeof lastAssistantIndex !== "number") return messages
-
-  const target = messages[lastAssistantIndex]
-  const planPart = createPlanToolPart(target.id, planState)
-  if (!planPart) return messages
-
-  const nextMessages = [...messages]
-  nextMessages[lastAssistantIndex] = {
-    ...target,
-    parts: [
-      ...target.parts.filter((part) => part.type !== "tool-PlanWrite"),
-      planPart,
-    ],
-  }
-  return nextMessages
 }
