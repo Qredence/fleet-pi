@@ -62,6 +62,8 @@
     "knip": "^6.52.0",
     "lint-staged": "^17.6.3",
     "neon": "^9.3.2",
+    "outtrue": "^1.1.1",
+    "oxlint": "1.96.0",
     "syncpack": "^15.4.0",
     "turbo": "^2.11.13",
     "typescript": "^7.0.2",
