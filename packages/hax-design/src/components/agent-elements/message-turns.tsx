@@ -410,11 +410,12 @@ function isActivityTool(
   part: ToolPartBase,
   renderers: ToolRendererProps["toolRenderers"]
 ) {
-  if (
-    part.type === "tool-Read" &&
-    isRecord(part.input) &&
-    resolveWorkspacePathFromToolInput(part.input)
-  )
+  const input = isRecord(part.input)
+    ? part.input
+    : "args" in part && isRecord(part.args)
+      ? part.args
+      : undefined
+  if (part.type === "tool-Read" && resolveWorkspacePathFromToolInput(input))
     return false
   if (renderers && Object.hasOwn(renderers, part.type.slice("tool-".length)))
     return false

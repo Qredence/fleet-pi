@@ -255,6 +255,8 @@ test.describe("chat workspace", () => {
 
   for (const [tool, field] of [
     ["Write", "file_path"],
+    ["Write", "path"],
+    ["Edit", "path"],
     ["Read", "file_path"],
     ["Read", "path"],
   ] as const) {
@@ -277,6 +279,10 @@ test.describe("chat workspace", () => {
               [field]: "agent-workspace/artifacts/reports/summary.md",
               ...(tool === "Write" && {
                 content: "# Summary\n\nArtifact report preview.\n",
+              }),
+              ...(tool === "Edit" && {
+                old_string: "# Summary\n\nOld preview.\n",
+                new_string: "# Summary\n\nArtifact report preview.\n",
               }),
             },
             output: {

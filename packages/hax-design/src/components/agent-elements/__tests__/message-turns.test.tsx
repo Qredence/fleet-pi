@@ -123,9 +123,11 @@ describe("buildAssistantElements", () => {
     const parts = [
       { type: "tool-PlanWrite", toolCallId: "plan" },
       { type: "tool-Read", input: { path: "agent-workspace/README.md" } },
+      { type: "tool-Read", args: { path: "agent-workspace/README.md" } },
     ]
     const elements = buildAssistantElements(parts, buildOptions())
     expect(elements.map((element) => asElement(element).type)).toEqual([
+      StubToolRenderer,
       StubToolRenderer,
       StubToolRenderer,
     ])
