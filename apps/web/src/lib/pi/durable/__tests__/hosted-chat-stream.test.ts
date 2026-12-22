@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from "vitest"
 
 import { createEmptyPlanState } from "../../plan-state"
-import { hostedChatStream } from "../hosted-chat-stream"
+import {
+  hostedChatStream,
+  reconcileCommittedPlanState,
+} from "../hosted-chat-stream"
 
 import type { PlanModeState } from "../../plan-state"
 import type {
@@ -332,5 +335,40 @@ describe("hostedChatStream plan state handling", () => {
       )
     )
     expect(draftOnChange).not.toHaveBeenCalled()
+  })
+
+  it("does not regress plan state to an older or unknown assistantId in plan mode", () => {
+    const messages = [
+      {
+        id: "assistant-2",
+        role: "assistant" as const,
+        parts: [{ type: "text" as const, text: "Plan:\n1. Older plan" }],
+      },
+      {
+        id: "assistant-3",
+        role: "assistant" as const,
+        parts: [{ type: "text" as const, text: "Plan:\n1. Latest plan" }],
+      },
+    ]
+    const state: PlanModeState = {
+      enabled: true,
+      executing: false,
+      pendingDecision: true,
+      todos: [{ step: 1, text: "Stored plan", completed: false }],
+    }
+
+    expect(
+      reconcileCommittedPlanState(messages, "7", state, "assistant-next")
+    ).toEqual({ changed: false, state, assistantId: "assistant-next" })
+    expect(
+      reconcileCommittedPlanState(messages, "7", state, "assistant-3")
+    ).toEqual({ changed: false, state, assistantId: "assistant-3" })
+    expect(
+      reconcileCommittedPlanState(messages, "7", state, "assistant-2")
+    ).toMatchObject({
+      changed: true,
+      assistantId: "assistant-3",
+      state: { todos: [{ step: 1, text: "Latest plan", completed: false }] },
+    })
   })
 })

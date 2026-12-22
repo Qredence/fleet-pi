@@ -415,7 +415,11 @@ function isActivityTool(
     : "args" in part && isRecord(part.args)
       ? part.args
       : undefined
-  if (part.type === "tool-Read" && resolveWorkspacePathFromToolInput(input))
+  if (
+    part.type === "tool-Read" &&
+    part.state !== "output-error" &&
+    resolveWorkspacePathFromToolInput(input)
+  )
     return false
   if (renderers && Object.hasOwn(renderers, part.type.slice("tool-".length)))
     return false

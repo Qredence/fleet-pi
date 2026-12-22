@@ -182,7 +182,8 @@ export const hostedModels = {
     const held =
       model?.id === HOSTED_HOLD_MODEL_ID
         ? untilAborted(options?.signal)
-        : model?.id === HOSTED_DELAY_MODEL_ID
+        : model?.id === HOSTED_DELAY_MODEL_ID ||
+            model?.id?.startsWith(`${HOSTED_DELAY_MODEL_ID}\n`)
           ? new Promise<void>((resolve) => setTimeout(resolve, 750))
           : Promise.resolve()
     return {

@@ -133,6 +133,20 @@ describe("buildAssistantElements", () => {
     ])
   })
 
+  it("keeps failed workspace Read parts in ActivityTrace for diagnostics", () => {
+    const failedRead = {
+      type: "tool-Read",
+      toolCallId: "read-err",
+      state: "output-error",
+      input: { path: "agent-workspace/missing.md" },
+      output: "ENOENT: no such file",
+    }
+    const elements = buildAssistantElements([failedRead], buildOptions())
+    expect(elements).toHaveLength(1)
+    expect(asElement(elements[0]).type).toBe(ActivityTrace)
+    expect(asElement(elements[0]).props.parts).toEqual([failedRead])
+  })
+
   it("renders colon-suffixed tools without a matching Task parent as top-level cards", () => {
     const looseChild = { type: "tool-Read", toolCallId: "missing:read1" }
     const elements = buildAssistantElements([looseChild], buildOptions())

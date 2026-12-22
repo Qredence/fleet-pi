@@ -8,6 +8,7 @@ const createAgentSessionFromServices = vi.fn()
 const createAgentSessionRuntime = vi.fn()
 const createAgentSessionServices = vi.fn()
 const getAgentDir = vi.fn(() => "/tmp/pi-agent")
+const isDaytonaEnabled = vi.fn(() => false)
 const releaseUserSandbox = vi.fn(() => Promise.resolve())
 
 vi.mock("@earendil-works/pi-coding-agent", () => ({
@@ -20,7 +21,7 @@ vi.mock("@earendil-works/pi-coding-agent", () => ({
 vi.mock("@/lib/daytona/user-sandbox", () => ({
   getCachedUserSandbox: vi.fn(() => undefined),
   getUserSandbox: vi.fn(),
-  isDaytonaEnabled: vi.fn(() => false),
+  isDaytonaEnabled,
   releaseUserSandbox,
 }))
 
@@ -476,6 +477,8 @@ describe("answerChatQuestion", () => {
 
 describe("runtime retention and setup failures", () => {
   const mockedModules = [
+    "@/lib/daytona/resolve-user-sandbox-context",
+    "@/lib/daytona/tool-context",
     "../server-shared",
     "../server-sessions",
     "../runtime/model-catalog",
@@ -490,6 +493,8 @@ describe("runtime retention and setup failures", () => {
     createAgentSessionFromServices.mockReset()
     createAgentSessionRuntime.mockReset()
     createAgentSessionServices.mockReset()
+    isDaytonaEnabled.mockReset()
+    isDaytonaEnabled.mockReturnValue(false)
     releaseUserSandbox.mockClear()
     getAgentDir.mockClear()
   })
@@ -689,6 +694,118 @@ describe("runtime retention and setup failures", () => {
     expect(getChatMode(existing)).toBe("plan")
     expect(getPlanState(existing).enabled).toBe(true)
     expect(getPlanState(existing).pendingDecision).toBe(true)
+  })
+
+  it("keeps the incoming user's sandbox alive when evicting their own idle runtime", async () => {
+    const { retainPiRuntime } = await import("../server-runtime")
+    const oldestSameUser = createMockRuntime(
+      "evict-same-0",
+      createSessionFile(root, "evict-same-0.jsonl")
+    )
+    retainPiRuntime(oldestSameUser, "user-u")()
+    for (let i = 1; i < 50; i++) {
+      retainPiRuntime(
+        createMockRuntime(
+          `evict-busy-${i}`,
+          createSessionFile(root, `evict-busy-${i}.jsonl`)
+        ),
+        `other-${i}`
+      )
+    }
+
+    retainPiRuntime(
+      createMockRuntime(
+        "evict-same-new",
+        createSessionFile(root, "evict-same-new.jsonl")
+      ),
+      "user-u"
+    )
+    expect(oldestSameUser.dispose).toHaveBeenCalledTimes(1)
+    expect(releaseUserSandbox).not.toHaveBeenCalledWith("user-u")
+  })
+
+  it("releases another user's sandbox when evicting their idle runtime", async () => {
+    const { retainPiRuntime } = await import("../server-runtime")
+    const oldestOtherUser = createMockRuntime(
+      "evict-other-0",
+      createSessionFile(root, "evict-other-0.jsonl")
+    )
+    retainPiRuntime(oldestOtherUser, "user-v")()
+    for (let i = 1; i < 50; i++) {
+      retainPiRuntime(
+        createMockRuntime(
+          `evict-other-busy-${i}`,
+          createSessionFile(root, `evict-other-busy-${i}.jsonl`)
+        ),
+        `other-${i}`
+      )
+    }
+
+    retainPiRuntime(
+      createMockRuntime(
+        "evict-other-new",
+        createSessionFile(root, "evict-other-new.jsonl")
+      ),
+      "user-u"
+    )
+    expect(oldestOtherUser.dispose).toHaveBeenCalledTimes(1)
+    expect(releaseUserSandbox).toHaveBeenCalledWith("user-v")
+  })
+
+  it("cleans up Daytona registration on failed fresh admission but keeps live session registration", async () => {
+    const trackDaytonaToolSession = vi.fn()
+    const untrackDaytonaToolSession = vi.fn()
+    vi.doMock("@/lib/daytona/resolve-user-sandbox-context", () => ({
+      getSandboxWorkspaceFS: vi.fn(),
+      resolveUserSandboxContext: vi.fn(() => Promise.resolve()),
+    }))
+    vi.doMock("@/lib/daytona/tool-context", () => ({
+      resolveDaytonaToolUser: vi.fn(() => undefined),
+      trackDaytonaToolSession,
+      untrackDaytonaToolSession,
+    }))
+    isDaytonaEnabled.mockReturnValue(true)
+
+    const freshFile = createSessionFile(root, "daytona-fresh.jsonl")
+    const freshRuntime = createMockRuntime("daytona-fresh", freshFile)
+    mockCreatePiRuntimeDeps(root, "daytona-fresh", freshFile, false)
+    createAgentSessionRuntime.mockRejectedValueOnce(
+      new Error("model not enabled")
+    )
+
+    const { createPiRuntime, retainPiRuntime } =
+      await import("../server-runtime")
+
+    await expect(
+      createPiRuntime(
+        { projectRoot: root, workspaceRoot: root },
+        { sessionId: "daytona-fresh", sessionFile: freshFile, userId: "user-1" }
+      )
+    ).rejects.toThrow("model not enabled")
+    expect(trackDaytonaToolSession).toHaveBeenCalledWith(
+      "daytona-fresh",
+      freshFile,
+      "user-1"
+    )
+    expect(untrackDaytonaToolSession).toHaveBeenCalledWith(
+      "daytona-fresh",
+      freshFile
+    )
+
+    untrackDaytonaToolSession.mockClear()
+    const liveFile = createSessionFile(root, "daytona-live.jsonl")
+    const liveRuntime = createMockRuntime("daytona-fresh", liveFile)
+    retainPiRuntime(liveRuntime, "user-1")
+    createAgentSessionRuntime.mockResolvedValueOnce(freshRuntime)
+
+    await expect(
+      createPiRuntime(
+        { projectRoot: root, workspaceRoot: root },
+        { sessionId: "daytona-fresh", sessionFile: freshFile, userId: "user-1" }
+      )
+    ).rejects.toThrow("This session is already in use.")
+    expect(untrackDaytonaToolSession).not.toHaveBeenCalled()
+    expect(freshRuntime.dispose).toHaveBeenCalledTimes(1)
   })
 })
 

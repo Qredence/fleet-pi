@@ -34,7 +34,6 @@ export function applyProjectSettingsToServices(
 ) {
   const manager = services.settingsManager
   const project = manager.getProjectSettings()
-  const runtimeOverrides = buildRuntimeSettingsOverrides(settings)
 
   const packages = asPackageSources(settings.packages)
   if (packages && !settingsValuesEqual(project.packages, packages)) {
@@ -61,6 +60,17 @@ export function applyProjectSettingsToServices(
     manager.setProjectThemePaths(themes)
   }
 
+  applyRuntimeSettingsOverrides(services, settings)
+}
+
+/** Reapply transient preferences without writing global or project settings.
+ * `DefaultResourceLoader.reload()` reloads SettingsManager and clears overrides. */
+export function applyRuntimeSettingsOverrides(
+  services: AgentSessionServices,
+  settings: Record<string, unknown>
+) {
+  const runtimeOverrides = buildRuntimeSettingsOverrides(settings)
+
   if (typeof settings.enableSkillCommands === "boolean") {
     runtimeOverrides.enableSkillCommands = settings.enableSkillCommands
   }
@@ -84,7 +94,7 @@ export function applyProjectSettingsToServices(
   }
 
   if (Object.keys(runtimeOverrides).length > 0) {
-    manager.applyOverrides(runtimeOverrides)
+    services.settingsManager.applyOverrides(runtimeOverrides)
   }
 }
 

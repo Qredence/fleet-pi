@@ -1,5 +1,8 @@
 import { getActiveSessionRecords } from "./active-sessions"
-import { applyProjectSettingsToServices } from "./apply-project-settings"
+import {
+  applyProjectSettingsToServices,
+  applyRuntimeSettingsOverrides,
+} from "./apply-project-settings"
 import { NoChatModelAvailableError } from "./default-chat-model"
 import { usesDatabaseBackedProjectSettings } from "./deployed-chat-runtime"
 import { resolveDefaultModelSelection } from "./diagnostics"
@@ -47,6 +50,9 @@ async function reloadRuntimeForRecord(
 
   if (resourceReloadRequired || databaseBacked) {
     await runtime.services.resourceLoader.reload()
+    if (!databaseBacked) {
+      applyRuntimeSettingsOverrides(runtime.services, merged)
+    }
   }
 
   if (update) {

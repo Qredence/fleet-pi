@@ -8,10 +8,14 @@ import {
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { SettingsManager } from "@earendil-works/pi-coding-agent"
+import {
+  DefaultResourceLoader,
+  SettingsManager,
+} from "@earendil-works/pi-coding-agent"
 import { afterEach, describe, expect, it } from "vitest"
 
 import { applyProjectSettingsToServices } from "../apply-project-settings"
+import { hydrateSessionServicesSettings } from "../durable-project-settings"
 import {
   createIsolatedProjectSettings,
   replaceIsolatedProjectSettings,
@@ -91,5 +95,51 @@ describe("applyProjectSettingsToServices", () => {
     expect(manager.getDefaultProvider()).toBeUndefined()
     expect(manager.getDefaultModel()).toBeUndefined()
     expect(manager.getEnabledModels()).toBeUndefined()
+  })
+
+  it("preserves transient preferences after DefaultResourceLoader.reload()", async () => {
+    delete process.env.FLEET_PI_DEPLOYMENT
+    const root = mkdtempSync(join(tmpdir(), "pi-hydrate-reload-"))
+    try {
+      const global = join(root, "settings.json")
+      mkdirSync(join(root, ".pi"))
+      const project = join(root, ".pi", "settings.json")
+      const original = JSON.stringify({
+        enableSkillCommands: false,
+        defaultThinkingLevel: "low",
+        steeringMode: "one-at-a-time",
+        followUpMode: "one-at-a-time",
+      })
+      writeFileSync(global, original)
+      // Override base npm packages so the real loader stays offline.
+      writeFileSync(project, JSON.stringify({ packages: [] }))
+
+      const settingsManager = SettingsManager.create(root, root)
+      const resourceLoader = new DefaultResourceLoader({
+        cwd: root,
+        agentDir: root,
+        settingsManager,
+        noExtensions: true,
+        noSkills: true,
+        noPromptTemplates: true,
+        noThemes: true,
+        noContextFiles: true,
+      })
+      const services = {
+        settingsManager,
+        resourceLoader,
+        diagnostics: [],
+      } as unknown as AgentSessionServices
+
+      await hydrateSessionServicesSettings(services, { projectRoot: root })
+
+      expect(settingsManager.getEnableSkillCommands()).toBe(true)
+      expect(settingsManager.getDefaultThinkingLevel()).toBe("high")
+      expect(settingsManager.getSteeringMode()).toBe("one-at-a-time")
+      expect(settingsManager.getFollowUpMode()).toBe("one-at-a-time")
+      expect(readFileSync(global, "utf8")).toBe(original)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 })

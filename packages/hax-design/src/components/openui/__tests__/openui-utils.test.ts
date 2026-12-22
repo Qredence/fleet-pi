@@ -56,6 +56,21 @@ describe("OpenUI content utilities", () => {
       ])
   })
 
+  it("preserves embedded backticks inside multiline OpenUI programs", () => {
+    const body = 'root = Code("```ts\\nconst x = 1\\n```")'
+    const multilineBody = 'root = Code("""\n```ts\nconst x = 1\n``` end\n""")'
+    const fenced = `\`\`\`openui\n${multilineBody}\n\`\`\``
+
+    expect(isOpenUIProgram(`\`\`\`openui\n${body}\n\`\`\``)).toBe(true)
+    expect(isOpenUIProgram(fenced)).toBe(true)
+    expect(stripOpenUIWrapper(fenced)).toBe(multilineBody)
+    expect(segmentOpenUIContent(`Before\n${fenced}\nAfter`)).toEqual([
+      { type: "markdown", content: "Before\n" },
+      { type: "openui", content: multilineBody },
+      { type: "markdown", content: "\nAfter" },
+    ])
+  })
+
   it("leaves non-OpenUI fenced code as markdown", () => {
     const content = "```ts\nroot = path.resolve('.')\n```"
 

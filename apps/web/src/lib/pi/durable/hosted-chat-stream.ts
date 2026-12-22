@@ -176,53 +176,16 @@ export async function hostedChatStream(
       : undefined
     // Only committed replies have stable ids. Replaying a snapshot must not reopen an answered plan.
     if (plan && !live?.run && !draft) {
-      if (plan.state.enabled) {
-        const last = latestMessages.at(-1)
-        if (last?.role === "assistant" && last.id !== plan.assistantId) {
-          const result = updatePlanStateFromAssistantText(
-            plan.state,
-            assistantMessageText(last)
-          )
-          if (result.changed) {
-            plan.assistantId = last.id
-            plan.state = bindPendingPlanDecisionToolCallId(
-              result.state,
-              session.id + "-" + last.id
-            )
-            await plan.onChange(plan.state, last.id)
-          }
-        }
-      } else if (plan.state.executing) {
-        const previousIndex = plan.assistantId
-          ? latestMessages.findIndex(
-              (message) => message.id === plan.assistantId
-            )
-          : -1
-        const startIndex = previousIndex === -1 ? 0 : previousIndex + 1
-        let nextState = plan.state
-        let changed = false
-        let lastScanned: (typeof latestMessages)[number] | undefined
-        for (
-          let index = startIndex;
-          index < latestMessages.length;
-          index += 1
-        ) {
-          const message = latestMessages[index]
-          if (message.role !== "assistant") continue
-          lastScanned = message
-          const text = assistantMessageText(message)
-          if (!text) continue
-          const result = updatePlanExecutionProgress(nextState, text)
-          if (result.changed) {
-            nextState = result.state
-            changed = true
-          }
-        }
-        if (changed && lastScanned) {
-          plan.state = nextState
-          plan.assistantId = lastScanned.id
-          await plan.onChange(plan.state, lastScanned.id)
-        }
+      const reconciled = reconcileCommittedPlanState(
+        latestMessages,
+        session.id,
+        plan.state,
+        plan.assistantId
+      )
+      if (reconciled.changed && reconciled.assistantId) {
+        plan.state = reconciled.state
+        plan.assistantId = reconciled.assistantId
+        await plan.onChange(plan.state, reconciled.assistantId)
       }
     }
     if (plan?.state.todos.length) {
@@ -305,6 +268,71 @@ export async function hostedChatStream(
       "X-Content-Type-Options": "nosniff",
     },
   })
+}
+
+export function reconcileCommittedPlanState(
+  messages: ReadonlyArray<ReturnType<typeof messagesFromEntries>[number]>,
+  sessionId: string,
+  state: PlanModeState,
+  assistantId?: string
+): {
+  changed: boolean
+  state: PlanModeState
+  assistantId?: string
+} {
+  if (state.enabled) {
+    const lastIndex = messages.length - 1
+    if (lastIndex < 0) return { changed: false, state, assistantId }
+    const last = messages[lastIndex]
+    const previousIndex = assistantId
+      ? messages.findIndex((message) => message.id === assistantId)
+      : -1
+    const isNewerAssistant =
+      assistantId === undefined ||
+      (previousIndex !== -1 && previousIndex < lastIndex)
+    if (last.role === "assistant" && isNewerAssistant) {
+      const result = updatePlanStateFromAssistantText(
+        state,
+        assistantMessageText(last)
+      )
+      if (result.changed) {
+        return {
+          changed: true,
+          state: bindPendingPlanDecisionToolCallId(
+            result.state,
+            sessionId + "-" + last.id
+          ),
+          assistantId: last.id,
+        }
+      }
+    }
+    return { changed: false, state, assistantId }
+  }
+  if (state.executing) {
+    const previousIndex = assistantId
+      ? messages.findIndex((message) => message.id === assistantId)
+      : -1
+    const startIndex = previousIndex === -1 ? 0 : previousIndex + 1
+    let nextState = state
+    let changed = false
+    let lastScanned: (typeof messages)[number] | undefined
+    for (let index = startIndex; index < messages.length; index += 1) {
+      const message = messages[index]
+      if (message.role !== "assistant") continue
+      lastScanned = message
+      const text = assistantMessageText(message)
+      if (!text) continue
+      const result = updatePlanExecutionProgress(nextState, text)
+      if (result.changed) {
+        nextState = result.state
+        changed = true
+      }
+    }
+    if (changed && lastScanned) {
+      return { changed: true, state: nextState, assistantId: lastScanned.id }
+    }
+  }
+  return { changed: false, state, assistantId }
 }
 
 function assistantMessageText(

@@ -45,7 +45,11 @@ import {
   prepareHostedSandbox,
 } from "./durable-sandbox"
 import { durableSessionId } from "./durable-session"
-import { hostedChatStream, readHostedEntries } from "./hosted-chat-stream"
+import {
+  hostedChatStream,
+  readHostedEntries,
+  reconcileCommittedPlanState,
+} from "./hosted-chat-stream"
 import { listHostedSlashCommands } from "./hosted-commands"
 import { registerHostedTurn } from "./hosted-harness"
 import { decideHostedPlanAnswer } from "./hosted-plan-decision"
@@ -729,16 +733,33 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
   async #readSession(id: string | null) {
     const conversation = await this.#conversation(id)
     if (!conversation) return notFound()
+    const conversationId = String(conversation.id)
+    const messages = messagesFromEntries(await readHostedEntries(conversation))
+    const planKey = conversationPlanKey(conversationId)
+    const stored = await this.ctx.storage.get<StoredPlanState>(planKey)
+    let planState = restorePlanState(stored)
+    const active = await this.#activeConversation(await this.#harness.pi())
+    if (active !== conversation.id) {
+      const reconciled = reconcileCommittedPlanState(
+        messages,
+        conversationId,
+        planState,
+        stored?.assistantId
+      )
+      if (reconciled.changed && reconciled.assistantId) {
+        await this.persistPlanChange(
+          planKey,
+          reconciled.state,
+          reconciled.assistantId
+        )
+        planState = restorePlanState(
+          await this.ctx.storage.get<StoredPlanState>(planKey)
+        )
+      }
+    }
     return Response.json({
       id,
-      messages: attachPersistedPlanPart(
-        messagesFromEntries(await readHostedEntries(conversation)),
-        restorePlanState(
-          await this.ctx.storage.get(
-            conversationPlanKey(String(conversation.id))
-          )
-        )
-      ),
+      messages: attachPersistedPlanPart(messages, planState),
     })
   }
 

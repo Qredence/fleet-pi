@@ -376,6 +376,65 @@ describe("UserPiDurable plan state", () => {
       },
     })
   })
+
+  it("persists a completed plan on session read even if the client disconnected mid-turn", async () => {
+    const owner = chat("plan-disconnect-read")
+    const id = await owner.create()
+    await disconnectAfterSnapshot(
+      await owner.request("/agent", "POST", {
+        prompt: "plan",
+        mode: "plan",
+        operationId: crypto.randomUUID(),
+        conversationId: id,
+        model: {
+          provider: "hosted",
+          id: `${HOSTED_DELAY_MODEL_ID}\nPlan:\n1. Disconnected lighthouse`,
+        },
+      })
+    )
+    await expect
+      .poll(() => owner.stub.hasAnswered(), { timeout: 3500 })
+      .toBe(true)
+
+    const readStoredPlan = async () =>
+      (
+        (await (await owner.request("/session?id=" + id)).json()) as {
+          messages: Array<{
+            parts: Array<{
+              type: string
+              toolCallId?: string
+              input?: unknown
+            }>
+          }>
+        }
+      ).messages
+        .flatMap((message) => message.parts)
+        .find((part) => part.type === "tool-PlanWrite")
+
+    // Read directly via GET /session without reattaching /stream.
+    const plan = await readStoredPlan()
+    expect(plan).toMatchObject({
+      input: {
+        pendingDecision: true,
+        plan: {
+          todos: [
+            { step: 1, text: "Disconnected lighthouse", completed: false },
+          ],
+        },
+      },
+    })
+    if (!plan?.toolCallId) throw new Error("Missing reconciled plan toolCallId")
+
+    const stayed = await owner.request("/signal?id=" + id, "POST", {
+      kind: "question",
+      callId: plan.toolCallId,
+      payload: JSON.stringify({ kind: "single", selectedIds: ["stay"] }),
+    })
+    expect(stayed.status).toBe(200)
+    expect(await readStoredPlan()).toMatchObject({
+      input: { pendingDecision: false },
+    })
+  })
 })
 
 describe("UserPiDurable lifecycle", () => {

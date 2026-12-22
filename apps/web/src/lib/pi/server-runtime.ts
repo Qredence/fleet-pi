@@ -203,7 +203,10 @@ export function evictAllPiRuntimesForUser(userId: string) {
   }
 }
 
-function disposeRuntimeRecord(record: ActiveSessionRecord) {
+function disposeRuntimeRecord(
+  record: ActiveSessionRecord,
+  options: { keepSandboxForUserId?: string } = {}
+) {
   if (record.disposeTimer) {
     clearTimeout(record.disposeTimer)
     record.disposeTimer = undefined
@@ -214,6 +217,7 @@ function disposeRuntimeRecord(record: ActiveSessionRecord) {
   untrackDaytonaToolSession(record.sessionId, record.sessionFile)
   if (
     record.userId &&
+    record.userId !== options.keepSandboxForUserId &&
     !hasOtherActiveSessionForUser(record.userId, record.sessionId)
   ) {
     void releaseUserSandbox(record.userId)
@@ -307,23 +311,18 @@ export async function createPiRuntime(
     sessionDir,
     { userId: metadata.userId }
   )
+  const sessionId = sessionManager.getSessionId()
+  const sessionFile = sessionManager.getSessionFile()
   // Only track Daytona sessions when enabled — adapter fail-closed uses this.
   if (daytona.enabled) {
-    trackDaytonaToolSession(
-      sessionManager.getSessionId(),
-      sessionManager.getSessionFile(),
-      metadata.userId
-    )
+    trackDaytonaToolSession(sessionId, sessionFile, metadata.userId)
     if (daytona.warmUp) {
       void daytona.warmUp.catch((error) => {
         logger.debug(
           { error, userId: metadata.userId },
           "[daytona] clearing fail-closed tracking after warm-up failure"
         )
-        untrackDaytonaToolSession(
-          sessionManager.getSessionId(),
-          sessionManager.getSessionFile()
-        )
+        untrackDaytonaToolSession(sessionId, sessionFile)
       })
     }
   }
@@ -371,12 +370,13 @@ export async function createPiRuntime(
       diagnostics: services.diagnostics,
     }
   }
-  const runtime = await createAgentSessionRuntime(createRuntime, {
-    cwd: context.projectRoot,
-    agentDir: process.env.PI_AGENT_DIR ?? getAgentDir(),
-    sessionManager,
-  })
+  let runtime: AgentSessionRuntime | undefined
   try {
+    runtime = await createAgentSessionRuntime(createRuntime, {
+      cwd: context.projectRoot,
+      agentDir: process.env.PI_AGENT_DIR ?? getAgentDir(),
+      sessionManager,
+    })
     reconcileRuntimeOccModel(runtime, metadata.userId)
     assertEnabledChatModel(runtime.services, runtime.session.model)
     assertCanTrackRuntime(runtime)
@@ -385,10 +385,14 @@ export async function createPiRuntime(
     applyWorkspaceToolRestriction(runtime)
     trackRuntime(runtime, metadata.userId, { clearPlanStateOnReplace: false })
   } catch (error) {
-    if (!runtimeRecords.has(runtime.session.sessionId)) {
-      clearPlanModeSession(runtime.session.sessionId)
+    const targetSessionId = runtime?.session.sessionId ?? sessionId
+    if (!runtimeRecords.has(targetSessionId)) {
+      clearPlanModeSession(targetSessionId)
     }
-    await runtime.dispose()
+    if (daytona.enabled && !runtimeRecords.has(sessionId)) {
+      untrackDaytonaToolSession(sessionId, sessionFile)
+    }
+    await runtime?.dispose()
     throw error
   }
 
@@ -621,7 +625,7 @@ function trackRuntime(
   const { clearPlanStateOnReplace = true } = options
   const session = runtime.session
   const { existing, evict } = assertCanTrackRuntime(runtime)
-  if (evict) disposeRuntimeRecord(evict)
+  if (evict) disposeRuntimeRecord(evict, { keepSandboxForUserId: userId })
   if (existing && existing.runtime !== runtime) {
     // A different runtime is being tracked for the same session. Cancel any
     // pending disposal for the current runtime and dispose it before replacing
