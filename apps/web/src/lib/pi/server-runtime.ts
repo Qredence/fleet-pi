@@ -225,8 +225,11 @@ function disposeRuntimeRecord(record: ActiveSessionRecord) {
 // session. Unlike disposeRuntimeRecord, it keeps the active-session record
 // (the record is immediately reassigned to the new runtime) and does not
 // release the user's sandbox (the replacement runtime still needs it).
-function disposeReplacedRuntime(record: ActiveSessionRecord) {
-  clearPlanModeSession(record.sessionId)
+function disposeReplacedRuntime(
+  record: ActiveSessionRecord,
+  clearPlanState = true
+) {
+  if (clearPlanState) clearPlanModeSession(record.sessionId)
   untrackDaytonaToolSession(record.sessionId, record.sessionFile)
   void record.runtime.dispose()
 }
@@ -376,14 +379,18 @@ export async function createPiRuntime(
   try {
     reconcileRuntimeOccModel(runtime, metadata.userId)
     assertEnabledChatModel(runtime.services, runtime.session.model)
-    trackRuntime(runtime, metadata.userId)
+    assertCanTrackRuntime(runtime)
+    runtimeWorkspaceStatus.set(runtime, workspace)
+    applyPlanMode(runtime, metadata.mode, metadata.planAction)
+    applyWorkspaceToolRestriction(runtime)
+    trackRuntime(runtime, metadata.userId, { clearPlanStateOnReplace: false })
   } catch (error) {
+    if (!runtimeRecords.has(runtime.session.sessionId)) {
+      clearPlanModeSession(runtime.session.sessionId)
+    }
     await runtime.dispose()
     throw error
   }
-  runtimeWorkspaceStatus.set(runtime, workspace)
-  applyPlanMode(runtime, metadata.mode, metadata.planAction)
-  applyWorkspaceToolRestriction(runtime)
 
   return {
     runtime,
@@ -588,20 +595,34 @@ function findRuntimeRecord(metadata: ChatRuntimeMetadata) {
   return active && matchesUser(active) ? active : undefined
 }
 
-function trackRuntime(runtime: AgentSessionRuntime, userId?: string) {
-  const session = runtime.session
-  const existing = runtimeRecords.get(session.sessionId)
+function assertCanTrackRuntime(runtime: AgentSessionRuntime) {
+  const existing = runtimeRecords.get(runtime.session.sessionId)
   if (!existing && runtimeRecords.size >= MAX_CONCURRENT_RUNTIMES) {
     const oldest = getOldestIdleRuntime()
     if (!oldest)
       throw new Error(
         "All chat sessions are busy. Try again when a turn finishes."
       )
-    disposeRuntimeRecord(oldest)
+    return { existing: undefined, evict: oldest }
   }
   if (existing && existing.runtime !== runtime) {
     if (existing.runtime.session.isStreaming)
       throw new Error("This session is already streaming.")
+    if (existing.retainCount) throw new Error("This session is already in use.")
+  }
+  return { existing, evict: undefined }
+}
+
+function trackRuntime(
+  runtime: AgentSessionRuntime,
+  userId?: string,
+  options: { clearPlanStateOnReplace?: boolean } = {}
+) {
+  const { clearPlanStateOnReplace = true } = options
+  const session = runtime.session
+  const { existing, evict } = assertCanTrackRuntime(runtime)
+  if (evict) disposeRuntimeRecord(evict)
+  if (existing && existing.runtime !== runtime) {
     // A different runtime is being tracked for the same session. Cancel any
     // pending disposal for the current runtime and dispose it before replacing
     // it, so the old runtime is never left to leak and a stale timer can never
@@ -610,7 +631,7 @@ function trackRuntime(runtime: AgentSessionRuntime, userId?: string) {
       clearTimeout(existing.disposeTimer)
       existing.disposeTimer = undefined
     }
-    disposeReplacedRuntime(existing)
+    disposeReplacedRuntime(existing, clearPlanStateOnReplace)
     existing.retainCount = 0
   }
 

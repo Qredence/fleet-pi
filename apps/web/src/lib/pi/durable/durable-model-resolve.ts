@@ -115,19 +115,19 @@ export async function resolveDurableAgentModel(
           ),
       userId
     )
-    if (!modelId) return undefined
     if (
-      !isEnabledChatModelSelection(OCC_CHAT_PROVIDER, modelId, enabledPatterns)
+      modelId &&
+      isEnabledChatModelSelection(OCC_CHAT_PROVIDER, modelId, enabledPatterns)
     ) {
-      return undefined
+      return {
+        provider: OCC_CHAT_PROVIDER,
+        modelId,
+        apiKey: occ.apiKey,
+        baseUrl: occ.baseUrl,
+        api: "openai-completions",
+      }
     }
-    return {
-      provider: OCC_CHAT_PROVIDER,
-      modelId,
-      apiKey: occ.apiKey,
-      baseUrl: occ.baseUrl,
-      api: "openai-completions",
-    }
+    if (selection) return undefined
   }
 
   if (selection) return undefined

@@ -384,7 +384,8 @@ describe("answerChatQuestion", () => {
     const first = createMockRuntime("session-sequential", sessionFile)
     const second = createMockRuntime("session-sequential", sessionFile)
 
-    retainPiRuntime(first)
+    const releaseFirst = retainPiRuntime(first)
+    releaseFirst()
     retainPiRuntime(second)
 
     expect(first.dispose).toHaveBeenCalledTimes(1)
@@ -449,7 +450,8 @@ describe("answerChatQuestion", () => {
     const { retainPiRuntime } = await import("../server-runtime")
     const sessionFile = createSessionFile(root, "session-cap.jsonl")
     const first = createMockRuntime("cap-session", sessionFile)
-    retainPiRuntime(first)
+    const releaseFirst = retainPiRuntime(first)
+    releaseFirst()
 
     // Fill up to MAX_CONCURRENT_RUNTIMES (50) with distinct sessions so that
     // `first` is the oldest idle record.
@@ -471,6 +473,265 @@ describe("answerChatQuestion", () => {
     expect(replacement.dispose).not.toHaveBeenCalled()
   })
 })
+
+describe("runtime retention and setup failures", () => {
+  const mockedModules = [
+    "../server-shared",
+    "../server-sessions",
+    "../runtime/model-catalog",
+    "../runtime/openai-chat-completions-compat",
+    "../runtime/session-factory",
+    "../runtime/user-provider-secrets",
+  ]
+  let root = ""
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "fleet-pi-server-runtime-"))
+    createAgentSessionFromServices.mockReset()
+    createAgentSessionRuntime.mockReset()
+    createAgentSessionServices.mockReset()
+    releaseUserSandbox.mockClear()
+    getAgentDir.mockClear()
+  })
+
+  afterEach(() => {
+    for (const modulePath of mockedModules) {
+      vi.doUnmock(modulePath)
+    }
+    vi.resetModules()
+    rmSync(root, { force: true, recursive: true })
+  })
+
+  it("refuses to replace a retained non-streaming runtime", async () => {
+    const sessionFile = createSessionFile(root, "session-retained.jsonl")
+    const { retainPiRuntime } = await import("../server-runtime")
+    const first = createMockRuntime("session-retained", sessionFile)
+    const second = createMockRuntime("session-retained", sessionFile)
+
+    retainPiRuntime(first)
+
+    expect(() => retainPiRuntime(second)).toThrow(
+      "This session is already in use."
+    )
+    expect(first.dispose).not.toHaveBeenCalled()
+    expect(second.dispose).not.toHaveBeenCalled()
+  })
+
+  it("disposes the runtime and clears plan mode without leaving a slot when setup fails", async () => {
+    const sessionFile = createSessionFile(root, "session-setup-fail.jsonl")
+    const fresh = createMockRuntime("session-setup-fail", sessionFile)
+    fresh.session.setActiveToolsByName.mockImplementation(() => {
+      throw new Error("plan mode setup failed")
+    })
+    mockCreatePiRuntimeDeps(root, "session-setup-fail", sessionFile)
+    createAgentSessionRuntime.mockResolvedValueOnce(fresh)
+
+    const { createPiRuntime } = await import("../server-runtime")
+    const { getChatMode } = await import("../plan-mode")
+    const { getActiveSessionRecords } =
+      await import("../runtime/active-sessions")
+
+    await expect(
+      createPiRuntime(
+        { projectRoot: root, workspaceRoot: root },
+        { sessionId: "session-setup-fail", mode: "harness" },
+        undefined
+      )
+    ).rejects.toThrow("plan mode setup failed")
+
+    expect(fresh.dispose).toHaveBeenCalledTimes(1)
+    expect(getActiveSessionRecords().has("session-setup-fail")).toBe(false)
+    expect(getChatMode(fresh)).toBe("agent")
+  })
+
+  it("disposes a newly created runtime without leaving a slot when trackRuntime throws", async () => {
+    const sessionFile = createSessionFile(root, "session-overflow.jsonl")
+    const overflow = createMockRuntime("session-overflow", sessionFile)
+    mockCreatePiRuntimeDeps(root, "session-overflow", sessionFile)
+    createAgentSessionRuntime.mockResolvedValueOnce(overflow)
+
+    const { createPiRuntime, retainPiRuntime } =
+      await import("../server-runtime")
+    const { getChatMode } = await import("../plan-mode")
+    const { getActiveSessionRecords } =
+      await import("../runtime/active-sessions")
+
+    for (let i = 0; i < 50; i++) {
+      retainPiRuntime(
+        createMockRuntime(
+          `busy-${i}`,
+          createSessionFile(root, `busy-${i}.jsonl`)
+        )
+      )
+    }
+
+    await expect(
+      createPiRuntime(
+        { projectRoot: root, workspaceRoot: root },
+        { sessionId: "session-overflow", mode: "harness" },
+        undefined
+      )
+    ).rejects.toThrow(/busy/)
+
+    expect(overflow.dispose).toHaveBeenCalledTimes(1)
+    expect(getActiveSessionRecords().has("session-overflow")).toBe(false)
+    expect(getChatMode(overflow)).toBe("agent")
+  })
+
+  it("preserves the new runtime's mode and plan state when createPiRuntime replaces an idle runtime", async () => {
+    const oldFile = createSessionFile(root, "session-idle-old.jsonl")
+    const newFile = createSessionFile(root, "session-idle-new.jsonl")
+    const first = createMockRuntime("session-idle-replace", oldFile)
+    const replacement = createMockRuntime("session-idle-replace", newFile)
+    mockCreatePiRuntimeDeps(root, "session-idle-replace", newFile, false)
+    createAgentSessionRuntime.mockResolvedValueOnce(replacement)
+
+    const { createPiRuntime, retainPiRuntime } =
+      await import("../server-runtime")
+    const { applyPlanMode, getChatMode, getPlanState } =
+      await import("../plan-mode")
+    const { getActiveSessionRecords } =
+      await import("../runtime/active-sessions")
+
+    const releaseFirst = retainPiRuntime(first)
+    applyPlanMode(first, "harness")
+    releaseFirst()
+
+    const result = await createPiRuntime(
+      { projectRoot: root, workspaceRoot: root },
+      {
+        sessionId: "session-idle-replace",
+        sessionFile: newFile,
+        mode: "plan",
+      },
+      undefined
+    )
+
+    expect(result.runtime).toBe(replacement)
+    expect(first.dispose).toHaveBeenCalledTimes(1)
+    expect(replacement.dispose).not.toHaveBeenCalled()
+    expect(getActiveSessionRecords().get("session-idle-replace")?.runtime).toBe(
+      replacement
+    )
+    expect(getChatMode(replacement)).toBe("plan")
+    expect(getPlanState(replacement).enabled).toBe(true)
+  })
+
+  it("leaves a retained or streaming session's mode and plan state untouched on colliding createPiRuntime", async () => {
+    const oldFile = createSessionFile(root, "session-collide-old.jsonl")
+    const newFile = createSessionFile(root, "session-collide-new.jsonl")
+    const existing = createMockRuntime("session-collide", oldFile)
+    const firstCollision = createMockRuntime("session-collide", newFile)
+    const secondCollision = createMockRuntime("session-collide", newFile)
+    mockCreatePiRuntimeDeps(root, "session-collide", newFile, false)
+    createAgentSessionRuntime
+      .mockResolvedValueOnce(firstCollision)
+      .mockResolvedValueOnce(secondCollision)
+
+    const { createPiRuntime, retainPiRuntime } =
+      await import("../server-runtime")
+    const { applyPlanMode, finalizePlanTurn, getChatMode, getPlanState } =
+      await import("../plan-mode")
+    const { getActiveSessionRecords } =
+      await import("../runtime/active-sessions")
+
+    const releaseExisting = retainPiRuntime(existing)
+    addAssistantMessage(existing, "assistant-live", "Plan:\n1. Stay intact")
+    applyPlanMode(existing, "plan")
+    finalizePlanTurn({
+      runtime: existing,
+      assistantId: "assistant-live",
+      assistantText: "Plan:\n1. Stay intact",
+      mode: "plan",
+    })
+
+    await expect(
+      createPiRuntime(
+        { projectRoot: root, workspaceRoot: root },
+        {
+          sessionId: "session-collide",
+          sessionFile: newFile,
+          mode: "harness",
+        },
+        undefined
+      )
+    ).rejects.toThrow("This session is already in use.")
+
+    expect(firstCollision.dispose).toHaveBeenCalledTimes(1)
+    expect(existing.dispose).not.toHaveBeenCalled()
+    expect(getActiveSessionRecords().get("session-collide")?.runtime).toBe(
+      existing
+    )
+    expect(getChatMode(existing)).toBe("plan")
+    expect(getPlanState(existing).enabled).toBe(true)
+    expect(getPlanState(existing).pendingDecision).toBe(true)
+
+    releaseExisting()
+    existing.session.isStreaming = true
+
+    await expect(
+      createPiRuntime(
+        { projectRoot: root, workspaceRoot: root },
+        {
+          sessionId: "session-collide",
+          sessionFile: newFile,
+          mode: "harness",
+        },
+        undefined
+      )
+    ).rejects.toThrow("This session is already streaming.")
+
+    expect(secondCollision.dispose).toHaveBeenCalledTimes(1)
+    expect(existing.dispose).not.toHaveBeenCalled()
+    expect(getActiveSessionRecords().get("session-collide")?.runtime).toBe(
+      existing
+    )
+    expect(getChatMode(existing)).toBe("plan")
+    expect(getPlanState(existing).enabled).toBe(true)
+    expect(getPlanState(existing).pendingDecision).toBe(true)
+  })
+})
+
+function mockCreatePiRuntimeDeps(
+  root: string,
+  sessionId: string,
+  sessionFile: string,
+  usableSessionFile = true
+) {
+  vi.doMock("../server-shared", () => ({
+    collectDiagnostics: vi.fn(() => []),
+    createSessionServices: vi.fn(() => Promise.resolve({})),
+    getSessionDir: vi.fn(() => join(root, ".fleet", "sessions")),
+    safeRealpath: vi.fn((path: string) => path),
+  }))
+  vi.doMock("../server-sessions", () => ({
+    createSessionManager: vi.fn(() =>
+      Promise.resolve({
+        sessionManager: {
+          getSessionFile: () => sessionFile,
+          getSessionId: () => sessionId,
+        },
+        sessionReset: false,
+      })
+    ),
+    isUsableSessionFile: vi.fn(() => usableSessionFile),
+  }))
+  vi.doMock("../runtime/model-catalog", () => ({
+    applyModelSelection: vi.fn(),
+    assertEnabledChatModel: vi.fn(),
+    resolveModelSelection: vi.fn(() => ({})),
+    resolveServerDefaultChatModel: vi.fn(),
+  }))
+  vi.doMock("../runtime/openai-chat-completions-compat", () => ({
+    reconcileRuntimeOccModel: vi.fn(),
+  }))
+  vi.doMock("../runtime/session-factory", () => ({
+    applyRuntimeAuth: vi.fn(),
+  }))
+  vi.doMock("../runtime/user-provider-secrets", () => ({
+    resolveDaytonaRuntimeApiKey: vi.fn(() => Promise.resolve(undefined)),
+  }))
+}
 
 function createSessionFile(root: string, name: string) {
   const sessionsDir = join(root, ".fleet", "sessions")
