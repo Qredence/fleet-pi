@@ -479,6 +479,7 @@ describe("runtime retention and setup failures", () => {
   const mockedModules = [
     "@/lib/daytona/resolve-user-sandbox-context",
     "@/lib/daytona/tool-context",
+    "@/lib/deployment/environment",
     "../server-shared",
     "../server-sessions",
     "../runtime/model-catalog",
@@ -641,14 +642,13 @@ describe("runtime retention and setup failures", () => {
       await import("../runtime/active-sessions")
 
     const releaseExisting = retainPiRuntime(existing)
-    addAssistantMessage(existing, "assistant-live", "Plan:\n1. Stay intact")
-    applyPlanMode(existing, "plan")
-    finalizePlanTurn({
-      runtime: existing,
-      assistantId: "assistant-live",
-      assistantText: "Plan:\n1. Stay intact",
-      mode: "plan",
-    })
+    seedPendingPlan(
+      existing,
+      "assistant-live",
+      "Stay intact",
+      applyPlanMode,
+      finalizePlanTurn
+    )
 
     await expect(
       createPiRuntime(
@@ -807,6 +807,132 @@ describe("runtime retention and setup failures", () => {
     expect(untrackDaytonaToolSession).not.toHaveBeenCalled()
     expect(freshRuntime.dispose).toHaveBeenCalledTimes(1)
   })
+
+  it("restores the surviving runtime mode and plan state when idle replacement applyPlanMode fails", async () => {
+    const oldFile = createSessionFile(root, "session-restore-old.jsonl")
+    const newFile = createSessionFile(root, "session-restore-new.jsonl")
+    const existing = createMockRuntime("session-restore", oldFile)
+    const failingApply = createMockRuntime("session-restore", newFile)
+    failingApply.session.setActiveToolsByName.mockImplementation(() => {
+      throw new Error("replacement applyPlanMode failed")
+    })
+
+    mockCreatePiRuntimeDeps(root, "session-restore", newFile, false)
+    createAgentSessionRuntime.mockResolvedValueOnce(failingApply)
+
+    const { createPiRuntime, retainPiRuntime } =
+      await import("../server-runtime")
+    const { applyPlanMode, finalizePlanTurn, getChatMode, getPlanState } =
+      await import("../plan-mode")
+    const { getActiveSessionRecords } =
+      await import("../runtime/active-sessions")
+
+    const releaseExisting = retainPiRuntime(existing)
+    seedPendingPlan(
+      existing,
+      "assistant-keep",
+      "Keep me intact",
+      applyPlanMode,
+      finalizePlanTurn
+    )
+    releaseExisting()
+
+    await expect(
+      createPiRuntime(
+        { projectRoot: root, workspaceRoot: root },
+        {
+          sessionId: "session-restore",
+          sessionFile: newFile,
+          mode: "harness",
+        }
+      )
+    ).rejects.toThrow("replacement applyPlanMode failed")
+
+    expect(failingApply.dispose).toHaveBeenCalledTimes(1)
+    expect(existing.dispose).not.toHaveBeenCalled()
+    expect(getActiveSessionRecords().get("session-restore")?.runtime).toBe(
+      existing
+    )
+    expect(getChatMode(existing)).toBe("plan")
+    expect(getPlanState(existing)).toMatchObject({
+      enabled: true,
+      pendingDecision: true,
+      todos: [{ step: 1, text: "Keep me intact", completed: false }],
+    })
+
+    // Reusing the surviving runtime without an explicit mode must preserve its restored mode and todos.
+    // Starting a new turn in plan mode clears pendingDecision via applyPlanModeSelection.
+    const reused = await createPiRuntime(
+      { projectRoot: root, workspaceRoot: root },
+      { sessionId: "session-restore" }
+    )
+    expect(reused.runtime).toBe(existing)
+    expect(getChatMode(existing)).toBe("plan")
+    expect(getPlanState(existing)).toMatchObject({
+      enabled: true,
+      pendingDecision: false,
+      todos: [{ step: 1, text: "Keep me intact", completed: false }],
+    })
+  })
+
+  it("restores both mode and plan state when idle replacement applyWorkspaceToolRestriction fails", async () => {
+    const oldFile = createSessionFile(root, "session-restrict-old.jsonl")
+    const newFile = createSessionFile(root, "session-restrict-new.jsonl")
+    const existing = createMockRuntime("session-restrict", oldFile)
+    const failingRestrict = createMockRuntime("session-restrict", newFile)
+    failingRestrict.session.getActiveToolNames = vi.fn(() => ["read"])
+    failingRestrict.session.setActiveToolsByName
+      .mockImplementationOnce(() => undefined)
+      .mockImplementationOnce(() => {
+        throw new Error("replacement applyWorkspaceToolRestriction failed")
+      })
+
+    vi.doMock("@/lib/deployment/environment", () => ({
+      isHostedDeployment: () => true,
+    }))
+    mockCreatePiRuntimeDeps(root, "session-restrict", newFile, false)
+    createAgentSessionRuntime.mockResolvedValueOnce(failingRestrict)
+
+    const { createPiRuntime, retainPiRuntime } =
+      await import("../server-runtime")
+    const { applyPlanMode, finalizePlanTurn, getChatMode, getPlanState } =
+      await import("../plan-mode")
+    const { getActiveSessionRecords } =
+      await import("../runtime/active-sessions")
+
+    const releaseExisting = retainPiRuntime(existing)
+    seedPendingPlan(
+      existing,
+      "assistant-keep",
+      "Keep me intact",
+      applyPlanMode,
+      finalizePlanTurn
+    )
+    releaseExisting()
+
+    await expect(
+      createPiRuntime(
+        { projectRoot: root, workspaceRoot: root },
+        {
+          sessionId: "session-restrict",
+          sessionFile: newFile,
+          mode: "agent",
+        }
+      )
+    ).rejects.toThrow("replacement applyWorkspaceToolRestriction failed")
+
+    expect(failingRestrict.dispose).toHaveBeenCalledTimes(1)
+    expect(existing.dispose).not.toHaveBeenCalled()
+    expect(getActiveSessionRecords().get("session-restrict")?.runtime).toBe(
+      existing
+    )
+    expect(getChatMode(existing)).toBe("plan")
+    expect(getPlanState(existing)).toMatchObject({
+      enabled: true,
+      pendingDecision: true,
+      todos: [{ step: 1, text: "Keep me intact", completed: false }],
+    })
+  })
 })
 
 function mockCreatePiRuntimeDeps(
@@ -907,5 +1033,23 @@ function addAssistantMessage(
       timestamp: Date.now(),
       content: [{ type: "text", text }],
     },
+  })
+}
+
+function seedPendingPlan(
+  runtime: ReturnType<typeof createMockRuntime>,
+  assistantId: string,
+  stepText: string,
+  applyPlanMode: typeof import("../plan-mode").applyPlanMode,
+  finalizePlanTurn: typeof import("../plan-mode").finalizePlanTurn
+) {
+  const assistantText = `Plan:\n1. ${stepText}`
+  addAssistantMessage(runtime, assistantId, assistantText)
+  applyPlanMode(runtime, "plan")
+  finalizePlanTurn({
+    runtime,
+    assistantId,
+    assistantText,
+    mode: "plan",
   })
 }

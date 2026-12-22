@@ -35,6 +35,8 @@ import {
   getPlanState,
   isPlanDecisionToolCall,
   resolveQuestionnaireAnswer,
+  restorePlanModeSession,
+  snapshotPlanModeSession,
 } from "./plan-mode"
 import {
   deleteActiveSessionRecord,
@@ -64,6 +66,7 @@ import {
   safeRealpath,
 } from "./server-shared"
 
+import type { PlanModeSessionSnapshot } from "./plan-mode"
 import type { ActiveSessionRecord } from "./runtime/active-sessions"
 import type { AppRuntimeContext } from "@/lib/app-runtime"
 import type {
@@ -371,6 +374,13 @@ export async function createPiRuntime(
     }
   }
   let runtime: AgentSessionRuntime | undefined
+  let existingPlanSnapshot:
+    | {
+        sessionId: string
+        runtime: AgentSessionRuntime
+        snapshot: PlanModeSessionSnapshot
+      }
+    | undefined
   try {
     runtime = await createAgentSessionRuntime(createRuntime, {
       cwd: context.projectRoot,
@@ -379,14 +389,30 @@ export async function createPiRuntime(
     })
     reconcileRuntimeOccModel(runtime, metadata.userId)
     assertEnabledChatModel(runtime.services, runtime.session.model)
-    assertCanTrackRuntime(runtime)
+    const { existing } = assertCanTrackRuntime(runtime)
+    if (existing && existing.runtime !== runtime) {
+      existingPlanSnapshot = {
+        sessionId: runtime.session.sessionId,
+        runtime: existing.runtime,
+        snapshot: snapshotPlanModeSession(runtime.session.sessionId),
+      }
+    }
     runtimeWorkspaceStatus.set(runtime, workspace)
     applyPlanMode(runtime, metadata.mode, metadata.planAction)
     applyWorkspaceToolRestriction(runtime)
     trackRuntime(runtime, metadata.userId, { clearPlanStateOnReplace: false })
   } catch (error) {
     const targetSessionId = runtime?.session.sessionId ?? sessionId
-    if (!runtimeRecords.has(targetSessionId)) {
+    if (
+      existingPlanSnapshot &&
+      runtimeRecords.get(existingPlanSnapshot.sessionId)?.runtime ===
+        existingPlanSnapshot.runtime
+    ) {
+      restorePlanModeSession(
+        existingPlanSnapshot.sessionId,
+        existingPlanSnapshot.snapshot
+      )
+    } else if (!runtimeRecords.has(targetSessionId)) {
       clearPlanModeSession(targetSessionId)
     }
     if (daytona.enabled && !runtimeRecords.has(sessionId)) {

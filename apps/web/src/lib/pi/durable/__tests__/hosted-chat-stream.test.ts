@@ -371,4 +371,74 @@ describe("hostedChatStream plan state handling", () => {
       state: { todos: [{ step: 1, text: "Latest plan", completed: false }] },
     })
   })
+
+  it("applies the canonical persisted state returned by onChange before emitting the snapshot", async () => {
+    const planEntries = [
+      entry(1, "user", "Plan"),
+      entry(2, "assistant", "Plan:\n1. First step"),
+    ]
+    const canonicalState: PlanModeState = {
+      enabled: true,
+      executing: false,
+      pendingDecision: false,
+      todos: [{ step: 1, text: "First step", completed: false }],
+    }
+    const onChange = vi.fn<
+      (state: PlanModeState, assistantId: string) => Promise<PlanModeState>
+    >(() => Promise.resolve(canonicalState))
+    const plan = {
+      state: { ...createEmptyPlanState(), enabled: true },
+      assistantId: undefined as string | undefined,
+      onChange,
+    }
+    const first = createFakeStreamTarget(planEntries, [
+      {
+        entries: planEntries,
+        docs: { "pi.live": { run: undefined } },
+      } as unknown as ConversationView,
+    ])
+
+    const snapshots = await readEvents(
+      await hostedChatStream(
+        first.session,
+        first.conversation,
+        new AbortController().signal,
+        [],
+        plan
+      )
+    )
+
+    expect(onChange).toHaveBeenCalledTimes(1)
+    expect(plan.assistantId).toBe("assistant-2")
+    expect(plan.state).toEqual(canonicalState)
+    expect(snapshots.at(-1)).toMatchObject({
+      type: "snapshot",
+      isRunning: false,
+      planLabel: "Plan mode",
+    })
+    const emittedPlan = snapshots
+      .flatMap((event) => (event.type === "snapshot" ? event.messages : []))
+      .flatMap((message) => message.parts)
+      .find((part) => part.type === "tool-PlanWrite")
+    expect(emittedPlan).toMatchObject({
+      input: { pendingDecision: false },
+    })
+
+    const second = createFakeStreamTarget(planEntries, [
+      {
+        entries: planEntries,
+        docs: { "pi.live": { run: undefined } },
+      } as unknown as ConversationView,
+    ])
+    await readEvents(
+      await hostedChatStream(
+        second.session,
+        second.conversation,
+        new AbortController().signal,
+        [],
+        plan
+      )
+    )
+    expect(onChange).toHaveBeenCalledTimes(1)
+  })
 })

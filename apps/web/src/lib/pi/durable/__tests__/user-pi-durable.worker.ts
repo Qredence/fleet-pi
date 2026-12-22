@@ -155,12 +155,14 @@ export class UserPiDurable extends HostedUserPiDurable {
   replayPlanChange(
     conversationId: string,
     state: PlanModeState,
-    assistantId: string
+    assistantId: string,
+    expectedVersion?: number
   ) {
     return this.persistPlanChange(
       "fleet-pi:plan-state:" + conversationId,
       state,
-      assistantId
+      assistantId,
+      expectedVersion
     )
   }
 
@@ -168,5 +170,11 @@ export class UserPiDurable extends HostedUserPiDurable {
     return this.ctx.storage
       .get<{ assistantId?: string }>("fleet-pi:plan-state:" + conversationId)
       .then((stored) => stored?.assistantId)
+  }
+
+  storedPlanVersion(conversationId: string) {
+    return this.ctx.storage
+      .get<{ version?: number }>("fleet-pi:plan-state:" + conversationId)
+      .then((stored) => (stored === undefined ? -1 : (stored.version ?? 0)))
   }
 }

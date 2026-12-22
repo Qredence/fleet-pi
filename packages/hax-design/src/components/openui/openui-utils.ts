@@ -10,8 +10,10 @@ type OpenUIFenceMatch = {
 
 const OPENUI_OPEN_PATTERN = /```(?:openui|openui-lang)(?=[ \t\r\n])/gi
 
+const CLOSING_FENCE_LINE_PATTERN = /^[ \t]*```[ \t]*\r?$/
+
 function isClosingFenceLine(line: string) {
-  return line.replace(/[ \t\r]/g, "") === "```"
+  return CLOSING_FENCE_LINE_PATTERN.test(line)
 }
 
 function findOpenUIFences(content: string): Array<OpenUIFenceMatch> {

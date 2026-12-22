@@ -17,9 +17,11 @@ type PlanFixtureStub = ReturnType<typeof env.USER_PI_DURABLE.getByName> & {
   replayPlanChange: (
     conversationId: string,
     state: PlanModeState,
-    assistantId: string
-  ) => Promise<void>
+    assistantId: string,
+    expectedVersion?: number
+  ) => Promise<{ state: PlanModeState; version: number }>
   storedPlanAssistantId: (conversationId: string) => Promise<string | undefined>
+  storedPlanVersion: (conversationId: string) => Promise<number>
 }
 
 function chat(user: string) {
@@ -334,7 +336,10 @@ describe("UserPiDurable plan state", () => {
     expect(stayed.status).toBe(200)
     await expect(stayed.json()).resolves.toEqual({ ok: true })
 
-    await owner.stub.replayPlanChange(
+    const currentVersion = await owner.stub.storedPlanVersion(id)
+    expect(currentVersion).toBeGreaterThan(0)
+
+    const sameIdReplay = await owner.stub.replayPlanChange(
       id,
       {
         enabled: true,
@@ -343,14 +348,42 @@ describe("UserPiDurable plan state", () => {
         pendingDecisionToolCallId: created.toolCallId,
         todos: [{ step: 1, text: "Atlas lighthouse", completed: false }],
       },
-      assistantId
+      assistantId,
+      currentVersion
     )
+    expect(sameIdReplay).toMatchObject({
+      version: currentVersion,
+      state: { pendingDecision: false },
+    })
     expect(await readPlan()).toMatchObject({
       input: { pendingDecision: false },
     })
 
-    // A genuinely new assistantId must still persist normally.
-    await owner.stub.replayPlanChange(
+    // A stale expectedVersion must not overwrite storage even for a newer assistantId.
+    const staleVersionReplay = await owner.stub.replayPlanChange(
+      id,
+      {
+        enabled: true,
+        executing: false,
+        pendingDecision: true,
+        pendingDecisionToolCallId: `${prefix}assistant-next`,
+        todos: [{ step: 1, text: "Stale write", completed: false }],
+      },
+      "assistant-next",
+      currentVersion - 1
+    )
+    expect(staleVersionReplay).toMatchObject({
+      version: currentVersion,
+      state: {
+        pendingDecision: false,
+        todos: [{ step: 1, text: "Atlas lighthouse", completed: false }],
+      },
+    })
+    expect(await owner.stub.storedPlanAssistantId(id)).toBe(assistantId)
+    expect(await owner.stub.storedPlanVersion(id)).toBe(currentVersion)
+
+    // A genuinely new assistantId with the matching version must still persist normally.
+    const acceptedReplay = await owner.stub.replayPlanChange(
       id,
       {
         enabled: true,
@@ -359,8 +392,11 @@ describe("UserPiDurable plan state", () => {
         pendingDecisionToolCallId: `${prefix}assistant-next`,
         todos: [{ step: 1, text: "Updated plan", completed: false }],
       },
-      "assistant-next"
+      "assistant-next",
+      currentVersion
     )
+    expect(acceptedReplay.version).toBe(currentVersion + 1)
+    expect(await owner.stub.storedPlanVersion(id)).toBe(currentVersion + 1)
     const readStoredPlan = async () =>
       (
         (await (await owner.request("/session?id=" + id)).json()) as {

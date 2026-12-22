@@ -74,6 +74,11 @@ vi.mock("../plan-mode", () => ({
   getPlanState: vi.fn(() => ({ pendingDecision: false, todos: [] })),
   isPlanDecisionToolCall: vi.fn(() => false),
   resolveQuestionnaireAnswer: vi.fn(() => false),
+  restorePlanModeSession: vi.fn(),
+  snapshotPlanModeSession: vi.fn(() => ({
+    mode: undefined,
+    planState: undefined,
+  })),
 }))
 
 vi.mock("../runtime/index", () => ({

@@ -92,7 +92,7 @@ export async function hostedChatStream(
     onChange: (
       state: PlanModeState,
       assistantId: string
-    ) => Promise<void> | void
+    ) => Promise<PlanModeState | void> | PlanModeState | void
   }
 ) {
   const context = withAbortSignal(signal, BACKGROUND_CONTEXT)
@@ -183,9 +183,12 @@ export async function hostedChatStream(
         plan.assistantId
       )
       if (reconciled.changed && reconciled.assistantId) {
-        plan.state = reconciled.state
+        const persisted = await plan.onChange(
+          reconciled.state,
+          reconciled.assistantId
+        )
+        plan.state = persisted ?? reconciled.state
         plan.assistantId = reconciled.assistantId
-        await plan.onChange(plan.state, reconciled.assistantId)
       }
     }
     if (plan?.state.todos.length) {

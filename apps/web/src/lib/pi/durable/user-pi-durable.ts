@@ -91,7 +91,13 @@ const turnKey = "fleet-pi:active-turn"
 // The old unscoped record has no reliable owner. Never attach it to a conversation.
 const conversationPlanKey = (id: string) => "fleet-pi:plan-state:" + id
 
-type StoredPlanState = { assistantId?: string }
+type StoredPlanState = Partial<PlanModeState> & {
+  assistantId?: string
+  version?: number
+}
+
+const storedPlanVersion = (stored: StoredPlanState | undefined) =>
+  stored === undefined ? -1 : (stored.version ?? 0)
 
 type HostedBindings = {
   CODEMODE_SANDBOX?: { getByName: (name: string) => CodemodeRemote }
@@ -245,12 +251,28 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
   protected persistPlanChange(
     planKey: string,
     state: PlanModeState,
-    assistantId: string
-  ) {
+    assistantId: string,
+    expectedVersion?: number
+  ): Promise<{ state: PlanModeState; version: number }> {
     return this.#mutate(async () => {
       const existing = await this.ctx.storage.get<StoredPlanState>(planKey)
-      if (existing?.assistantId === assistantId) return
-      await this.ctx.storage.put(planKey, { ...state, assistantId })
+      const currentVersion = storedPlanVersion(existing)
+      if (
+        existing?.assistantId === assistantId ||
+        (expectedVersion !== undefined && currentVersion !== expectedVersion)
+      ) {
+        return {
+          state: restorePlanState(existing),
+          version: currentVersion,
+        }
+      }
+      const nextVersion = Math.max(0, existing?.version ?? 0) + 1
+      await this.ctx.storage.put(planKey, {
+        ...state,
+        assistantId,
+        version: nextVersion,
+      })
+      return { state, version: nextVersion }
     })
   }
 
@@ -505,9 +527,11 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
       mode,
       body.planAction
     )
+    const planVersion = Math.max(0, stored?.version ?? 0) + 1
     await this.ctx.storage.put(planKey, {
       ...planState,
       assistantId: stored?.assistantId,
+      version: planVersion,
     })
     const loop = durableLoopSettingsFromProject(project)
     const config: TurnConfiguration = {
@@ -542,6 +566,7 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
       operationId: body.operationId,
       whenBusy: "reject",
     })
+    let expectedPlanVersion = planVersion
     return hostedChatStream(
       session,
       conversation,
@@ -550,8 +575,16 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
       {
         assistantId: stored?.assistantId,
         state: planState,
-        onChange: (state, assistantId) =>
-          this.persistPlanChange(planKey, state, assistantId),
+        onChange: async (state, assistantId) => {
+          const persisted = await this.persistPlanChange(
+            planKey,
+            state,
+            assistantId,
+            expectedPlanVersion
+          )
+          expectedPlanVersion = persisted.version
+          return persisted.state
+        },
       }
     )
   }
@@ -590,6 +623,7 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
     const planKey = conversationPlanKey(String(conversation.id))
     const stored = await this.ctx.storage.get<StoredPlanState>(planKey)
     const planState = restorePlanState(stored)
+    let expectedPlanVersion = storedPlanVersion(stored)
     return hostedChatStream(
       session,
       conversation,
@@ -600,8 +634,16 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
       {
         assistantId: stored?.assistantId,
         state: planState,
-        onChange: (state, assistantId) =>
-          this.persistPlanChange(planKey, state, assistantId),
+        onChange: async (state, assistantId) => {
+          const persisted = await this.persistPlanChange(
+            planKey,
+            state,
+            assistantId,
+            expectedPlanVersion
+          )
+          expectedPlanVersion = persisted.version
+          return persisted.state
+        },
       }
     )
   }
@@ -664,6 +706,7 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
       await this.ctx.storage.put(planKey, {
         ...decided.state,
         assistantId: stored?.assistantId,
+        version: Math.max(0, stored?.version ?? 0) + 1,
       })
       return Response.json(decided.response)
     }
@@ -747,14 +790,13 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
         stored?.assistantId
       )
       if (reconciled.changed && reconciled.assistantId) {
-        await this.persistPlanChange(
+        const persisted = await this.persistPlanChange(
           planKey,
           reconciled.state,
-          reconciled.assistantId
+          reconciled.assistantId,
+          storedPlanVersion(stored)
         )
-        planState = restorePlanState(
-          await this.ctx.storage.get<StoredPlanState>(planKey)
-        )
+        planState = persisted.state
       }
     }
     return Response.json({
