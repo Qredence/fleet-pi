@@ -2,7 +2,13 @@
 // config: the TanStack Start build lives in `apps/web/vite.config.ts`.
 // A `fmt`/`lint` block added to a nested `vite.config.ts` REPLACES this one
 // instead of merging, so every static-analysis policy belongs here.
+import { withBaseline } from "outtrue"
+import outtrue from "outtrue/configs/recommended.json" with { type: "json" }
 import { defineConfig } from "vite-plus"
+
+import baseline from "./lint/outtrue-baseline.json" with { type: "json" }
+
+import type { OxlintConfig } from "oxlint"
 
 export default defineConfig({
   fmt: {
@@ -63,6 +69,12 @@ export default defineConfig({
     ],
   },
   lint: {
+    extends: [withBaseline(outtrue as OxlintConfig, baseline)],
+    settings: {
+      outtrue: {
+        primitives: ["src/components", "@workspace/hax-design/components"],
+      },
+    },
     // Mirrors the retired ESLint posture: correctness blocks, suspicious
     // advises. `--deny-warnings` is not used, so warnings stay advisory.
     categories: {

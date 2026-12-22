@@ -1,5 +1,5 @@
-import { isDeployedChatRuntimeSurface } from "./deployed-chat-runtime"
 import { settingsValuesEqual } from "./project-settings-format"
+import { normalizeChatThinkingLevel } from "./thinking-level"
 
 import type {
   AgentSessionServices,
@@ -9,51 +9,6 @@ import type {
 } from "@earendil-works/pi-coding-agent"
 
 type SettingsManager = AgentSessionServices["settingsManager"]
-
-type ProjectSettingsWriter = {
-  updateProjectSettings: (
-    field: string,
-    update: (settings: Record<string, unknown>) => void
-  ) => void
-}
-
-/**
- * Read the project layer as Pi loaded it from `.pi/settings.json`, when the
- * manager exposes it. Returns undefined for stubs that lack the getter; in
- * that case callers keep the historical always-write behavior.
- */
-function getProjectLayer(
-  manager: SettingsManager
-): Record<string, unknown> | undefined {
-  const reader = manager as unknown as {
-    getProjectSettings?: () => Record<string, unknown>
-  }
-  if (typeof reader.getProjectSettings !== "function") return undefined
-  try {
-    const project = reader.getProjectSettings()
-    return isRecord(project) ? project : undefined
-  } catch {
-    return undefined
-  }
-}
-
-/**
- * True when a project-layer write for `field` would reproduce the on-disk
- * value. Pi's `updateProjectSettings` re-serializes the whole file, so a
- * no-op write still churns tracked formatting; skip those entirely.
- */
-function projectWriteWouldBeNoOp(
-  manager: SettingsManager,
-  field: string,
-  value: unknown
-): boolean {
-  const project = getProjectLayer(manager)
-  if (project === undefined) return false
-  if (value === undefined) {
-    return !Object.prototype.hasOwnProperty.call(project, field)
-  }
-  return settingsValuesEqual(project[field], value)
-}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -71,170 +26,80 @@ function asPackageSources(value: unknown): Array<PackageSource> | undefined {
   )
 }
 
-/**
- * Pi merges project settings over global. Durable Neon/Fleet overrides must
- * land in project scope, or a shipped `.pi/settings.json` (e.g. a single OCC
- * model) permanently masks hydrated `enabledModels` / defaults on Cloudflare.
- */
-function assignProjectSetting(
-  manager: SettingsManager,
-  field: string,
-  value: unknown,
-  fallback: () => void
-) {
-  if (projectWriteWouldBeNoOp(manager, field, value)) return
-
-  const writer = manager as unknown as Partial<ProjectSettingsWriter>
-  if (typeof writer.updateProjectSettings !== "function") {
-    fallback()
-    return
-  }
-
-  try {
-    writer.updateProjectSettings(field, (projectSettings) => {
-      if (value === undefined) {
-        delete projectSettings[field]
-        return
-      }
-      projectSettings[field] = value
-    })
-  } catch {
-    fallback()
-  }
-}
-
-/**
- * Applies validated project and runtime settings to a live settings manager.
- *
- * On deployed chat runtimes, applies Fleet-provided default provider and model
- * settings, removing project-level overrides when those values are unset.
- *
- * @param services - The session services containing the settings manager
- * @param settings - Project and runtime settings to apply
- */
+/** Local resource paths seed the project. Preferences only affect this runtime.
+ * Hosted sessions load a separate, isolated project snapshot. */
 export function applyProjectSettingsToServices(
   services: AgentSessionServices,
   settings: Record<string, unknown>
 ) {
   const manager = services.settingsManager
+  const project = manager.getProjectSettings()
 
   const packages = asPackageSources(settings.packages)
-  if (packages && !projectWriteWouldBeNoOp(manager, "packages", packages)) {
+  if (packages && !settingsValuesEqual(project.packages, packages)) {
     manager.setProjectPackages(packages)
   }
 
   const skills = asStringArray(settings.skills)
-  if (skills && !projectWriteWouldBeNoOp(manager, "skills", skills)) {
+  if (skills && !settingsValuesEqual(project.skills, skills)) {
     manager.setProjectSkillPaths(skills)
   }
 
   const extensions = asStringArray(settings.extensions)
-  if (
-    extensions &&
-    !projectWriteWouldBeNoOp(manager, "extensions", extensions)
-  ) {
+  if (extensions && !settingsValuesEqual(project.extensions, extensions)) {
     manager.setProjectExtensionPaths(extensions)
   }
 
   const prompts = asStringArray(settings.prompts)
-  if (prompts && !projectWriteWouldBeNoOp(manager, "prompts", prompts)) {
+  if (prompts && !settingsValuesEqual(project.prompts, prompts)) {
     manager.setProjectPromptTemplatePaths(prompts)
   }
 
   const themes = asStringArray(settings.themes)
-  if (themes && !projectWriteWouldBeNoOp(manager, "themes", themes)) {
+  if (themes && !settingsValuesEqual(project.themes, themes)) {
     manager.setProjectThemePaths(themes)
   }
 
+  applyRuntimeSettingsOverrides(services, settings)
+}
+
+/** Reapply transient preferences without writing global or project settings.
+ * `DefaultResourceLoader.reload()` reloads SettingsManager and clears overrides. */
+export function applyRuntimeSettingsOverrides(
+  services: AgentSessionServices,
+  settings: Record<string, unknown>
+) {
+  const runtimeOverrides = buildRuntimeSettingsOverrides(settings)
+
   if (typeof settings.enableSkillCommands === "boolean") {
-    manager.setEnableSkillCommands(settings.enableSkillCommands)
+    runtimeOverrides.enableSkillCommands = settings.enableSkillCommands
   }
 
-  if (settings.enabledModels === null) {
-    assignProjectSetting(manager, "enabledModels", undefined, () => {
-      manager.setEnabledModels(undefined)
-    })
-  } else {
-    const enabledModels = asStringArray(settings.enabledModels)
-    if (enabledModels) {
-      assignProjectSetting(manager, "enabledModels", enabledModels, () => {
-        manager.setEnabledModels(enabledModels)
-      })
-    }
-  }
-
-  // On deployed/Neon surfaces (Cloudflare + Daytona-backed Neon chat), Fleet
-  // settings (Neon `pi_user_settings`) own the default provider/model. Write the
-  // value into project scope — or delete the project key when unset so a Pi
-  // global-layer default (`~/.pi/agent/settings.json`, env, Daytona sandbox
-  // `~/.pi/...`) no longer drives model selection. Deleting via the project
-  // layer (not an `applyOverrides` shadow) survives `settingsManager.reload()`.
-  // Local dev keeps the user's own Pi/project config untouched.
-  if (isDeployedChatRuntimeSurface()) {
-    const fleetProvider =
-      typeof settings.defaultProvider === "string"
-        ? settings.defaultProvider
-        : undefined
-    const fleetModel =
-      typeof settings.defaultModel === "string"
-        ? settings.defaultModel
-        : undefined
-
-    assignProjectSetting(manager, "defaultProvider", fleetProvider, () => {
-      if (fleetProvider) manager.setDefaultProvider(fleetProvider)
-    })
-    assignProjectSetting(manager, "defaultModel", fleetModel, () => {
-      if (fleetModel) manager.setDefaultModel(fleetModel)
-    })
-  }
-  if (
-    typeof settings.defaultThinkingLevel === "string" &&
-    ["off", "minimal", "low", "medium", "high", "xhigh", "max"].includes(
-      settings.defaultThinkingLevel
-    )
-  ) {
-    const level = settings.defaultThinkingLevel as
-      | "off"
-      | "minimal"
-      | "low"
-      | "medium"
-      | "high"
-      | "xhigh"
-      | "max"
-    assignProjectSetting(manager, "defaultThinkingLevel", level, () => {
-      manager.setDefaultThinkingLevel(level)
-    })
-  }
+  const enabledModels = asStringArray(settings.enabledModels)
+  if (enabledModels) runtimeOverrides.enabledModels = enabledModels
+  const level = normalizeChatThinkingLevel(settings.defaultThinkingLevel)
+  if (level) runtimeOverrides.defaultThinkingLevel = level
 
   if (
     settings.steeringMode === "all" ||
     settings.steeringMode === "one-at-a-time"
   ) {
-    manager.setSteeringMode(settings.steeringMode)
+    runtimeOverrides.steeringMode = settings.steeringMode
   }
   if (
     settings.followUpMode === "all" ||
     settings.followUpMode === "one-at-a-time"
   ) {
-    manager.setFollowUpMode(settings.followUpMode)
+    runtimeOverrides.followUpMode = settings.followUpMode
   }
 
-  const runtimeOverrides = buildRuntimeSettingsOverrides(settings)
   if (Object.keys(runtimeOverrides).length > 0) {
-    manager.applyOverrides(runtimeOverrides)
+    services.settingsManager.applyOverrides(runtimeOverrides)
   }
 }
 
-function buildRuntimeSettingsOverrides(settings: Record<string, unknown>): {
-  compaction?: CompactionSettings
-  retry?: RetrySettings
-  transport?: "auto" | "sse" | "websocket"
-} {
-  const overrides: {
-    compaction?: CompactionSettings
-    retry?: RetrySettings
-    transport?: "auto" | "sse" | "websocket"
-  } = {}
+function buildRuntimeSettingsOverrides(settings: Record<string, unknown>) {
+  const overrides: Parameters<SettingsManager["applyOverrides"]>[0] = {}
 
   if (isRecord(settings.compaction)) {
     const compaction: CompactionSettings = {}

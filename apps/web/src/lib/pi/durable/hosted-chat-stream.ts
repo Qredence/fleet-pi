@@ -4,8 +4,9 @@ import {
 } from "@earendil-works/chord/context"
 
 import {
+  bindPendingPlanDecisionToolCallId,
   createPlanEvent,
-  createPlanToolPart,
+  attachPersistedPlanPart,
   updatePlanExecutionProgress,
   updatePlanStateFromAssistantText,
 } from "../plan-state"
@@ -28,7 +29,6 @@ import type {
   ChatStreamEvent,
   ChatUsageSnapshot,
 } from "@workspace/pi-protocol/chat-protocol"
-import type { ChatMessage } from "@workspace/pi-protocol/chat-types"
 import type { PiSession } from "agents/harness/pi"
 
 export async function readHostedEntries(
@@ -81,63 +81,6 @@ export function usageFromLedger(
   return totals.cost > 0 ? totals : { ...totals, cost: undefined }
 }
 
-function assistantText(
-  messages: ReadonlyArray<{
-    role: string
-    parts: ReadonlyArray<{ type?: string; text?: unknown }>
-  }>
-) {
-  let last: (typeof messages)[number] | undefined
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index]
-    if (message.role === "assistant") {
-      last = message
-      break
-    }
-  }
-  if (!last) return ""
-  return last.parts
-    .flatMap((part) =>
-      part.type === "text" && typeof part.text === "string" ? [part.text] : []
-    )
-    .join("\n\n")
-}
-
-function messageWithPlanCard(message: ChatMessage, state: PlanModeState) {
-  const part =
-    state.todos.length > 0 ? createPlanToolPart(message.id, state) : undefined
-  const parts = message.parts.filter((item) => item.type !== "tool-PlanWrite")
-  if (part) parts.push(part)
-  return { ...message, parts }
-}
-
-/** Puts the current plan card on the live draft, or the latest assistant message. */
-function applyPlanCard(
-  messages: Array<ChatMessage>,
-  draft: ChatMessage | undefined,
-  state: PlanModeState | undefined
-) {
-  if (!state) return { messages, draft }
-  if (draft) {
-    return { messages, draft: messageWithPlanCard(draft, state) }
-  }
-  let index = -1
-  for (let cursor = messages.length - 1; cursor >= 0; cursor -= 1) {
-    const message = messages[cursor]
-    if (message.role === "assistant") {
-      index = cursor
-      break
-    }
-  }
-  if (index < 0) return { messages, draft }
-  return {
-    messages: messages.map((item, itemIndex) =>
-      itemIndex === index ? messageWithPlanCard(item, state) : item
-    ),
-    draft,
-  }
-}
-
 export async function hostedChatStream(
   session: PiSession,
   conversation: Conversation,
@@ -145,7 +88,11 @@ export async function hostedChatStream(
   diagnostics: ReadonlyArray<string>,
   plan?: {
     state: PlanModeState
-    onChange: (state: PlanModeState) => void
+    assistantId?: string
+    onChange: (
+      state: PlanModeState,
+      assistantId: string
+    ) => Promise<PlanModeState | void> | PlanModeState | void
   }
 ) {
   const context = withAbortSignal(signal, BACKGROUND_CONTEXT)
@@ -227,21 +174,27 @@ export async function hostedChatStream(
           thinkingState: "input-streaming",
         })[0]
       : undefined
-    if (plan) {
-      const text = assistantText(
-        draft ? [...latestMessages, draft] : latestMessages
+    // Only committed replies have stable ids. Replaying a snapshot must not reopen an answered plan.
+    if (plan && !live?.run && !draft) {
+      const reconciled = reconcileCommittedPlanState(
+        latestMessages,
+        session.id,
+        plan.state,
+        plan.assistantId
       )
-      const fromPlan = plan.state.enabled
-        ? updatePlanStateFromAssistantText(plan.state, text)
-        : updatePlanExecutionProgress(plan.state, text)
-      if (fromPlan.changed) {
-        plan.state = fromPlan.state
-        plan.onChange(fromPlan.state)
+      if (reconciled.changed && reconciled.assistantId) {
+        const persisted = await plan.onChange(
+          reconciled.state,
+          reconciled.assistantId
+        )
+        plan.state = persisted ?? reconciled.state
+        plan.assistantId = reconciled.assistantId
       }
     }
-    const displayed = applyPlanCard(latestMessages, draft, plan?.state)
-    latestMessages = displayed.messages
-    draft = displayed.draft
+    if (plan?.state.todos.length) {
+      if (draft) draft = attachPersistedPlanPart([draft], plan.state)[0]
+      else latestMessages = attachPersistedPlanPart(latestMessages, plan.state)
+    }
     const messages = latestMessages.filter((message) => {
       const encoded = JSON.stringify(message)
       if (sentMessages.get(message.id) === encoded) return false
@@ -318,4 +271,77 @@ export async function hostedChatStream(
       "X-Content-Type-Options": "nosniff",
     },
   })
+}
+
+export function reconcileCommittedPlanState(
+  messages: ReadonlyArray<ReturnType<typeof messagesFromEntries>[number]>,
+  sessionId: string,
+  state: PlanModeState,
+  assistantId?: string
+): {
+  changed: boolean
+  state: PlanModeState
+  assistantId?: string
+} {
+  if (state.enabled) {
+    const lastIndex = messages.length - 1
+    if (lastIndex < 0) return { changed: false, state, assistantId }
+    const last = messages[lastIndex]
+    const previousIndex = assistantId
+      ? messages.findIndex((message) => message.id === assistantId)
+      : -1
+    const isNewerAssistant =
+      assistantId === undefined ||
+      (previousIndex !== -1 && previousIndex < lastIndex)
+    if (last.role === "assistant" && isNewerAssistant) {
+      const result = updatePlanStateFromAssistantText(
+        state,
+        assistantMessageText(last)
+      )
+      if (result.changed) {
+        return {
+          changed: true,
+          state: bindPendingPlanDecisionToolCallId(
+            result.state,
+            sessionId + "-" + last.id
+          ),
+          assistantId: last.id,
+        }
+      }
+    }
+    return { changed: false, state, assistantId }
+  }
+  if (state.executing) {
+    const previousIndex = assistantId
+      ? messages.findIndex((message) => message.id === assistantId)
+      : -1
+    const startIndex = previousIndex === -1 ? 0 : previousIndex + 1
+    let nextState = state
+    let changed = false
+    let lastScanned: (typeof messages)[number] | undefined
+    for (let index = startIndex; index < messages.length; index += 1) {
+      const message = messages[index]
+      if (message.role !== "assistant") continue
+      lastScanned = message
+      const text = assistantMessageText(message)
+      if (!text) continue
+      const result = updatePlanExecutionProgress(nextState, text)
+      if (result.changed) {
+        nextState = result.state
+        changed = true
+      }
+    }
+    if (changed && lastScanned) {
+      return { changed: true, state: nextState, assistantId: lastScanned.id }
+    }
+  }
+  return { changed: false, state, assistantId }
+}
+
+function assistantMessageText(
+  message: ReturnType<typeof messagesFromEntries>[number]
+) {
+  return message.parts
+    .flatMap((part) => (part.type === "text" ? [part.text] : []))
+    .join("\n\n")
 }

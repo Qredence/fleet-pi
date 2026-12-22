@@ -2,7 +2,10 @@ import { writeFile } from "node:fs/promises"
 
 import { loadUserProjectSettings } from "@/lib/db/user-settings"
 
-import { applyProjectSettingsToServices } from "./apply-project-settings"
+import {
+  applyProjectSettingsToServices,
+  applyRuntimeSettingsOverrides,
+} from "./apply-project-settings"
 import { migrateLegacyAzureProviderOverrides } from "./azure-provider-migration"
 import { usesDatabaseBackedProjectSettings } from "./deployed-chat-runtime"
 import { getFleetBaseProjectSettings } from "./fleet-default-project-settings"
@@ -117,6 +120,7 @@ export async function hydrateSessionServicesSettings(
     rawBefore
   )
   await reloadResourceLoaderSafely(services)
+  applyRuntimeSettingsOverrides(services, settings)
 }
 
 /**

@@ -3,43 +3,19 @@ import { describe, expect, it } from "vitest"
 import {
   isSessionAccessAllowed,
   isSessionOwnershipStatus,
-  resolveSessionOwnershipFromRow,
   resolveSessionOwnershipStatusFromRow,
 } from "../session-ownership"
 
-describe("resolveSessionOwnershipFromRow", () => {
-  it("allows access when the session is not mirrored yet", () => {
-    expect(resolveSessionOwnershipFromRow(undefined, "user-1")).toBe(true)
-    expect(resolveSessionOwnershipStatusFromRow(undefined, "user-1")).toBe(
-      "missing"
-    )
-  })
-
-  it("denies access to orphan mirrored sessions without a user_id", () => {
-    expect(resolveSessionOwnershipFromRow({ user_id: null }, "user-1")).toBe(
-      false
-    )
-    expect(
-      resolveSessionOwnershipStatusFromRow({ user_id: null }, "user-1")
-    ).toBe("orphan")
-  })
-
-  it("denies access when the mirrored user_id does not match", () => {
-    expect(
-      resolveSessionOwnershipFromRow({ user_id: "user-2" }, "user-1")
-    ).toBe(false)
-    expect(
-      resolveSessionOwnershipStatusFromRow({ user_id: "user-2" }, "user-1")
-    ).toBe("foreign")
-  })
-
-  it("allows access when the mirrored user_id matches", () => {
-    expect(
-      resolveSessionOwnershipFromRow({ user_id: "user-1" }, "user-1")
-    ).toBe(true)
-    expect(
-      resolveSessionOwnershipStatusFromRow({ user_id: "user-1" }, "user-1")
-    ).toBe("owned")
+describe("resolveSessionOwnershipStatusFromRow", () => {
+  it.each([
+    [undefined, "missing", true],
+    [{ user_id: null }, "orphan", false],
+    [{ user_id: "user-2" }, "foreign", false],
+    [{ user_id: "user-1" }, "owned", true],
+  ] as const)("resolves %j as %s", (row, expected, allowed) => {
+    const status = resolveSessionOwnershipStatusFromRow(row, "user-1")
+    expect(status).toBe(expected)
+    expect(isSessionAccessAllowed(status)).toBe(allowed)
   })
 })
 

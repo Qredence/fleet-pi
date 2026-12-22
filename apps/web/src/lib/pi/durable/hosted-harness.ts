@@ -4,6 +4,8 @@ import { createFitImagesExtension } from "@earendil-works/pi-durable/images/fit"
 import { createToolSearchExtension } from "@earendil-works/pi-durable/tool-search"
 import { Type } from "typebox"
 
+import { selectHostedExtensions } from "@workspace/pi-protocol/hosted-resources"
+
 import { readMcpServers, type McpServerSetting } from "../runtime/mcp-settings"
 
 import { discoverHostedMcpTools } from "./durable-mcp"
@@ -13,7 +15,6 @@ import {
   createHostedQuestionnaireTool,
   createHostedSearchTool,
 } from "./hosted-coding-tools"
-import { selectHostedExtensions } from "./hosted-extensions"
 import { createHostedExecutionEnv } from "./hosted-sandbox-env"
 import { hostedToolGateExtension } from "./hosted-tool-gate"
 import { hostedToolAllowed } from "./hosted-tool-registry"

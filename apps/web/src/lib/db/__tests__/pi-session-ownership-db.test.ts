@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import {
   getChatPostgresPool,
-  getPoolHealthMetrics,
   isUserScopedEphemeralSessionFile,
   resetChatRuntimeRoleCheckForTests,
   verifyRunOwnership,
@@ -216,17 +215,5 @@ describe("pi-session-ownership-db", () => {
     expect(poolA).toBeDefined()
     // Resident module-scope pool: no teardown scheduled, same instance reused.
     expect(poolB).toBe(poolA)
-  })
-
-  it("getPoolHealthMetrics omits the removed deployedPools field", () => {
-    const metrics = getPoolHealthMetrics()
-
-    expect(metrics).not.toHaveProperty("deployedPools")
-    expect(metrics).toMatchObject({
-      active: expect.any(Number),
-      idle: expect.any(Number),
-      total: expect.any(Number),
-      connected: expect.any(Boolean),
-    })
   })
 })

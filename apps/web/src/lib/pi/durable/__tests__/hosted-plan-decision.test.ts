@@ -45,6 +45,12 @@ describe("hosted plan decision", () => {
   })
 
   it("rejects a payload that is not a question answer", () => {
+    expect(
+      decideHostedPlanAnswer(
+        ready,
+        JSON.stringify({ kind: "single", selectedIds: [1] })
+      ).ok
+    ).toBe(false)
     expect(decideHostedPlanAnswer(ready, "not-json")).toEqual({
       ok: false,
       message: "The plan answer could not be read.",
