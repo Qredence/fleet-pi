@@ -4,14 +4,12 @@ export type OpenUIContentSegment =
 
 const OPENUI_FENCE_PATTERN =
   /```(?:openui|openui-lang)(?:[ \t]*\r?\n|[ \t]+)([\s\S]*?)```/gi
-const OPENUI_WRAPPER_PATTERN =
-  /^```(?:openui|openui-lang)(?:[ \t]*\r?\n|[ \t]+)([\s\S]*?)```$/i
 
 export function stripOpenUIWrapper(content: string) {
   const cleaned = content.trim()
-  const openUIFenceMatch = cleaned.match(OPENUI_WRAPPER_PATTERN)
+  const openUIFenceMatch = cleaned.matchAll(OPENUI_FENCE_PATTERN).next().value
 
-  if (openUIFenceMatch) {
+  if (openUIFenceMatch?.[0] === cleaned) {
     return openUIFenceMatch[1].trim()
   }
 
@@ -25,7 +23,7 @@ export function isOpenUIProgram(content: string) {
 export function segmentOpenUIContent(
   content: string
 ): Array<OpenUIContentSegment> {
-  const stripped = stripOpenUIWrapper(content)
+  const stripped = content.trim()
   if (stripped.startsWith("root =")) {
     return [{ type: "openui", content: stripped }]
   }
@@ -42,7 +40,7 @@ export function segmentOpenUIContent(
 
     const openUI = match[1].trim()
     segments.push(
-      isOpenUIProgram(openUI)
+      openUI.startsWith("root =")
         ? { type: "openui", content: openUI }
         : { type: "markdown", content: match[0] }
     )

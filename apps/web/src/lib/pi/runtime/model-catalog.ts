@@ -12,7 +12,10 @@ import {
   isOccProviderId,
 } from "@workspace/pi-protocol/provider-catalog"
 
-import { resolveDefaultChatModel } from "./default-chat-model"
+import {
+  NoChatModelAvailableError,
+  resolveDefaultChatModel,
+} from "./default-chat-model"
 import { collectDiagnostics, resolveDefaultModelSelection } from "./diagnostics"
 import {
   reconcileOpenAiChatCompletionsModel,
@@ -129,6 +132,23 @@ export async function loadChatModels(
   }
 }
 
+export function assertEnabledChatModel(
+  services: AgentSessionServices,
+  model: Model<any> | undefined
+) {
+  if (
+    model &&
+    !isChatModelEnabled(
+      toChatModelInfo(model, true, undefined),
+      services.settingsManager.getEnabledModels()
+    )
+  ) {
+    throw new NoChatModelAvailableError(
+      "Choose an enabled model in Settings > LLM Models."
+    )
+  }
+}
+
 export async function applyModelSelection(
   runtime: AgentSessionRuntime,
   selection?: ChatModelSelection,
@@ -151,6 +171,7 @@ export async function applyModelSelection(
   }
 
   reconcileRuntimeOccModel(runtime, userId)
+  assertEnabledChatModel(runtime.services, runtime.session.model)
 
   if (thinkingLevel) {
     runtime.session.setThinkingLevel(thinkingLevel)
@@ -222,6 +243,7 @@ export function resolveModelSelection(
         )
   const model = reconcileOpenAiChatCompletionsModel(services, resolved, userId)
 
+  assertEnabledChatModel(services, model)
   return { model, thinkingLevel }
 }
 

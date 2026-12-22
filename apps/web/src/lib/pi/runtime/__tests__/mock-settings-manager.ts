@@ -2,6 +2,7 @@ import { vi } from "vitest"
 
 export function createMockSettingsManager() {
   return {
+    getProjectSettings: vi.fn(() => ({})),
     drainErrors: vi.fn(() => []),
     reload: vi.fn(async () => undefined),
     setProjectPackages: vi.fn(),

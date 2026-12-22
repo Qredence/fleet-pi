@@ -41,6 +41,21 @@ describe("OpenUI content utilities", () => {
     ])
   })
 
+  it("preserves prose between independent programs and incomplete fences", () => {
+    const content =
+      "```openui root = A()``` middle ```openui-lang\nroot = B()\n```"
+    expect(isOpenUIProgram(content)).toBe(false)
+    expect(segmentOpenUIContent(content)).toEqual([
+      { type: "openui", content: "root = A()" },
+      { type: "markdown", content: " middle " },
+      { type: "openui", content: "root = B()" },
+    ])
+    for (const text of ["```openui root = A(", "```openui invalid```"])
+      expect(segmentOpenUIContent(text)).toEqual([
+        { type: "markdown", content: text },
+      ])
+  })
+
   it("leaves non-OpenUI fenced code as markdown", () => {
     const content = "```ts\nroot = path.resolve('.')\n```"
 

@@ -376,6 +376,26 @@ describe("server catalog", () => {
     ).toBe("high")
   })
 
+  it("rejects disabled remapped and reused models before prompting", async () => {
+    const model = createModel("openai-chat-completions", "demo")
+    const services = createServices({
+      all: [model],
+      available: [model],
+      enabledModels: ["openai/demo"],
+    })
+    const session = { model, setModel: vi.fn() }
+    expect(() =>
+      resolveModelSelection(services as never, {
+        provider: "openai",
+        id: "demo",
+      })
+    ).toThrow(/enabled model/)
+    await expect(
+      applyModelSelection({ services, session } as never)
+    ).rejects.toThrow(/enabled model/)
+    expect(session.setModel).not.toHaveBeenCalled()
+  })
+
   it("applies selected models and thinking levels to an active runtime", async () => {
     const originalModel = createModel("google", "gemini-3.5-flash")
     const nextModel = createModel("openai", "gpt-5")

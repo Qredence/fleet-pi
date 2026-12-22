@@ -253,55 +253,68 @@ test.describe("chat workspace", () => {
     ).toHaveCount(0)
   })
 
-  test("opens artifacts from a completed Write tool path click", async ({
-    page,
-  }) => {
-    await mockChatModels(page)
-    await mockChatSessions(page)
-    await mockChatResources(page)
-    await mockWorkspaceTree(page)
-    await mockWorkspaceFile(page)
-    await mockChatStream(page, {
-      assistantText: "Saved the artifact report.",
-      toolParts: [
-        {
-          type: "tool-Write",
-          toolCallId: "write-artifact-summary",
-          state: "output-available",
-          input: {
-            file_path: "agent-workspace/artifacts/reports/summary.md",
-            content: "# Summary\n\nArtifact report preview.\n",
+  for (const [tool, field] of [
+    ["Write", "file_path"],
+    ["Read", "file_path"],
+    ["Read", "path"],
+  ] as const) {
+    test(`opens artifacts from a completed ${tool} tool ${field} click`, async ({
+      page,
+    }) => {
+      await mockChatModels(page)
+      await mockChatSessions(page)
+      await mockChatResources(page)
+      await mockWorkspaceTree(page)
+      await mockWorkspaceFile(page)
+      await mockChatStream(page, {
+        assistantText: "Saved the artifact report.",
+        toolParts: [
+          {
+            type: `tool-${tool}`,
+            toolCallId: "write-artifact-summary",
+            state: "output-available",
+            input: {
+              [field]: "agent-workspace/artifacts/reports/summary.md",
+              ...(tool === "Write" && {
+                content: "# Summary\n\nArtifact report preview.\n",
+              }),
+            },
+            output: {
+              content: "# Summary\n\nArtifact report preview.\n",
+            },
           },
-          output: {
-            content: "# Summary\n\nArtifact report preview.\n",
-          },
-        },
-      ],
+        ],
+      })
+
+      await page.goto("/")
+      await page.waitForLoadState("networkidle")
+
+      const textarea = page.locator('textarea[placeholder="Send a message..."]')
+      await textarea.fill(`${tool} an artifact report`)
+      await page.keyboard.press("Enter")
+
+      const pathButton = page.getByRole("button", {
+        name: "summary.md",
+        exact: true,
+      })
+      await expect(pathButton).toBeVisible({ timeout: 10000 })
+      await pathButton.click()
+
+      const artifactsCanvas = page.locator(
+        '[data-testid="pi-artifacts-canvas"]'
+      )
+      await expect(artifactsCanvas).toBeVisible()
+      const preview = artifactsCanvas.locator(
+        '[data-testid="workspace-preview"]'
+      )
+      await expect(
+        preview.getByText("summary.md", { exact: true })
+      ).toBeVisible()
+      await expect(
+        preview.getByRole("heading", { name: "Summary" })
+      ).toBeVisible()
     })
-
-    await page.goto("/")
-    await page.waitForLoadState("networkidle")
-
-    const textarea = page.locator('textarea[placeholder="Send a message..."]')
-    await textarea.fill("Write an artifact report")
-    await page.keyboard.press("Enter")
-
-    const writePathButton = page.getByRole("button", {
-      name: "summary.md",
-      exact: true,
-    })
-    await expect(writePathButton).toBeVisible({ timeout: 10000 })
-    await writePathButton.click()
-
-    const artifactsCanvas = page.locator('[data-testid="pi-artifacts-canvas"]')
-    await expect(artifactsCanvas).toBeVisible()
-    const preview = artifactsCanvas.locator('[data-testid="workspace-preview"]')
-    await expect(preview.getByText("summary.md", { exact: true })).toBeVisible()
-    await expect(
-      preview.getByRole("heading", { name: "Summary" })
-    ).toBeVisible()
-  })
-
+  }
   test("keeps workspace browsing and chat usable after resource browsing", async ({
     page,
   }) => {

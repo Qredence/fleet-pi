@@ -8,7 +8,10 @@ import type {
   ChatQuestionAnswer,
   ChatQuestionAnswerResponse,
 } from "@workspace/pi-protocol/chat-protocol"
-import type { ChatToolPart } from "@workspace/pi-protocol/chat-types"
+import type {
+  ChatMessage,
+  ChatToolPart,
+} from "@workspace/pi-protocol/chat-types"
 
 export const PLAN_DECISION_TOOL_PREFIX = "plan-mode-decision"
 
@@ -64,6 +67,7 @@ export function applyPlanModeSelection(
   if (planAction === "refine" || mode === "plan") {
     nextState.enabled = true
     nextState.executing = false
+    nextState.pendingDecision = false
     nextState.pendingDecisionToolCallId = undefined
     return nextState
   }
@@ -163,6 +167,29 @@ export function createPlanToolPart(
       },
     },
   }
+}
+
+export function attachPersistedPlanPart(
+  messages: Array<ChatMessage>,
+  state: PlanModeState
+) {
+  if (!state.todos.length) return messages
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const target = messages[index]
+    if (target.role !== "assistant") continue
+    const part = createPlanToolPart(target.id, state)
+    if (!part) break
+    const next = [...messages]
+    next[index] = {
+      ...target,
+      parts: [
+        ...target.parts.filter((item) => item.type !== "tool-PlanWrite"),
+        part,
+      ],
+    }
+    return next
+  }
+  return messages
 }
 
 export function isPlanDecisionToolCall(toolCallId?: string) {

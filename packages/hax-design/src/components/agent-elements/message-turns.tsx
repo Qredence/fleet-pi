@@ -1,13 +1,16 @@
 import React, { memo, useMemo } from "react"
 
+import { resolveWorkspacePathFromToolInput } from "../../lib/workspace-path-nav"
 import { Marker, MarkerContent } from "../marker"
 
 import { ActivityTrace, ApprovalItem } from "./activity-trace"
 import { ErrorMessage } from "./error-message"
 import { MessageToolbar, formatTimestamp } from "./message-toolbar"
 import { Reasoning } from "./reasoning"
+import { parseMcpToolType } from "./tools/tool-registry"
 import {
   getTextFromParts,
+  isRecord,
   isErrorPart,
   isTextPart,
   isV5ToolPart,
@@ -333,7 +336,7 @@ export function buildAssistantElements(
         i++
         continue
       }
-      if (isActivityTool(part)) {
+      if (isActivityTool(part, toolRenderers)) {
         if (activity.length === 0) {
           activityKey = part.toolCallId ?? `${messageId}-activity-${i}`
         }
@@ -403,8 +406,22 @@ function isCompactionPart(
   )
 }
 
-function isActivityTool(part: ToolPartBase) {
+function isActivityTool(
+  part: ToolPartBase,
+  renderers: ToolRendererProps["toolRenderers"]
+) {
+  if (
+    part.type === "tool-Read" &&
+    isRecord(part.input) &&
+    resolveWorkspacePathFromToolInput(part.input)
+  )
+    return false
+  if (renderers && Object.hasOwn(renderers, part.type.slice("tool-".length)))
+    return false
   return (
+    !parseMcpToolType(part.type) &&
+    part.type !== "tool-PlanWrite" &&
+    part.type !== "tool-workspace_write" &&
     part.type !== "tool-Question" &&
     part.type !== "tool-Task" &&
     part.type !== "tool-Agent" &&

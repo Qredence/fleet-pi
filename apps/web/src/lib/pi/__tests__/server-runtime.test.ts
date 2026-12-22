@@ -419,6 +419,32 @@ describe("answerChatQuestion", () => {
     }
   })
 
+  it("only evicts released idle sessions and refuses admission when all are busy", async () => {
+    const { retainPiRuntime } = await import("../server-runtime")
+    const sessions = Array.from({ length: 51 }, (_, i) =>
+      createMockRuntime(String(i), join(root, String(i)))
+    )
+    const releases = sessions
+      .slice(0, 50)
+      .map((runtime) => retainPiRuntime(runtime))
+    for (const runtime of sessions)
+      Object.assign(runtime.session, { isStreaming: true })
+    retainPiRuntime(sessions[49])()
+    releases[0]()
+    expect(() =>
+      retainPiRuntime(createMockRuntime("0", join(root, "0")))
+    ).toThrow(/streaming/)
+    expect(() => retainPiRuntime(sessions[50])).toThrow(/busy/)
+    expect(
+      sessions.every((runtime) => runtime.dispose.mock.calls.length === 0)
+    ).toBe(true)
+    Object.assign(sessions[1].session, { isStreaming: false })
+    releases[1]()
+    retainPiRuntime(sessions[50])
+    expect(sessions[1].dispose).toHaveBeenCalledOnce()
+    expect(sessions[0].dispose).not.toHaveBeenCalled()
+  })
+
   it("does not evict the same-session record at the concurrency cap", async () => {
     const { retainPiRuntime } = await import("../server-runtime")
     const sessionFile = createSessionFile(root, "session-cap.jsonl")

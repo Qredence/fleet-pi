@@ -18,6 +18,7 @@ import { loadUserProjectSettings } from "../../db/user-settings"
 import { bindWorkerEnv, runInRequestScope } from "../../runtime/request-scope"
 import {
   applyPlanModeSelection,
+  attachPersistedPlanPart,
   isPlanDecisionToolCall,
   restorePlanState,
 } from "../plan-state"
@@ -83,7 +84,8 @@ import type { DurableObjectState } from "cloudflare:workers"
 const context = BACKGROUND_CONTEXT
 const deletedConversationsKey = "fleet-pi:deleted-conversations"
 const turnKey = "fleet-pi:active-turn"
-const planKey = "fleet-pi:plan-state"
+// The old unscoped record has no reliable owner. Never attach it to a conversation.
+const conversationPlanKey = (id: string) => "fleet-pi:plan-state:" + id
 
 type HostedBindings = {
   CODEMODE_SANDBOX?: { getByName: (name: string) => CodemodeRemote }
@@ -485,6 +487,7 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
       if (operationKey) await this.ctx.storage.put(operationKey, session.id)
     }
     const mode = body.mode ?? "agent"
+    const planKey = conversationPlanKey(String(conversation.id))
     const planState = applyPlanModeSelection(
       restorePlanState(await this.ctx.storage.get(planKey)),
       mode,
@@ -531,9 +534,8 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
       runtime.diagnostics,
       {
         state: planState,
-        onChange: (state) => {
-          void this.ctx.storage.put(planKey, state)
-        },
+        onChange: (state, assistantId) =>
+          this.ctx.storage.put(planKey, { ...state, assistantId }),
       }
     )
   }
@@ -569,7 +571,9 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
     if (!conversation) return notFound()
     const session = this.#harness.session(String(conversation.id))
     const saved = await this.ctx.storage.get<TurnConfiguration>(turnKey)
-    const planState = restorePlanState(await this.ctx.storage.get(planKey))
+    const planKey = conversationPlanKey(String(conversation.id))
+    const stored = await this.ctx.storage.get<{ assistantId?: string }>(planKey)
+    const planState = restorePlanState(stored)
     return hostedChatStream(
       session,
       conversation,
@@ -578,10 +582,10 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
         ? (this.#runtime?.diagnostics ?? [])
         : [],
       {
+        assistantId: stored?.assistantId,
         state: planState,
-        onChange: (state) => {
-          void this.ctx.storage.put(planKey, state)
-        },
+        onChange: (state, assistantId) =>
+          this.ctx.storage.put(planKey, { ...state, assistantId }),
       }
     )
   }
@@ -621,7 +625,21 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
       )
     }
     if (body.kind === "question" && isPlanDecisionToolCall(body.callId)) {
-      const current = restorePlanState(await this.ctx.storage.get(planKey))
+      const planKey = conversationPlanKey(String(conversation.id))
+      const stored = await this.ctx.storage.get<{ assistantId?: string }>(
+        planKey
+      )
+      const current = restorePlanState(stored)
+      if (
+        !current.pendingDecision ||
+        !current.todos.length ||
+        current.pendingDecisionToolCallId !== body.callId
+      ) {
+        return Response.json(
+          { ok: false, message: "That plan decision is no longer pending." },
+          { status: 409 }
+        )
+      }
       const decided = decideHostedPlanAnswer(current, body.payload)
       if (!decided.ok) {
         return Response.json(
@@ -629,7 +647,10 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
           { status: 400 }
         )
       }
-      await this.ctx.storage.put(planKey, decided.state)
+      await this.ctx.storage.put(planKey, {
+        ...decided.state,
+        assistantId: stored?.assistantId,
+      })
       return Response.json(decided.response)
     }
     const pi = await this.#harness.pi()
@@ -700,7 +721,14 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
     if (!conversation) return notFound()
     return Response.json({
       id,
-      messages: messagesFromEntries(await readHostedEntries(conversation)),
+      messages: attachPersistedPlanPart(
+        messagesFromEntries(await readHostedEntries(conversation)),
+        restorePlanState(
+          await this.ctx.storage.get(
+            conversationPlanKey(String(conversation.id))
+          )
+        )
+      ),
     })
   }
 
@@ -739,6 +767,7 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
     const conversation = await this.#conversation(id)
     if (!conversation) return notFound()
     await this.#harness.session(id).abort()
+    await this.ctx.storage.delete(conversationPlanKey(id))
     await this.ctx.storage.put(deletedConversationsKey, [...deleted, id])
     return Response.json({ deleted: true })
   }

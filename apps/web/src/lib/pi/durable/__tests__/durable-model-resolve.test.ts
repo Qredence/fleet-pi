@@ -110,6 +110,34 @@ describe("resolveDurableAgentModel", () => {
     })
   })
 
+  it("enforces allowlists on implicit OCC and explicitly added custom models", async () => {
+    const { resolveDurableAgentModel } =
+      await import("../durable-model-resolve")
+    mocks.loadUserProjectSettings.mockResolvedValue({ enabledModels: [] })
+    await expect(
+      resolveDurableAgentModel("u", undefined)
+    ).resolves.toBeUndefined()
+    expect(mocks.resolveOpenAiChatCompletionsConfig).not.toHaveBeenCalled()
+    mocks.loadUserProjectSettings.mockResolvedValue({
+      enabledModels: ["openai-chat-completions/b", "custom+demo/extra"],
+    })
+    mocks.resolveOpenAiChatCompletionsConfig.mockResolvedValue({
+      modelIds: ["a", "b"],
+    })
+    await expect(
+      resolveDurableAgentModel("u", undefined)
+    ).resolves.toMatchObject({ modelId: "b" })
+    mocks.listCustomProviderRegistrations.mockResolvedValue({
+      registrations: [{ id: "custom+demo", modelIds: ["a"] }],
+    })
+    await expect(
+      resolveDurableAgentModel("u", "custom+demo/extra")
+    ).resolves.toMatchObject({ modelId: "extra" })
+    await expect(
+      resolveDurableAgentModel("u", "custom+demo/a")
+    ).resolves.toBeUndefined()
+  })
+
   it("denies disabled model selections", async () => {
     mocks.resolveOpenAiChatCompletionsConfig.mockResolvedValue({
       apiKey: "gateway-key",

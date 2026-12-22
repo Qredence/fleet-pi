@@ -49,6 +49,7 @@ import {
 } from "./runtime/fleet-pi-core-extensions"
 import {
   applyModelSelection,
+  assertEnabledChatModel,
   resolveModelSelection,
   resolveServerDefaultChatModel,
 } from "./runtime/model-catalog"
@@ -146,8 +147,18 @@ export function retainPiRuntime(runtime: AgentSessionRuntime, userId?: string) {
     record.disposeTimer = undefined
   }
 
+  record.retainCount = (record.retainCount ?? 0) + 1
+  let released = false
   return () => {
-    scheduleRuntimeDisposal(record)
+    if (
+      released ||
+      record.runtime !== runtime ||
+      runtimeRecords.get(record.sessionId) !== record
+    )
+      return
+    released = true
+    record.retainCount = (record.retainCount ?? 1) - 1
+    if (!record.retainCount) scheduleRuntimeDisposal(record)
   }
 }
 
@@ -227,8 +238,9 @@ export async function queuePromptOnActiveSession(
 ) {
   const active = findRuntimeRecord(metadata)
   const session = active?.runtime.session
-  if (!session?.isStreaming) return undefined
+  if (!active || !session?.isStreaming) return undefined
 
+  assertEnabledChatModel(active.runtime.services, session.model)
   await session.prompt(prompt, {
     expandPromptTemplates: true,
     streamingBehavior,
@@ -361,8 +373,14 @@ export async function createPiRuntime(
     agentDir: process.env.PI_AGENT_DIR ?? getAgentDir(),
     sessionManager,
   })
-  trackRuntime(runtime, metadata.userId)
-  reconcileRuntimeOccModel(runtime, metadata.userId)
+  try {
+    reconcileRuntimeOccModel(runtime, metadata.userId)
+    assertEnabledChatModel(runtime.services, runtime.session.model)
+    trackRuntime(runtime, metadata.userId)
+  } catch (error) {
+    await runtime.dispose()
+    throw error
+  }
   runtimeWorkspaceStatus.set(runtime, workspace)
   applyPlanMode(runtime, metadata.mode, metadata.planAction)
   applyWorkspaceToolRestriction(runtime)
@@ -441,7 +459,7 @@ async function tryReuseRuntime(
     applyPlanMode(record.runtime, metadata.mode, metadata.planAction)
     applyWorkspaceToolRestriction(record.runtime)
   } catch (error) {
-    scheduleRuntimeDisposal(record)
+    if (!record.retainCount) scheduleRuntimeDisposal(record)
     throw error
   }
   return {
@@ -571,21 +589,19 @@ function findRuntimeRecord(metadata: ChatRuntimeMetadata) {
 }
 
 function trackRuntime(runtime: AgentSessionRuntime, userId?: string) {
-  // Cap concurrent runtime instances - dispose oldest idle runtime when limit reached
-  if (runtimeRecords.size >= MAX_CONCURRENT_RUNTIMES) {
-    const oldest = getOldestIdleRuntime()
-    if (oldest && oldest.sessionId !== runtime.session.sessionId) {
-      logger.warn(
-        { currentCount: runtimeRecords.size, max: MAX_CONCURRENT_RUNTIMES },
-        "[pi-runtime] concurrency limit reached; disposing oldest idle runtime"
-      )
-      disposeRuntimeRecord(oldest)
-    }
-  }
-
   const session = runtime.session
   const existing = runtimeRecords.get(session.sessionId)
+  if (!existing && runtimeRecords.size >= MAX_CONCURRENT_RUNTIMES) {
+    const oldest = getOldestIdleRuntime()
+    if (!oldest)
+      throw new Error(
+        "All chat sessions are busy. Try again when a turn finishes."
+      )
+    disposeRuntimeRecord(oldest)
+  }
   if (existing && existing.runtime !== runtime) {
+    if (existing.runtime.session.isStreaming)
+      throw new Error("This session is already streaming.")
     // A different runtime is being tracked for the same session. Cancel any
     // pending disposal for the current runtime and dispose it before replacing
     // it, so the old runtime is never left to leak and a stale timer can never
@@ -595,6 +611,7 @@ function trackRuntime(runtime: AgentSessionRuntime, userId?: string) {
       existing.disposeTimer = undefined
     }
     disposeReplacedRuntime(existing)
+    existing.retainCount = 0
   }
 
   const record =
@@ -628,9 +645,13 @@ function getOldestIdleRuntime() {
   let oldestTimestamp = Number.MAX_SAFE_INTEGER // Start high, find minimum
 
   for (const record of runtimeRecords.values()) {
-    if (record.disposeTimer) continue // Skip ones scheduled for disposal
+    if (
+      !record.disposeTimer ||
+      record.retainCount ||
+      record.runtime.session.isStreaming
+    )
+      continue
     if (record.lastUsedAt < oldestTimestamp) {
-      // Changed from > to <
       oldestTimestamp = record.lastUsedAt
       oldest = record
     }
@@ -645,41 +666,24 @@ function scheduleRuntimeDisposal(record: ActiveSessionRecord) {
     record.disposeTimer = undefined
   }
 
-  // Capture the runtime instance at scheduling time. If the record is later
-  // reassigned to a different (newer) runtime, this scheduled disposal aborts
-  // so a stale timer never disposes the in-use runtime.
   const expectedRuntime = record.runtime
   record.disposeTimer = setTimeout(
     () => {
-      const current = runtimeRecords.get(record.sessionId)
       if (
-        !current ||
-        current !== record ||
-        current.runtime !== expectedRuntime ||
-        current.runtime.session.isStreaming
-      ) {
+        runtimeRecords.get(record.sessionId) !== record ||
+        record.runtime !== expectedRuntime ||
+        record.retainCount
+      )
+        return
+      if (record.runtime.session.isStreaming) {
+        scheduleRuntimeDisposal(record)
         return
       }
-
-      const timeSinceLastUsed = Date.now() - current.lastUsedAt
-      if (timeSinceLastUsed < RUNTIME_TTL_MS) {
-        scheduleRuntimeDisposal(current)
-        return
-      }
-
-      const finalCheck = runtimeRecords.get(record.sessionId)
-      if (
-        !finalCheck ||
-        finalCheck !== record ||
-        finalCheck.runtime !== expectedRuntime ||
-        finalCheck.runtime.session.isStreaming
-      ) {
-        return
-      }
-
       disposeRuntimeRecord(record)
     },
-    Math.max(0, RUNTIME_TTL_MS)
+    record.runtime.session.isStreaming
+      ? Math.max(1000, RUNTIME_TTL_MS)
+      : RUNTIME_TTL_MS
   )
 }
 

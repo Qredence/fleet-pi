@@ -103,6 +103,7 @@ vi.mock("../runtime/index", () => ({
 }))
 
 vi.mock("../runtime/model-catalog", () => ({
+  assertEnabledChatModel: vi.fn(),
   applyModelSelection: mocks.applyModelSelection,
   resolveServerDefaultChatModel: mocks.resolveServerDefaultChatModel,
   resolveModelSelection: mocks.resolveModelSelection,
@@ -356,7 +357,7 @@ describe("createPiRuntime active reuse", () => {
     const { createPiRuntime, retainPiRuntime } =
       await import("../server-runtime")
     const runtime = createMockRuntime("broken-session", "broken.jsonl")
-    retainPiRuntime(runtime, "user-a")
+    retainPiRuntime(runtime, "user-a")()
     const error = new Error("model selection failed")
     mocks.applyModelSelection.mockRejectedValueOnce(error)
 

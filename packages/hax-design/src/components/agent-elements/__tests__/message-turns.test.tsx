@@ -119,6 +119,18 @@ describe("buildAssistantElements", () => {
     expect(agentElement.props.nestedTools).toEqual([childPart])
   })
 
+  it("keeps plan decisions and workspace links interactive in restored turns", () => {
+    const parts = [
+      { type: "tool-PlanWrite", toolCallId: "plan" },
+      { type: "tool-Read", input: { path: "agent-workspace/README.md" } },
+    ]
+    const elements = buildAssistantElements(parts, buildOptions())
+    expect(elements.map((element) => asElement(element).type)).toEqual([
+      StubToolRenderer,
+      StubToolRenderer,
+    ])
+  })
+
   it("renders colon-suffixed tools without a matching Task parent as top-level cards", () => {
     const looseChild = { type: "tool-Read", toolCallId: "missing:read1" }
     const elements = buildAssistantElements([looseChild], buildOptions())

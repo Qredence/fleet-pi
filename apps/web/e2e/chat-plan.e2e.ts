@@ -57,6 +57,15 @@ test.describe("chat plan", () => {
       page.locator("text=Analyze the codebase structure").first()
     ).toBeVisible({ timeout: 10000 })
 
+    const plan = page.locator(".an-tool-plan")
+    await expect(
+      plan.getByRole("button", { name: "Execute", exact: true })
+    ).toBeEnabled()
+    await plan.getByRole("button", { name: "Refine", exact: true }).click()
+    await expect(
+      plan.getByPlaceholder("Describe what should change in the plan")
+    ).toBeVisible()
+
     const writeTool = page.locator("text=tool-Write").first()
     await expect(writeTool).not.toBeVisible()
 

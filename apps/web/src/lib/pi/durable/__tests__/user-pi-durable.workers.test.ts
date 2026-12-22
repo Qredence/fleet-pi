@@ -80,6 +80,54 @@ async function disconnectAfterSnapshot(response: Response) {
 }
 
 describe("UserPiDurable", () => {
+  it("isolates pending plans and rejects stale answers after reconnect", async () => {
+    const owner = chat("plan-owner")
+    const a = await owner.create()
+    await events(
+      await owner.request("/agent", "POST", {
+        prompt: "plan",
+        mode: "plan",
+        operationId: crypto.randomUUID(),
+        conversationId: a,
+        model: { provider: "hosted", id: "Plan:\n1. Atlas lighthouse" },
+      })
+    )
+    const b = await owner.create()
+    const other = JSON.stringify(await events(await owner.submit(b)))
+    expect(other).not.toContain("tool-PlanWrite")
+    expect(other).not.toContain("Atlas lighthouse")
+    await evictDurableObject(owner.stub)
+    const read = async () =>
+      (await events(await owner.request("/stream?id=" + a)))
+        .flatMap((event) => (event.type === "snapshot" ? event.messages : []))
+        .flatMap((message) => message.parts)
+        .find((part) => part.type === "tool-PlanWrite")
+    const plan = await read()
+    expect(await (await owner.request("/session?id=" + a)).text()).toContain(
+      "tool-PlanWrite"
+    )
+    const fork = await owner.request("/fork?id=" + a, "POST")
+    expect(fork.status).toBe(200)
+    const { conversationId } = (await fork.json()) as { conversationId: string }
+    expect(
+      await (await owner.request("/session?id=" + conversationId)).text()
+    ).not.toContain("tool-PlanWrite")
+    expect(plan).toMatchObject({ input: { pendingDecision: true } })
+    if (!plan || !("toolCallId" in plan) || !plan.toolCallId)
+      throw new Error("Missing plan")
+    const answer = (id: string, callId: string) =>
+      owner.request("/signal?id=" + id, "POST", {
+        kind: "question",
+        callId,
+        payload: JSON.stringify({ kind: "single", selectedIds: ["refine"] }),
+      })
+    expect((await answer(b, plan.toolCallId)).status).toBe(409)
+    expect((await answer(a, plan.toolCallId + "-stale")).status).toBe(409)
+    expect((await answer(a, plan.toolCallId)).status).toBe(200)
+    expect(await read()).toMatchObject({ input: { pendingDecision: false } })
+    expect((await answer(a, plan.toolCallId)).status).toBe(409)
+  })
+
   it("replays a first submission without a session ID in the original conversation", async () => {
     const owner = chat("implicit-replay")
     const operationId = crypto.randomUUID()

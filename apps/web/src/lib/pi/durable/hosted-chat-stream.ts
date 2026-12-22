@@ -4,8 +4,9 @@ import {
 } from "@earendil-works/chord/context"
 
 import {
+  bindPendingPlanDecisionToolCallId,
   createPlanEvent,
-  createPlanToolPart,
+  attachPersistedPlanPart,
   updatePlanExecutionProgress,
   updatePlanStateFromAssistantText,
 } from "../plan-state"
@@ -28,7 +29,6 @@ import type {
   ChatStreamEvent,
   ChatUsageSnapshot,
 } from "@workspace/pi-protocol/chat-protocol"
-import type { ChatMessage } from "@workspace/pi-protocol/chat-types"
 import type { PiSession } from "agents/harness/pi"
 
 export async function readHostedEntries(
@@ -81,63 +81,6 @@ export function usageFromLedger(
   return totals.cost > 0 ? totals : { ...totals, cost: undefined }
 }
 
-function assistantText(
-  messages: ReadonlyArray<{
-    role: string
-    parts: ReadonlyArray<{ type?: string; text?: unknown }>
-  }>
-) {
-  let last: (typeof messages)[number] | undefined
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index]
-    if (message.role === "assistant") {
-      last = message
-      break
-    }
-  }
-  if (!last) return ""
-  return last.parts
-    .flatMap((part) =>
-      part.type === "text" && typeof part.text === "string" ? [part.text] : []
-    )
-    .join("\n\n")
-}
-
-function messageWithPlanCard(message: ChatMessage, state: PlanModeState) {
-  const part =
-    state.todos.length > 0 ? createPlanToolPart(message.id, state) : undefined
-  const parts = message.parts.filter((item) => item.type !== "tool-PlanWrite")
-  if (part) parts.push(part)
-  return { ...message, parts }
-}
-
-/** Puts the current plan card on the live draft, or the latest assistant message. */
-function applyPlanCard(
-  messages: Array<ChatMessage>,
-  draft: ChatMessage | undefined,
-  state: PlanModeState | undefined
-) {
-  if (!state) return { messages, draft }
-  if (draft) {
-    return { messages, draft: messageWithPlanCard(draft, state) }
-  }
-  let index = -1
-  for (let cursor = messages.length - 1; cursor >= 0; cursor -= 1) {
-    const message = messages[cursor]
-    if (message.role === "assistant") {
-      index = cursor
-      break
-    }
-  }
-  if (index < 0) return { messages, draft }
-  return {
-    messages: messages.map((item, itemIndex) =>
-      itemIndex === index ? messageWithPlanCard(item, state) : item
-    ),
-    draft,
-  }
-}
-
 export async function hostedChatStream(
   session: PiSession,
   conversation: Conversation,
@@ -145,7 +88,11 @@ export async function hostedChatStream(
   diagnostics: ReadonlyArray<string>,
   plan?: {
     state: PlanModeState
-    onChange: (state: PlanModeState) => void
+    assistantId?: string
+    onChange: (
+      state: PlanModeState,
+      assistantId: string
+    ) => Promise<void> | void
   }
 ) {
   const context = withAbortSignal(signal, BACKGROUND_CONTEXT)
@@ -227,21 +174,30 @@ export async function hostedChatStream(
           thinkingState: "input-streaming",
         })[0]
       : undefined
-    if (plan) {
-      const text = assistantText(
-        draft ? [...latestMessages, draft] : latestMessages
-      )
-      const fromPlan = plan.state.enabled
-        ? updatePlanStateFromAssistantText(plan.state, text)
-        : updatePlanExecutionProgress(plan.state, text)
-      if (fromPlan.changed) {
-        plan.state = fromPlan.state
-        plan.onChange(fromPlan.state)
+    // Only committed replies have stable ids. Replaying a snapshot must not reopen an answered plan.
+    if (plan && !live?.run && !draft) {
+      const last = latestMessages.at(-1)
+      if (last?.role === "assistant" && last.id !== plan.assistantId) {
+        const text = last.parts
+          .flatMap((part) => (part.type === "text" ? [part.text] : []))
+          .join("\n\n")
+        const result = plan.state.enabled
+          ? updatePlanStateFromAssistantText(plan.state, text)
+          : updatePlanExecutionProgress(plan.state, text)
+        if (result.changed) {
+          plan.assistantId = last.id
+          plan.state = bindPendingPlanDecisionToolCallId(
+            result.state,
+            session.id + "-" + last.id
+          )
+          await plan.onChange(plan.state, last.id)
+        }
       }
     }
-    const displayed = applyPlanCard(latestMessages, draft, plan?.state)
-    latestMessages = displayed.messages
-    draft = displayed.draft
+    if (plan?.state.todos.length) {
+      if (draft) draft = attachPersistedPlanPart([draft], plan.state)[0]
+      else latestMessages = attachPersistedPlanPart(latestMessages, plan.state)
+    }
     const messages = latestMessages.filter((message) => {
       const encoded = JSON.stringify(message)
       if (sentMessages.get(message.id) === encoded) return false
