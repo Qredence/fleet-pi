@@ -173,8 +173,8 @@ async function setupToolCardPage(
 
 function runtimeToolCard(text: string, page: Page) {
   return page
-    .getByText(text, { exact: true })
-    .locator('xpath=ancestor::div[contains(@class,"rounded-[12px]")][1]')
+    .locator('[data-slot="runtime-tool-card"]')
+    .filter({ has: page.getByText(text, { exact: true }) })
 }
 
 test("error-state workspace_write card renders fixed semantic classes", async ({

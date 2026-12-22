@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 
+import { evaluatePlanCommand } from "../command-policy"
 import { evaluateWorkspaceWrite } from "../mutation-tier"
 import {
   applyPlanMode,
@@ -7,27 +8,28 @@ import {
   createPlanModeExtension,
   extractDoneSteps,
   extractTodoItems,
-  isSafeCommand,
   markCompletedSteps,
 } from "../plan-mode"
 
 describe("plan-mode utilities (vitest)", () => {
-  describe("isSafeCommand", () => {
+  describe("evaluatePlanCommand", () => {
     it("allows read-only commands", () => {
-      expect(isSafeCommand("rg plan-mode apps/web")).toBe(true)
-      expect(isSafeCommand("sed -n '1,20p' apps/web/package.json")).toBe(true)
-      expect(isSafeCommand("git diff -- apps/web/src/routes/index.tsx")).toBe(
-        true
-      )
-      expect(isSafeCommand("pnpm list --filter web")).toBe(true)
+      expect(evaluatePlanCommand("rg plan-mode apps/web").allowed).toBe(true)
+      expect(
+        evaluatePlanCommand("sed -n '1,20p' apps/web/package.json").allowed
+      ).toBe(true)
+      expect(
+        evaluatePlanCommand("git diff -- apps/web/src/routes/index.tsx").allowed
+      ).toBe(true)
+      expect(evaluatePlanCommand("pnpm list --filter web").allowed).toBe(true)
     })
 
     it("blocks unsafe commands", () => {
-      expect(isSafeCommand("rm -rf apps/web")).toBe(false)
-      expect(isSafeCommand("echo hi > file.txt")).toBe(false)
-      expect(isSafeCommand("git commit -m test")).toBe(false)
-      expect(isSafeCommand("pnpm install")).toBe(false)
-      expect(isSafeCommand("sudo whoami")).toBe(false)
+      expect(evaluatePlanCommand("rm -rf apps/web").allowed).toBe(false)
+      expect(evaluatePlanCommand("echo hi > file.txt").allowed).toBe(false)
+      expect(evaluatePlanCommand("git commit -m test").allowed).toBe(false)
+      expect(evaluatePlanCommand("pnpm install").allowed).toBe(false)
+      expect(evaluatePlanCommand("sudo whoami").allowed).toBe(false)
     })
   })
 
