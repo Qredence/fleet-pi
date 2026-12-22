@@ -37,12 +37,7 @@ const keyOf = (model: Pick<Model<any>, "provider" | "id">) =>
 /**
  * Picks the model for a new chat session when the client sent none.
  *
- * Order: the configured settings default when its provider has auth; else the
- * first authenticated model the app registered and the user enabled; else the
- * first authenticated enabled model; else the first authenticated model. It
- * never falls back to Pi's hard-coded per-provider defaults (e.g.
- * `openai/gpt-5.5`), and throws {@link NoChatModelAvailableError} when no
- * model has configured auth.
+ * Prefer an enabled, authenticated default, then app-added models.
  */
 export async function resolveDefaultChatModel({
   modelRuntime,
@@ -52,6 +47,7 @@ export async function resolveDefaultChatModel({
 }: ResolveDefaultChatModelInput): Promise<Model<any>> {
   if (
     configuredDefault &&
+    isEnabled(configuredDefault) &&
     modelRuntime.hasConfiguredAuth(configuredDefault.provider)
   ) {
     return configuredDefault
@@ -62,9 +58,7 @@ export async function resolveDefaultChatModel({
   )
   const enabled = authenticated.filter((model) => isEnabled(model))
   const chosen =
-    enabled.find((model) => preferredKeys?.has(keyOf(model))) ??
-    enabled.at(0) ??
-    authenticated.at(0)
+    enabled.find((model) => preferredKeys?.has(keyOf(model))) ?? enabled.at(0)
 
   if (!chosen) throw new NoChatModelAvailableError()
   return chosen

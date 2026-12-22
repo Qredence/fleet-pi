@@ -76,10 +76,10 @@ function extractToolDetail(
       return args?.command ? String(args.command).slice(0, 80) : ""
     case "Edit":
     case "Write":
-    case "Read":
-      return args?.file_path
-        ? (String(args.file_path).split("/").pop() ?? "")
-        : ""
+    case "Read": {
+      const filePath = args?.file_path ?? args?.path
+      return filePath ? (String(filePath).split("/").pop() ?? "") : ""
+    }
     case "Grep":
       return args?.pattern ? String(args.pattern) : ""
     case "Glob":
@@ -149,7 +149,8 @@ export function mapToolInvocationToStep(
   }
 
   if (toolName === "Edit" || toolName === "Write" || toolName === "Read") {
-    step.filePath = args?.file_path ? String(args.file_path) : undefined
+    const filePath = args?.file_path ?? args?.path
+    step.filePath = filePath ? String(filePath) : undefined
   }
 
   if (toolName === "Write") {

@@ -1,5 +1,9 @@
 import { getActiveSessionRecords } from "./active-sessions"
-import { applyProjectSettingsToServices } from "./apply-project-settings"
+import {
+  applyProjectSettingsToServices,
+  applyRuntimeSettingsOverrides,
+} from "./apply-project-settings"
+import { NoChatModelAvailableError } from "./default-chat-model"
 import { usesDatabaseBackedProjectSettings } from "./deployed-chat-runtime"
 import { resolveDefaultModelSelection } from "./diagnostics"
 import { resolveProjectSettings } from "./durable-project-settings"
@@ -46,6 +50,9 @@ async function reloadRuntimeForRecord(
 
   if (resourceReloadRequired || databaseBacked) {
     await runtime.services.resourceLoader.reload()
+    if (!databaseBacked) {
+      applyRuntimeSettingsOverrides(runtime.services, merged)
+    }
   }
 
   if (update) {
@@ -58,15 +65,20 @@ async function reloadRuntimeForRecord(
       const defaultThinkingLevel =
         runtime.services.settingsManager.getDefaultThinkingLevel()
 
-      await applyModelSelection(
-        runtime,
-        {
-          provider: defaultProvider,
-          id: defaultModel,
-          thinkingLevel: normalizeChatThinkingLevel(defaultThinkingLevel),
-        },
-        record.userId
-      )
+      try {
+        await applyModelSelection(
+          runtime,
+          {
+            provider: defaultProvider,
+            id: defaultModel,
+            thinkingLevel: normalizeChatThinkingLevel(defaultThinkingLevel),
+          },
+          record.userId
+        )
+      } catch (error) {
+        // Disabling a default is a valid settings edit. The next turn must choose an enabled model.
+        if (!(error instanceof NoChatModelAvailableError)) throw error
+      }
     }
   }
 

@@ -10,6 +10,7 @@ import {
   hostedModels,
 } from "./hosted-fixtures"
 
+import type { PlanModeState } from "../../plan-state"
 import type { HostedSandboxPort } from "../hosted-sandbox-env"
 import type { Models } from "@earendil-works/pi-ai"
 import type { ChatModelSelection } from "@workspace/pi-protocol/chat-protocol"
@@ -50,16 +51,30 @@ export class UserPiDurable extends HostedUserPiDurable {
     this.#sandboxNotReady = true
   }
 
+  #resumeCopy?: () => void
+
+  copyPending() {
+    return Boolean(this.#resumeCopy)
+  }
+
+  resumeCopy() {
+    this.#resumeCopy?.()
+    this.#resumeCopy = undefined
+  }
+
   enableFixtureVolume() {
     const port = createScriptedSandboxPort(createHostedTrace())
     let first = true
     this.#port = {
       ...port,
-      async write(path, content) {
+      write: async (path, content) => {
         if (first) {
           first = false
           throw new Error("offline")
         }
+        await new Promise<void>((resolve) => {
+          this.#resumeCopy = resolve
+        })
         await port.write(path, content)
       },
     }
@@ -135,5 +150,31 @@ export class UserPiDurable extends HostedUserPiDurable {
         .exec("SELECT id FROM pi_submissions WHERE status = 'done'")
         .toArray().length > 0
     )
+  }
+
+  replayPlanChange(
+    conversationId: string,
+    state: PlanModeState,
+    assistantId: string,
+    expectedVersion?: number
+  ) {
+    return this.persistPlanChange(
+      "fleet-pi:plan-state:" + conversationId,
+      state,
+      assistantId,
+      expectedVersion
+    )
+  }
+
+  storedPlanAssistantId(conversationId: string) {
+    return this.ctx.storage
+      .get<{ assistantId?: string }>("fleet-pi:plan-state:" + conversationId)
+      .then((stored) => stored?.assistantId)
+  }
+
+  storedPlanVersion(conversationId: string) {
+    return this.ctx.storage
+      .get<{ version?: number }>("fleet-pi:plan-state:" + conversationId)
+      .then((stored) => (stored === undefined ? -1 : (stored.version ?? 0)))
   }
 }
