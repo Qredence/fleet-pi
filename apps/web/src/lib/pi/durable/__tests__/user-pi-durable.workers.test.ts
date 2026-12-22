@@ -5,13 +5,25 @@ import { describe, expect, it } from "vitest"
 import {
   HOSTED_DEFERRED_MODEL_ID,
   HOSTED_DELAY_MODEL_ID,
+  HOSTED_FAIL_MODEL_ID,
   HOSTED_HOLD_MODEL_ID,
+  HOSTED_MULTI_STEP_DONE_MODEL_ID,
 } from "./hosted-fixtures"
 
+import type { PlanModeState } from "../../plan-state"
 import type { ChatStreamEvent } from "@workspace/pi-protocol/chat-protocol"
 
+type PlanFixtureStub = ReturnType<typeof env.USER_PI_DURABLE.getByName> & {
+  replayPlanChange: (
+    conversationId: string,
+    state: PlanModeState,
+    assistantId: string
+  ) => Promise<void>
+  storedPlanAssistantId: (conversationId: string) => Promise<string | undefined>
+}
+
 function chat(user: string) {
-  const stub = env.USER_PI_DURABLE.getByName(user)
+  const stub = env.USER_PI_DURABLE.getByName(user) as PlanFixtureStub
   const request = (path: string, method = "GET", data?: object) =>
     stub.fetch(
       new Request("https://user-pi-durable" + path, {
@@ -127,7 +139,246 @@ describe("UserPiDurable", () => {
     expect(await read()).toMatchObject({ input: { pendingDecision: false } })
     expect((await answer(a, plan.toolCallId)).status).toBe(409)
   })
+})
 
+describe("UserPiDurable plan state", () => {
+  it("does not reopen an answered Stay plan when a subsequent Plan turn fails", async () => {
+    const owner = chat("plan-stay-fail")
+    const id = await owner.create()
+    await events(
+      await owner.request("/agent", "POST", {
+        prompt: "plan",
+        mode: "plan",
+        operationId: crypto.randomUUID(),
+        conversationId: id,
+        model: { provider: "hosted", id: "Plan:\n1. Atlas lighthouse" },
+      })
+    )
+    const readPlan = async () =>
+      (await events(await owner.request("/stream?id=" + id)))
+        .flatMap((event) => (event.type === "snapshot" ? event.messages : []))
+        .flatMap((message) => message.parts)
+        .find((part) => part.type === "tool-PlanWrite")
+    const created = await readPlan()
+    expect(created).toMatchObject({ input: { pendingDecision: true } })
+    if (!created || !("toolCallId" in created) || !created.toolCallId)
+      throw new Error("Missing plan tool call")
+    const prefix = `plan-mode-decision-${id}-`
+    const assistantId = created.toolCallId.slice(prefix.length)
+
+    const stayed = await owner.request("/signal?id=" + id, "POST", {
+      kind: "question",
+      callId: created.toolCallId,
+      payload: JSON.stringify({ kind: "single", selectedIds: ["stay"] }),
+    })
+    expect(stayed.status).toBe(200)
+    await expect(stayed.json()).resolves.toEqual({ ok: true })
+    expect(await readPlan()).toMatchObject({
+      input: { pendingDecision: false },
+    })
+
+    const failed = await events(
+      await owner.request("/agent", "POST", {
+        prompt: "follow-up plan that fails",
+        mode: "plan",
+        operationId: crypto.randomUUID(),
+        conversationId: id,
+        model: { provider: "hosted", id: HOSTED_FAIL_MODEL_ID },
+      })
+    )
+    expect(failed.at(-1)).toMatchObject({
+      type: "snapshot",
+      isRunning: false,
+      planLabel: "Plan mode",
+      failure: expect.any(String),
+    })
+    // #submit must preserve assistantId across subsequent Plan turns so an
+    // answered plan cannot be reopened if the latest message stays assistantId.
+    expect(await owner.stub.storedPlanAssistantId(id)).toBe(assistantId)
+
+    await evictDurableObject(owner.stub)
+    expect(await owner.stub.storedPlanAssistantId(id)).toBe(assistantId)
+    expect(await readPlan()).toMatchObject({
+      input: { pendingDecision: false },
+    })
+    const session = (await (
+      await owner.request("/session?id=" + id)
+    ).json()) as {
+      messages: Array<{
+        role: string
+        parts: Array<{ type: string; input?: unknown }>
+      }>
+    }
+    // Pi Durable's afterFailedRun: "withdraw" withdraws queued inbox inputs,
+    // not the already-placed user entry of the failed run.
+    expect(session.messages.map((message) => message.role)).toEqual([
+      "user",
+      "assistant",
+      "user",
+    ])
+    expect(
+      session.messages
+        .flatMap((message) => message.parts)
+        .find((part) => part.type === "tool-PlanWrite")
+    ).toMatchObject({ input: { pendingDecision: false } })
+  })
+
+  it("marks all intermediate [DONE:n] steps complete across a multi-step executing turn", async () => {
+    const owner = chat("plan-multi-step-done")
+    expect(
+      (
+        await owner.request("/workspace/fs", "POST", {
+          op: "write",
+          path: "notes.txt",
+          content: "workspace notes",
+        })
+      ).status
+    ).toBe(200)
+    const id = await owner.create()
+    await events(
+      await owner.request("/agent", "POST", {
+        prompt: "plan two steps",
+        mode: "plan",
+        operationId: crypto.randomUUID(),
+        conversationId: id,
+        model: {
+          provider: "hosted",
+          id: "Plan:\n1. First step\n2. Second step",
+        },
+      })
+    )
+    const readPlan = async () =>
+      (await events(await owner.request("/stream?id=" + id)))
+        .flatMap((event) => (event.type === "snapshot" ? event.messages : []))
+        .flatMap((message) => message.parts)
+        .find((part) => part.type === "tool-PlanWrite")
+    const created = await readPlan()
+    if (!created || !("toolCallId" in created) || !created.toolCallId)
+      throw new Error("Missing plan tool call")
+
+    const executeDecision = await owner.request("/signal?id=" + id, "POST", {
+      kind: "question",
+      callId: created.toolCallId,
+      payload: JSON.stringify({ kind: "single", selectedIds: ["execute"] }),
+    })
+    expect(executeDecision.status).toBe(200)
+    await expect(executeDecision.json()).resolves.toMatchObject({
+      ok: true,
+      mode: "agent",
+      planAction: "execute",
+    })
+
+    const turn = await events(
+      await owner.request("/agent", "POST", {
+        prompt: "Execute the plan.",
+        mode: "agent",
+        planAction: "execute",
+        operationId: crypto.randomUUID(),
+        conversationId: id,
+        model: { provider: "hosted", id: HOSTED_MULTI_STEP_DONE_MODEL_ID },
+      })
+    )
+    expect(turn.at(-1)).toMatchObject({
+      type: "snapshot",
+      isRunning: false,
+      planLabel: null,
+    })
+
+    const completed = await readPlan()
+    expect(completed).toMatchObject({
+      input: {
+        pendingDecision: false,
+        executing: false,
+        completed: 2,
+        total: 2,
+        plan: {
+          status: "completed",
+          todos: [
+            { step: 1, completed: true },
+            { step: 2, completed: true },
+          ],
+        },
+      },
+    })
+  })
+
+  it("ignores a stale concurrent onChange for an already-answered assistantId", async () => {
+    const owner = chat("plan-stale-onchange")
+    const id = await owner.create()
+    await events(
+      await owner.request("/agent", "POST", {
+        prompt: "plan",
+        mode: "plan",
+        operationId: crypto.randomUUID(),
+        conversationId: id,
+        model: { provider: "hosted", id: "Plan:\n1. Atlas lighthouse" },
+      })
+    )
+    const readPlan = async () =>
+      (await events(await owner.request("/stream?id=" + id)))
+        .flatMap((event) => (event.type === "snapshot" ? event.messages : []))
+        .flatMap((message) => message.parts)
+        .find((part) => part.type === "tool-PlanWrite")
+    const created = await readPlan()
+    if (!created || !("toolCallId" in created) || !created.toolCallId)
+      throw new Error("Missing plan tool call")
+    const prefix = `plan-mode-decision-${id}-`
+    expect(created.toolCallId.startsWith(prefix)).toBe(true)
+    const assistantId = created.toolCallId.slice(prefix.length)
+
+    const stayed = await owner.request("/signal?id=" + id, "POST", {
+      kind: "question",
+      callId: created.toolCallId,
+      payload: JSON.stringify({ kind: "single", selectedIds: ["stay"] }),
+    })
+    expect(stayed.status).toBe(200)
+    await expect(stayed.json()).resolves.toEqual({ ok: true })
+
+    await owner.stub.replayPlanChange(
+      id,
+      {
+        enabled: true,
+        executing: false,
+        pendingDecision: true,
+        pendingDecisionToolCallId: created.toolCallId,
+        todos: [{ step: 1, text: "Atlas lighthouse", completed: false }],
+      },
+      assistantId
+    )
+    expect(await readPlan()).toMatchObject({
+      input: { pendingDecision: false },
+    })
+
+    // A genuinely new assistantId must still persist normally.
+    await owner.stub.replayPlanChange(
+      id,
+      {
+        enabled: true,
+        executing: false,
+        pendingDecision: true,
+        pendingDecisionToolCallId: `${prefix}assistant-next`,
+        todos: [{ step: 1, text: "Updated plan", completed: false }],
+      },
+      "assistant-next"
+    )
+    const readStoredPlan = async () =>
+      (
+        (await (await owner.request("/session?id=" + id)).json()) as {
+          messages: Array<{ parts: Array<{ type: string; input?: unknown }> }>
+        }
+      ).messages
+        .flatMap((message) => message.parts)
+        .find((part) => part.type === "tool-PlanWrite")
+    expect(await readStoredPlan()).toMatchObject({
+      input: {
+        pendingDecision: true,
+        plan: { todos: [{ step: 1, text: "Updated plan", completed: false }] },
+      },
+    })
+  })
+})
+
+describe("UserPiDurable lifecycle", () => {
   it("replays a first submission without a session ID in the original conversation", async () => {
     const owner = chat("implicit-replay")
     const operationId = crypto.randomUUID()

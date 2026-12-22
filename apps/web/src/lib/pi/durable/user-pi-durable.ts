@@ -56,6 +56,7 @@ import { hostedWorkspaceReader } from "./hosted-workspace-context"
 import { migratePiStorage } from "./migrate-pi-storage"
 import { bundledSeedTemplate } from "./seed-template-bundle"
 
+import type { PlanModeState } from "../plan-state"
 import type { McpServerSetting } from "../runtime/mcp-settings"
 import type { DoWorkspaceStore, WorkspaceFsRequest } from "./do-workspace-store"
 import type { DurableLoopSettings } from "./durable-loop-settings"
@@ -85,6 +86,8 @@ const deletedConversationsKey = "fleet-pi:deleted-conversations"
 const turnKey = "fleet-pi:active-turn"
 // The old unscoped record has no reliable owner. Never attach it to a conversation.
 const conversationPlanKey = (id: string) => "fleet-pi:plan-state:" + id
+
+type StoredPlanState = { assistantId?: string }
 
 type HostedBindings = {
   CODEMODE_SANDBOX?: { getByName: (name: string) => CodemodeRemote }
@@ -226,13 +229,25 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
     })
   }
 
-  #mutate(operation: () => Promise<Response>) {
+  #mutate<T>(operation: () => Promise<T>): Promise<T> {
     const next = this.#mutations.then(operation)
     this.#mutations = next.then(
       () => undefined,
       () => undefined
     )
     return next
+  }
+
+  protected persistPlanChange(
+    planKey: string,
+    state: PlanModeState,
+    assistantId: string
+  ) {
+    return this.#mutate(async () => {
+      const existing = await this.ctx.storage.get<StoredPlanState>(planKey)
+      if (existing?.assistantId === assistantId) return
+      await this.ctx.storage.put(planKey, { ...state, assistantId })
+    })
   }
 
   #workspaceStore() {
@@ -480,12 +495,16 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
     }
     const mode = body.mode ?? "agent"
     const planKey = conversationPlanKey(String(conversation.id))
+    const stored = await this.ctx.storage.get<StoredPlanState>(planKey)
     const planState = applyPlanModeSelection(
-      restorePlanState(await this.ctx.storage.get(planKey)),
+      restorePlanState(stored),
       mode,
       body.planAction
     )
-    await this.ctx.storage.put(planKey, planState)
+    await this.ctx.storage.put(planKey, {
+      ...planState,
+      assistantId: stored?.assistantId,
+    })
     const loop = durableLoopSettingsFromProject(project)
     const config: TurnConfiguration = {
       conversationId: String(conversation.id),
@@ -525,9 +544,10 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
       request.signal,
       runtime.diagnostics,
       {
+        assistantId: stored?.assistantId,
         state: planState,
         onChange: (state, assistantId) =>
-          this.ctx.storage.put(planKey, { ...state, assistantId }),
+          this.persistPlanChange(planKey, state, assistantId),
       }
     )
   }
@@ -564,7 +584,7 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
     const session = this.#harness.session(String(conversation.id))
     const saved = await this.ctx.storage.get<TurnConfiguration>(turnKey)
     const planKey = conversationPlanKey(String(conversation.id))
-    const stored = await this.ctx.storage.get<{ assistantId?: string }>(planKey)
+    const stored = await this.ctx.storage.get<StoredPlanState>(planKey)
     const planState = restorePlanState(stored)
     return hostedChatStream(
       session,
@@ -577,7 +597,7 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
         assistantId: stored?.assistantId,
         state: planState,
         onChange: (state, assistantId) =>
-          this.ctx.storage.put(planKey, { ...state, assistantId }),
+          this.persistPlanChange(planKey, state, assistantId),
       }
     )
   }
@@ -618,9 +638,7 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
     }
     if (body.kind === "question" && isPlanDecisionToolCall(body.callId)) {
       const planKey = conversationPlanKey(String(conversation.id))
-      const stored = await this.ctx.storage.get<{ assistantId?: string }>(
-        planKey
-      )
+      const stored = await this.ctx.storage.get<StoredPlanState>(planKey)
       const current = restorePlanState(stored)
       if (
         !current.pendingDecision ||

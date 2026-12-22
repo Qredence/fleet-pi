@@ -61,6 +61,26 @@ function modelReplyMessage(modelId = "hosted") {
 export const HOSTED_HOLD_MODEL_ID = "hosted-hold"
 export const HOSTED_DELAY_MODEL_ID = "hosted-delay"
 export const HOSTED_DEFERRED_MODEL_ID = "hosted-deferred"
+export const HOSTED_FAIL_MODEL_ID = "hosted-fail"
+export const HOSTED_MULTI_STEP_DONE_MODEL_ID = "hosted-multi-step-done"
+
+function toolResultsAfterLastUser(context: unknown): number {
+  const messages =
+    context &&
+    typeof context === "object" &&
+    "messages" in context &&
+    Array.isArray(context.messages)
+      ? context.messages
+      : []
+  let count = 0
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const entry = messages[index]
+    if (!entry || typeof entry !== "object" || !("role" in entry)) continue
+    if (entry.role === "user") break
+    if (entry.role === "toolResult") count += 1
+  }
+  return count
+}
 
 function untilAborted(signal: AbortSignal | undefined): Promise<void> {
   return new Promise((resolve) => {
@@ -80,10 +100,68 @@ export const hostedModels = {
   },
   streamSimple(
     model?: { id?: string },
-    _context?: unknown,
+    context?: unknown,
     options?: { signal?: AbortSignal }
   ) {
     const message = modelReplyMessage(model?.id)
+    if (model?.id === HOSTED_FAIL_MODEL_ID) {
+      return {
+        async *[Symbol.asyncIterator]() {},
+        result: () =>
+          Promise.resolve({
+            ...message,
+            content: [],
+            stopReason: "error" as const,
+            errorMessage: "fixture failure",
+          }),
+      }
+    }
+    if (model?.id === HOSTED_MULTI_STEP_DONE_MODEL_ID) {
+      const step = toolResultsAfterLastUser(context)
+      const reply =
+        step === 0
+          ? {
+              ...message,
+              content: [
+                { type: "text" as const, text: "Finished step 1 [DONE:1]" },
+                {
+                  type: "toolCall" as const,
+                  id: "call-done-1",
+                  name: "read",
+                  arguments: { path: "notes.txt" },
+                },
+              ],
+              stopReason: "toolUse" as const,
+            }
+          : step === 1
+            ? {
+                ...message,
+                content: [
+                  { type: "text" as const, text: "Finished step 2 [DONE:2]" },
+                  {
+                    type: "toolCall" as const,
+                    id: "call-done-2",
+                    name: "read",
+                    arguments: { path: "notes.txt" },
+                  },
+                ],
+                stopReason: "toolUse" as const,
+              }
+            : {
+                ...message,
+                content: [
+                  {
+                    type: "text" as const,
+                    text: "Summary: all planned work is complete.",
+                  },
+                ],
+                stopReason: "stop" as const,
+              }
+      return {
+        async *[Symbol.asyncIterator]() {},
+        result: () => Promise.resolve(reply),
+      }
+    }
     if (model?.id === HOSTED_DEFERRED_MODEL_ID) {
       return {
         async *[Symbol.asyncIterator]() {},

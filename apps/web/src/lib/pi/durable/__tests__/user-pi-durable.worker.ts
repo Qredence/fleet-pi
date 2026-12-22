@@ -10,6 +10,7 @@ import {
   hostedModels,
 } from "./hosted-fixtures"
 
+import type { PlanModeState } from "../../plan-state"
 import type { HostedSandboxPort } from "../hosted-sandbox-env"
 import type { Models } from "@earendil-works/pi-ai"
 import type { ChatModelSelection } from "@workspace/pi-protocol/chat-protocol"
@@ -149,5 +150,23 @@ export class UserPiDurable extends HostedUserPiDurable {
         .exec("SELECT id FROM pi_submissions WHERE status = 'done'")
         .toArray().length > 0
     )
+  }
+
+  replayPlanChange(
+    conversationId: string,
+    state: PlanModeState,
+    assistantId: string
+  ) {
+    return this.persistPlanChange(
+      "fleet-pi:plan-state:" + conversationId,
+      state,
+      assistantId
+    )
+  }
+
+  storedPlanAssistantId(conversationId: string) {
+    return this.ctx.storage
+      .get<{ assistantId?: string }>("fleet-pi:plan-state:" + conversationId)
+      .then((stored) => stored?.assistantId)
   }
 }

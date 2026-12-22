@@ -176,21 +176,52 @@ export async function hostedChatStream(
       : undefined
     // Only committed replies have stable ids. Replaying a snapshot must not reopen an answered plan.
     if (plan && !live?.run && !draft) {
-      const last = latestMessages.at(-1)
-      if (last?.role === "assistant" && last.id !== plan.assistantId) {
-        const text = last.parts
-          .flatMap((part) => (part.type === "text" ? [part.text] : []))
-          .join("\n\n")
-        const result = plan.state.enabled
-          ? updatePlanStateFromAssistantText(plan.state, text)
-          : updatePlanExecutionProgress(plan.state, text)
-        if (result.changed) {
-          plan.assistantId = last.id
-          plan.state = bindPendingPlanDecisionToolCallId(
-            result.state,
-            session.id + "-" + last.id
+      if (plan.state.enabled) {
+        const last = latestMessages.at(-1)
+        if (last?.role === "assistant" && last.id !== plan.assistantId) {
+          const result = updatePlanStateFromAssistantText(
+            plan.state,
+            assistantMessageText(last)
           )
-          await plan.onChange(plan.state, last.id)
+          if (result.changed) {
+            plan.assistantId = last.id
+            plan.state = bindPendingPlanDecisionToolCallId(
+              result.state,
+              session.id + "-" + last.id
+            )
+            await plan.onChange(plan.state, last.id)
+          }
+        }
+      } else if (plan.state.executing) {
+        const previousIndex = plan.assistantId
+          ? latestMessages.findIndex(
+              (message) => message.id === plan.assistantId
+            )
+          : -1
+        const startIndex = previousIndex === -1 ? 0 : previousIndex + 1
+        let nextState = plan.state
+        let changed = false
+        let lastScanned: (typeof latestMessages)[number] | undefined
+        for (
+          let index = startIndex;
+          index < latestMessages.length;
+          index += 1
+        ) {
+          const message = latestMessages[index]
+          if (message.role !== "assistant") continue
+          lastScanned = message
+          const text = assistantMessageText(message)
+          if (!text) continue
+          const result = updatePlanExecutionProgress(nextState, text)
+          if (result.changed) {
+            nextState = result.state
+            changed = true
+          }
+        }
+        if (changed && lastScanned) {
+          plan.state = nextState
+          plan.assistantId = lastScanned.id
+          await plan.onChange(plan.state, lastScanned.id)
         }
       }
     }
@@ -274,4 +305,12 @@ export async function hostedChatStream(
       "X-Content-Type-Options": "nosniff",
     },
   })
+}
+
+function assistantMessageText(
+  message: ReturnType<typeof messagesFromEntries>[number]
+) {
+  return message.parts
+    .flatMap((part) => (part.type === "text" ? [part.text] : []))
+    .join("\n\n")
 }

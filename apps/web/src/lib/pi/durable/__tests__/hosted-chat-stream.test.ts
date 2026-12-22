@@ -1,0 +1,336 @@
+import { describe, expect, it, vi } from "vitest"
+
+import { createEmptyPlanState } from "../../plan-state"
+import { hostedChatStream } from "../hosted-chat-stream"
+
+import type { PlanModeState } from "../../plan-state"
+import type {
+  Conversation,
+  ConversationView,
+  EntryRecord,
+} from "@earendil-works/pi-durable"
+import type { ChatStreamEvent } from "@workspace/pi-protocol/chat-protocol"
+import type { PiSession } from "agents/harness/pi"
+
+function entry(
+  id: number,
+  role: "user" | "assistant",
+  content: unknown
+): EntryRecord {
+  return {
+    id,
+    conversationId: 1,
+    kind: role === "user" ? "pi.user" : "pi.assistant",
+    model: [{ role, content, timestamp: id * 1000 }],
+  } as unknown as EntryRecord
+}
+
+function createFakeStreamTarget(
+  initialEntries: Array<EntryRecord>,
+  views?: Array<ConversationView>
+) {
+  const firstView: ConversationView =
+    views?.[0] ??
+    ({
+      conversation: { id: 1 },
+      entries: initialEntries,
+      docs: {},
+    } as unknown as ConversationView)
+  const watch = {
+    value: firstView,
+    start(
+      callback: (call: {
+        kind: "value"
+        value: ConversationView
+      }) => Promise<void>
+    ) {
+      if (!views || views.length <= 1) return
+      void (async () => {
+        for (const view of views.slice(1)) {
+          await callback({ kind: "value", value: view })
+        }
+      })()
+    },
+    stop: vi.fn(() => Promise.resolve()),
+    closed: new Promise<never>(() => undefined),
+  }
+  const session = {
+    id: "7",
+    watch: vi.fn(() => Promise.resolve(watch)),
+  } as unknown as PiSession
+  const conversation = {
+    entries: vi.fn(() => Promise.resolve({ items: [], next: undefined })),
+  } as unknown as Conversation
+  return { session, conversation }
+}
+
+async function readEvents(response: Response) {
+  const body = await response.text()
+  return body
+    .trim()
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as ChatStreamEvent)
+}
+
+describe("hostedChatStream plan state handling", () => {
+  it("scans all assistant messages after assistantId during execution, skipping empty ones", async () => {
+    const entries = [
+      entry(1, "user", "Plan two steps"),
+      entry(2, "assistant", "Plan:\n1. First step\n2. Second step"),
+      entry(3, "user", "Execute"),
+      entry(4, "assistant", "Step one complete [DONE:1]"),
+      entry(5, "assistant", [
+        {
+          type: "toolCall",
+          id: "t1",
+          name: "read",
+          arguments: { path: "a.md" },
+        },
+      ]),
+      entry(6, "assistant", "Step two complete [DONE:2]"),
+      entry(7, "assistant", "All work summarized with no marker."),
+    ]
+    const { session, conversation } = createFakeStreamTarget(entries)
+    const onChange = vi.fn(() => Promise.resolve())
+    const planState: PlanModeState = {
+      enabled: false,
+      executing: true,
+      todos: [
+        { step: 1, text: "First step", completed: false },
+        { step: 2, text: "Second step", completed: false },
+      ],
+      pendingDecision: false,
+    }
+
+    const snapshots = await readEvents(
+      await hostedChatStream(
+        session,
+        conversation,
+        new AbortController().signal,
+        [],
+        { state: planState, assistantId: "assistant-2", onChange }
+      )
+    )
+
+    expect(onChange).toHaveBeenCalledTimes(1)
+    expect(onChange).toHaveBeenCalledWith(
+      {
+        enabled: false,
+        executing: false,
+        todos: [
+          { step: 1, text: "First step", completed: true },
+          { step: 2, text: "Second step", completed: true },
+        ],
+        pendingDecision: false,
+      },
+      "assistant-7"
+    )
+    expect(snapshots.at(-1)).toMatchObject({
+      type: "snapshot",
+      isRunning: false,
+      planLabel: null,
+    })
+  })
+
+  it("scans from index 0 when executing and assistantId is not in latestMessages", async () => {
+    const entries = [
+      entry(10, "assistant", "Done one [DONE:1]"),
+      entry(11, "assistant", "Summary without marker"),
+    ]
+    const { session, conversation } = createFakeStreamTarget(entries)
+    const onChange = vi.fn(() => Promise.resolve())
+    const planState: PlanModeState = {
+      enabled: false,
+      executing: true,
+      todos: [
+        { step: 1, text: "First step", completed: false },
+        { step: 2, text: "Second step", completed: false },
+      ],
+      pendingDecision: false,
+    }
+
+    await readEvents(
+      await hostedChatStream(
+        session,
+        conversation,
+        new AbortController().signal,
+        [],
+        { state: planState, assistantId: "assistant-missing", onChange }
+      )
+    )
+
+    expect(onChange).toHaveBeenCalledTimes(1)
+    expect(onChange).toHaveBeenCalledWith(
+      {
+        enabled: false,
+        executing: true,
+        todos: [
+          { step: 1, text: "First step", completed: true },
+          { step: 2, text: "Second step", completed: false },
+        ],
+        pendingDecision: false,
+      },
+      "assistant-11"
+    )
+  })
+
+  it("keeps assistantId in memory even when onChange returns early for an already-recorded plan", async () => {
+    const planEntries = [
+      entry(1, "user", "Plan"),
+      entry(2, "assistant", "Plan:\n1. First step"),
+    ]
+    const { session, conversation } = createFakeStreamTarget(planEntries, [
+      {
+        entries: planEntries,
+        docs: { "pi.live": { run: undefined } },
+      } as unknown as ConversationView,
+    ])
+    // Even if onChange does not write (because storage already holds assistant-2),
+    // the second idle snapshot in the same stream must not call onChange again.
+    const onChange = vi.fn<
+      (state: PlanModeState, assistantId: string) => Promise<void>
+    >(() => Promise.resolve())
+    const plan = {
+      state: { ...createEmptyPlanState(), enabled: true },
+      assistantId: undefined as string | undefined,
+      onChange,
+    }
+
+    await readEvents(
+      await hostedChatStream(
+        session,
+        conversation,
+        new AbortController().signal,
+        [],
+        plan
+      )
+    )
+    expect(plan.assistantId).toBe("assistant-2")
+    expect(onChange).toHaveBeenCalledTimes(1)
+    expect(onChange.mock.calls[0]?.[1]).toBe("assistant-2")
+
+    await readEvents(
+      await hostedChatStream(
+        session,
+        conversation,
+        new AbortController().signal,
+        [],
+        plan
+      )
+    )
+    expect(onChange).toHaveBeenCalledTimes(1)
+  })
+
+  it("does not mutate plan state while a run is active or a draft is present", async () => {
+    const planEntries = [
+      entry(1, "user", "Plan"),
+      entry(2, "assistant", "Plan:\n1. First step"),
+    ]
+    const watch = {
+      value: {
+        entries: planEntries,
+        docs: { "pi.live": { run: { id: 1 } } },
+      } as unknown as ConversationView,
+      start(
+        callback: (call: {
+          kind: "value"
+          value: ConversationView
+        }) => Promise<void>
+      ) {
+        void callback({
+          kind: "value",
+          value: {
+            entries: planEntries,
+            docs: {
+              "pi.live": {
+                run: { id: 1 },
+                generation: {
+                  message: {
+                    role: "assistant",
+                    content: [{ type: "text", text: "Plan:\n1. Draft step" }],
+                  },
+                },
+              },
+            },
+          } as unknown as ConversationView,
+        }).then(() =>
+          callback({
+            kind: "value",
+            value: {
+              entries: planEntries,
+              docs: {},
+            } as unknown as ConversationView,
+          })
+        )
+      },
+      stop: vi.fn(() => Promise.resolve()),
+      closed: new Promise<never>(() => undefined),
+    }
+    const session = {
+      id: "7",
+      watch: vi.fn(() => Promise.resolve(watch)),
+    } as unknown as PiSession
+    const conversation = {
+      entries: vi.fn(() => Promise.resolve({ items: [], next: undefined })),
+    } as unknown as Conversation
+    const onChange = vi.fn<
+      (state: PlanModeState, assistantId: string) => Promise<void>
+    >(() => Promise.resolve())
+
+    await readEvents(
+      await hostedChatStream(
+        session,
+        conversation,
+        new AbortController().signal,
+        [],
+        {
+          state: { ...createEmptyPlanState(), enabled: true },
+          assistantId: undefined,
+          onChange,
+        }
+      )
+    )
+    expect(onChange).toHaveBeenCalledTimes(1)
+    expect(onChange.mock.calls[0]?.[1]).toBe("assistant-2")
+    expect(onChange.mock.calls[0]?.[0]).toMatchObject({
+      pendingDecision: true,
+      pendingDecisionToolCallId: "plan-mode-decision-7-assistant-2",
+      todos: [{ step: 1, text: "First step", completed: false }],
+    })
+
+    // Also guard against a snapshot that carries a draft without live.run.
+    const draftOnly = createFakeStreamTarget(planEntries, [
+      {
+        entries: planEntries,
+        docs: {
+          "pi.live": {
+            generation: {
+              message: {
+                role: "assistant",
+                content: [{ type: "text", text: "Plan:\n1. Draft step" }],
+              },
+            },
+          },
+        },
+      } as unknown as ConversationView,
+    ])
+    const draftOnChange = vi.fn<
+      (state: PlanModeState, assistantId: string) => Promise<void>
+    >(() => Promise.resolve())
+    await readEvents(
+      await hostedChatStream(
+        draftOnly.session,
+        draftOnly.conversation,
+        new AbortController().signal,
+        [],
+        {
+          state: { ...createEmptyPlanState(), enabled: true },
+          assistantId: undefined,
+          onChange: draftOnChange,
+        }
+      )
+    )
+    expect(draftOnChange).not.toHaveBeenCalled()
+  })
+})
