@@ -86,10 +86,6 @@ class BoundedSessionMap<V> extends Map<string, V> {
 
 const chatModes = new BoundedSessionMap<ChatMode>(1000)
 
-export function isSafeCommand(command: string) {
-  return evaluatePlanCommand(command).allowed
-}
-
 export function createPlanModeExtension() {
   return (pi: ExtensionAPI) => {
     registerPlanQuestionnaireTool(pi)
@@ -193,6 +189,41 @@ export function applyPlanMode(
 
 export function getChatMode(runtime: AgentSessionRuntime): ChatMode {
   return getChatModeBySessionId(runtime.session.sessionId)
+}
+
+export type PlanModeSessionSnapshot = {
+  mode: ChatMode | undefined
+  planState: PlanModeState | undefined
+}
+
+export function snapshotPlanModeSession(
+  sessionId: string
+): PlanModeSessionSnapshot {
+  const planState = planStates.get(sessionId)
+  return {
+    mode: chatModes.get(sessionId),
+    planState: planState
+      ? {
+          ...planState,
+          todos: planState.todos.map((todo) => ({ ...todo })),
+        }
+      : undefined,
+  }
+}
+
+export function restorePlanModeSession(
+  sessionId: string,
+  snapshot: PlanModeSessionSnapshot
+) {
+  if (snapshot.mode === undefined) chatModes.delete(sessionId)
+  else chatModes.set(sessionId, snapshot.mode)
+
+  if (snapshot.planState === undefined) planStates.delete(sessionId)
+  else
+    planStates.set(sessionId, {
+      ...snapshot.planState,
+      todos: snapshot.planState.todos.map((todo) => ({ ...todo })),
+    })
 }
 
 export function clearPlanModeSession(sessionId: string) {

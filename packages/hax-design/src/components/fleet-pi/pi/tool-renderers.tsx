@@ -186,7 +186,10 @@ function RuntimeToolCard({
         : "Ready"
 
   return (
-    <div className={`rounded-[12px] border px-3 py-2.5 shadow-sm ${tone}`}>
+    <div
+      data-slot="runtime-tool-card"
+      className={`rounded-[12px] border px-3 py-2.5 shadow-sm ${tone}`}
+    >
       <div className="flex items-start gap-2">
         <span className="mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-foreground/6">
           <Icon className="size-4" />

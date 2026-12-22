@@ -20,7 +20,6 @@ import {
 } from "@workspace/pi-protocol/provider-catalog"
 
 import {
-  allocateLocalInstanceId,
   createLocalProviderInstance,
   getLocalProviderInstance,
   listLocalProviderInstances,
@@ -340,44 +339,30 @@ describe("local provider instance store", () => {
   })
 })
 
-describe("allocateLocalInstanceId", () => {
-  it("allocates the base custom id from the display name", async () => {
-    expect(
-      await allocateLocalInstanceId(
-        undefined,
-        "My Endpoint",
-        toCustomProviderId
-      )
-    ).toBe(`${CUSTOM_PROVIDER_ID_PREFIX}my-endpoint`)
-  })
-
-  it("allocates an occ-namespaced id via the occ toId", async () => {
-    expect(
-      await allocateLocalInstanceId(undefined, "My Endpoint", toOccInstanceId)
-    ).toBe(`${OCC_INSTANCE_ID_PREFIX}my-endpoint`)
-  })
-
-  it("appends -2, -3 on collisions with existing instances", async () => {
-    await upsertLocalProviderInstance(undefined, sampleInstance, "sk-test")
-
-    expect(
-      await allocateLocalInstanceId(
-        undefined,
-        "My Endpoint",
-        toCustomProviderId
-      )
-    ).toBe(`${CUSTOM_PROVIDER_ID_PREFIX}my-endpoint-2`)
-    await upsertLocalProviderInstance(
+describe("atomic provider id allocation", () => {
+  it("uses the OCC namespace", async () => {
+    const id = await createLocalProviderInstance(
       undefined,
-      { ...sampleInstance, id: `${CUSTOM_PROVIDER_ID_PREFIX}my-endpoint-2` },
-      "sk-2"
+      sampleInstance,
+      toOccInstanceId,
+      "sk-test"
     )
-    expect(
-      await allocateLocalInstanceId(
+    expect(id).toBe(`${OCC_INSTANCE_ID_PREFIX}my-endpoint`)
+    expect(await loadLocalProviderInstanceApiKey(undefined, id)).toBe("sk-test")
+  })
+  it("appends -2 and -3 without replacing existing instances", async () => {
+    await upsertLocalProviderInstance(undefined, sampleInstance, "sk-test")
+    for (const suffix of [2, 3]) {
+      const id = await createLocalProviderInstance(
         undefined,
-        "My Endpoint",
-        toCustomProviderId
+        sampleInstance,
+        toCustomProviderId,
+        "sk-" + suffix
       )
-    ).toBe(`${CUSTOM_PROVIDER_ID_PREFIX}my-endpoint-3`)
+      expect(id).toBe(`${CUSTOM_PROVIDER_ID_PREFIX}my-endpoint-${suffix}`)
+    }
+    expect(
+      await loadLocalProviderInstanceApiKey(undefined, sampleInstance.id)
+    ).toBe("sk-test")
   })
 })

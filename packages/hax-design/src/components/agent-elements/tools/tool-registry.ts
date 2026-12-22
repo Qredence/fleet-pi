@@ -146,7 +146,7 @@ export const toolRegistry: Record<string, ToolMeta> = {
       return isPending ? "Reading" : "Read"
     },
     subtitle: (part) => {
-      const filePath = part.input?.file_path || ""
+      const filePath = part.input?.file_path || part.input?.path || ""
       if (!filePath) return ""
       return filePath.split("/").pop() || ""
     },
@@ -155,7 +155,7 @@ export const toolRegistry: Record<string, ToolMeta> = {
   "tool-Edit": {
     icon: FileCode2,
     title: (part) => {
-      const filePath = part.input?.file_path || ""
+      const filePath = part.input?.file_path || part.input?.path || ""
       if (!filePath) return "Edit"
       return filePath.split("/").pop() || "Edit"
     },
@@ -181,7 +181,7 @@ export const toolRegistry: Record<string, ToolMeta> = {
     icon: FilePlus,
     title: () => "Create",
     subtitle: (part) => {
-      const filePath = part.input?.file_path || ""
+      const filePath = part.input?.file_path || part.input?.path || ""
       if (!filePath) return ""
       return filePath.split("/").pop() || ""
     },

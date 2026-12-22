@@ -14,7 +14,6 @@ export async function loadChatCommands(
 ) {
   const services = await createSessionServices(context, undefined, {
     userId: options?.userId,
-    projectRoot: context.projectRoot,
   })
   const diagnostics: Array<string> = []
   const commands = new Map<string, ChatSlashCommandInfo>()

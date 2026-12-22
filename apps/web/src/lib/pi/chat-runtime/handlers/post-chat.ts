@@ -9,6 +9,8 @@ import { streamHostedAgentTurn } from "@/lib/pi/durable/hosted-agent-turn"
 import { sanitizePii } from "@/lib/pii/sanitizer"
 import { ChatRequestSchema } from "@workspace/pi-protocol/chat-protocol.zod"
 
+import { encodeEvent, getErrorMessage } from "../stream"
+
 import type {
   ChatRequest,
   ChatStreamEvent,
@@ -148,17 +150,6 @@ export async function postChatHandler(request: Request) {
       )
     }
   })
-}
-
-function getErrorMessage(error: unknown) {
-  if (error instanceof Error) return error.message
-  return String(error)
-}
-
-const encoder = new TextEncoder()
-
-function encodeEvent(event: unknown) {
-  return encoder.encode(`${JSON.stringify(event)}\n`)
 }
 
 function streamEvents(events: Array<ChatStreamEvent>) {
