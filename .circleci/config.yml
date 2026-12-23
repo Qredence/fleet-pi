@@ -308,7 +308,7 @@ jobs:
             cd apps/web
             pnpm exec cf deploy --dry-run --prebuilt
             pnpm exec vitest run --config vitest.workers.config.ts
-            pnpm exec wrangler deploy --dry-run --config wrangler.codemode.jsonc --env ""
+            pnpm exec wrangler deploy --dry-run --config codemode/wrangler.jsonc --env ""
           environment:
             CF_SEND_TELEMETRY: "false"
       - run:
@@ -432,11 +432,12 @@ jobs:
             VITE_NEON_AUTH_URL: ${VITE_NEON_AUTH_URL}
       - run:
           name: Deploy to Cloudflare
-          # Run from apps/web so `wrangler.codemode.jsonc` and
-          # `.cloudflare/output/v1/` are resolved in the web package directory.
+          # Run from apps/web so `codemode/wrangler.jsonc` keeps Wrangler's
+          # `.cloudflare/output` check in `apps/web/codemode/`, separate from
+          # `apps/web/.cloudflare/output/v1/` used by `cf deploy`.
           command: |
             cd apps/web
-            pnpm exec wrangler deploy --config wrangler.codemode.jsonc --env "" --message "${CIRCLE_SHA1:0:7}"
+            pnpm exec wrangler deploy --config codemode/wrangler.jsonc --env "" --message "${CIRCLE_SHA1:0:7}"
             pnpm exec cf deploy --prebuilt --tag pi-storage-v3 --message "${CIRCLE_SHA1:0:7}"
           environment:
             CF_SEND_TELEMETRY: "false"
