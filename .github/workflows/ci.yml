@@ -543,7 +543,7 @@ jobs:
 
       - name: Build Code Mode Worker
         working-directory: apps/web
-        run: pnpm exec wrangler deploy --dry-run --config wrangler.codemode.jsonc --env ""
+        run: pnpm exec wrangler deploy --dry-run --config codemode/wrangler.jsonc --env ""
 
       - name: Verify deployment readiness (env-only)
         run: pnpm verify-deployment-readiness

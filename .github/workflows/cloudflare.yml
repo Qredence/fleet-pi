@@ -130,9 +130,9 @@ jobs:
           set -euo pipefail
           name="fleet-pi-codemode-pr-${{ github.event.pull_request.number }}"
           sed "s/\"name\": \"fleet-pi-codemode-preview\"/\"name\": \"${name}\"/" \
-            wrangler.codemode.jsonc > wrangler.codemode.preview.jsonc
+            codemode/wrangler.jsonc > codemode/wrangler.preview.jsonc
           pnpm exec wrangler deploy \
-            --config wrangler.codemode.preview.jsonc \
+            --config codemode/wrangler.preview.jsonc \
             --env preview
 
       - name: Deploy Cloudflare preview
