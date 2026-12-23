@@ -126,8 +126,9 @@ describe("Fleet Pi identity prompt section", () => {
     expect(systemPrompt).toContain(
       `<fleet_pi>\n${FLEET_PI_IDENTITY}\n</fleet_pi>`
     )
-    // Pi's own tool list and rules are still present.
+    // Pi's own tool list, model section, and rules are still present.
     expect(systemPrompt).toMatch(/<tools>[\s\S]*- read:[\s\S]*- bash:/)
+    expect(systemPrompt).toMatch(/<model>[\s\S]*faux[\s\S]*<\/model>/)
     expect(systemPrompt).toMatch(/<rules>[\s\S]*Be concise in your responses/)
   })
 

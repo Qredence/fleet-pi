@@ -74,6 +74,15 @@ async function withMcpClient<T>(
   }
 }
 
+function hostedMcpNamespaceName(serverName: string) {
+  return (
+    serverName
+      .replace(/[^a-zA-Z0-9_-]+/g, "_")
+      .replace(/^_+|_+$/g, "")
+      .slice(0, 47) || "mcp"
+  )
+}
+
 function hostedMcpToolName(server: McpServerSetting, tool: string) {
   const prefix = (server.name + "_" + tool)
     .replace(/[^a-zA-Z0-9_]+/g, "_")
@@ -97,11 +106,16 @@ export async function discoverHostedMcpTools(
           undefined,
           (client, signal) => client.listTools(undefined, { signal })
         )
+        const namespaceName = hostedMcpNamespaceName(server.name)
         return {
           tools: tools.map((tool): ToolRegistration =>
             defineTool({
               name: hostedMcpToolName(server, tool.name),
               description: tool.description ?? server.name + " " + tool.name,
+              namespace: {
+                name: namespaceName,
+                description: `Tools from the ${namespaceName} MCP server.`,
+              },
               parameters: unsafe<Record<string, unknown>>(tool.inputSchema),
               // A remote tool can have effects even when its description says read-only.
               replay: "unsafe",
