@@ -121,11 +121,12 @@ describe("Daytona client", () => {
     })
   })
 
-  it("passes resource overrides when using the default Daytona image", async () => {
-    const calls: Array<unknown> = []
+  it("passes resource overrides in MiB without deprecated GiB fields", async () => {
+    const calls: Array<{ image: unknown; options: Record<string, unknown> }> =
+      []
     const sandbox = { id: "sandbox-1" } as Sandbox
     const client = {
-      create: (image: unknown, options: unknown) => {
+      create: (image: unknown, options: Record<string, unknown>) => {
         calls.push({ image, options })
         return Promise.resolve(sandbox)
       },
@@ -143,10 +144,34 @@ describe("Daytona client", () => {
       options: expect.objectContaining({
         resources: {
           cpu: 2,
-          memory: 4,
-          disk: 8,
+          memoryMib: 4096,
+          diskMib: 8192,
         },
       }),
+    })
+    expect(calls[0]?.options.resources).not.toHaveProperty("memory")
+    expect(calls[0]?.options.resources).not.toHaveProperty("disk")
+
+    await createSandbox(client, {
+      name: "fleet-pi-default",
+    })
+
+    expect(calls[1]?.options.resources).toEqual({
+      cpu: 1,
+      memoryMib: 1024,
+      diskMib: 3072,
+    })
+
+    await createSandbox(client, {
+      name: "fleet-pi-fractional",
+      memory: 0.5,
+      disk: 1.5,
+    })
+
+    expect(calls[2]?.options.resources).toEqual({
+      cpu: 1,
+      memoryMib: 512,
+      diskMib: 1536,
     })
   })
 })
