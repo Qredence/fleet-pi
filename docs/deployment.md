@@ -64,7 +64,7 @@ Optional: `DAYTONA_WEBHOOK_SECRET`, `FLEET_PI_REPOSITORY_URL`
 The web app (UI, Neon-managed auth proxy, chat API, session list) runs as the
 Worker `fleet-pi-web` via `@cloudflare/vite-plugin` v2 and `nodejs_compat`.
 The separate `fleet-pi-codemode` Worker stays on
-`apps/web/wrangler.codemode.jsonc` and deploys with Wrangler.
+`apps/web/codemode/wrangler.jsonc` and deploys with Wrangler.
 
 - Build: `pnpm --filter web build:cloudflare` (sets `FLEET_PI_TARGET=cloudflare`,
   which enables the Cloudflare plugin in `vite.config.ts` and writes Build
