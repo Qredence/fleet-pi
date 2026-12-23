@@ -48,7 +48,7 @@
     "@workspace/hax-design": "workspace:*",
     "@workspace/pi-protocol": "workspace:*",
     "agents": "0.35.0",
-    "better-auth": "^1.7.29",
+    "better-auth": "^1.7.31",
     "better-sqlite3": "^13.2.0",
     "dotenv": "^18.0.10",
     "opossum": "^10.0.0",
