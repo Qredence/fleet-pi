@@ -9,15 +9,15 @@ export const openUIPromptSpec = {
       "description": "The root container for the generated UI. Must be used as the top-level component."
     },
     "Stack": {
-      "signature": "Stack(children?: any, direction?: \"row\" | \"column\", gap?: \"sm\" | \"md\" | \"lg\" | \"xl\")",
+      "signature": "Stack(children?: any, direction?: \"row\" | \"column\" = \"column\", gap?: \"sm\" | \"md\" | \"lg\" | \"xl\" = \"md\")",
       "description": "A flexbox layout component for stacking children vertically or horizontally."
     },
     "Grid": {
-      "signature": "Grid(children?: any, cols?: number, gap?: \"sm\" | \"md\" | \"lg\" | \"xl\")",
+      "signature": "Grid(children?: any, cols?: number = 2, gap?: \"sm\" | \"md\" | \"lg\" | \"xl\" = \"md\")",
       "description": "A CSS grid layout component."
     },
     "Group": {
-      "signature": "Group(children?: any, gap?: \"sm\" | \"md\" | \"lg\" | \"xl\")",
+      "signature": "Group(children?: any, gap?: \"sm\" | \"md\" | \"lg\" | \"xl\" = \"md\")",
       "description": "A wrapping horizontal group for badges, buttons, or short items."
     },
     "Divider": {
@@ -25,31 +25,31 @@ export const openUIPromptSpec = {
       "description": "Horizontal divider with an optional label."
     },
     "Heading": {
-      "signature": "Heading(text: string, level?: number)",
+      "signature": "Heading(text: string, level?: number = 3)",
       "description": "Section heading text."
     },
     "Text": {
-      "signature": "Text(text: string, tone?: \"default\" | \"muted\" | \"success\" | \"warning\" | \"danger\", size?: \"sm\" | \"md\" | \"lg\")",
+      "signature": "Text(text: string, tone?: \"default\" | \"muted\" | \"success\" | \"warning\" | \"danger\" = \"default\", size?: \"sm\" | \"md\" | \"lg\" = \"md\")",
       "description": "Short body text for cards, captions, and summaries."
     },
     "Button": {
-      "signature": "Button(label: string, action?: ActionExpression, variant?: \"default\" | \"destructive\" | \"outline\" | \"secondary\" | \"ghost\" | \"link\")",
+      "signature": "Button(label: string, action?: ActionExpression, variant?: \"default\" | \"destructive\" | \"outline\" | \"secondary\" | \"ghost\" | \"link\" = \"default\")",
       "description": "A button that triggers interactive actions or conversational updates."
     },
     "Input": {
-      "signature": "Input(name: string, value: $binding<string>, placeholder?: string, type?: \"text\" | \"email\" | \"number\" | \"password\" | \"search\", disabled?: boolean)",
+      "signature": "Input(name: string, value: $binding<string>, placeholder?: string, type?: \"text\" | \"email\" | \"number\" | \"password\" | \"search\", disabled?: boolean = false)",
       "description": "An interactive, state-bound text input."
     },
     "Card": {
-      "signature": "Card(title: string, content?: any, tone?: \"default\" | \"info\" | \"success\" | \"warning\" | \"danger\", width?: \"compact\" | \"normal\" | \"wide\" | \"full\")",
+      "signature": "Card(title: string, content?: any, tone?: \"default\" | \"info\" | \"success\" | \"warning\" | \"danger\" = \"default\", width?: \"compact\" | \"normal\" | \"wide\" | \"full\" = \"normal\")",
       "description": "A chat-sized card container for structured information."
     },
     "Badge": {
-      "signature": "Badge(label: string, tone?: \"default\" | \"info\" | \"success\" | \"warning\" | \"danger\")",
+      "signature": "Badge(label: string, tone?: \"default\" | \"info\" | \"success\" | \"warning\" | \"danger\" = \"default\")",
       "description": "Small status badge."
     },
     "Callout": {
-      "signature": "Callout(title: string, content?: any, tone?: \"default\" | \"info\" | \"success\" | \"warning\" | \"danger\")",
+      "signature": "Callout(title: string, content?: any, tone?: \"default\" | \"info\" | \"success\" | \"warning\" | \"danger\" = \"default\")",
       "description": "Highlighted note, warning, success, or error message."
     },
     "KeyValue": {
@@ -57,7 +57,7 @@ export const openUIPromptSpec = {
       "description": "A single label/value row."
     },
     "Metric": {
-      "signature": "Metric(label: string, value: string, trend?: string, tone?: \"default\" | \"info\" | \"success\" | \"warning\" | \"danger\")",
+      "signature": "Metric(label: string, value: string, trend?: string, tone?: \"default\" | \"info\" | \"success\" | \"warning\" | \"danger\" = \"default\")",
       "description": "A compact KPI metric card."
     },
     "ProgressBar": {
@@ -65,7 +65,7 @@ export const openUIPromptSpec = {
       "description": "Progress indicator with a label."
     },
     "List": {
-      "signature": "List(items: string[], ordered?: boolean)",
+      "signature": "List(items: string[], ordered?: boolean = false)",
       "description": "Bulleted or numbered text list."
     },
     "CodeBlock": {
@@ -85,7 +85,7 @@ export const openUIPromptSpec = {
       "description": "An interactive dropdown selector with reactive state binding."
     },
     "Switch": {
-      "signature": "Switch(name: string, checked: $binding<boolean>, label?: string, disabled?: boolean)",
+      "signature": "Switch(name: string, checked: $binding<boolean>, label?: string, disabled?: boolean = false)",
       "description": "A toggle switch component bound to a boolean reactive state."
     },
     "Modal": {
