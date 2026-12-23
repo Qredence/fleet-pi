@@ -12,6 +12,7 @@ import { AsyncLocalStorage } from "node:async_hooks"
  */
 const requestScope = new AsyncLocalStorage<Map<symbol, unknown>>()
 const workerEnvKey = Symbol.for("fleet-pi.worker-env")
+const workerCtxKey = Symbol.for("fleet-pi.worker-ctx")
 
 /** True inside the Cloudflare Workers runtime (workerd). */
 export function isCloudflareWorkersRuntime(): boolean {
@@ -40,6 +41,21 @@ export function readBoundWorkerEnv():
   | (object & Record<string, unknown>)
   | undefined {
   const value = requestScope.getStore()?.get(workerEnvKey)
+  if (value && typeof value === "object") {
+    return value as object & Record<string, unknown>
+  }
+  return undefined
+}
+
+export function bindWorkerCtx(ctx: unknown): void {
+  if (!ctx || typeof ctx !== "object") return
+  requestScope.getStore()?.set(workerCtxKey, ctx)
+}
+
+export function readBoundWorkerCtx():
+  | (object & Record<string, unknown>)
+  | undefined {
+  const value = requestScope.getStore()?.get(workerCtxKey)
   if (value && typeof value === "object") {
     return value as object & Record<string, unknown>
   }

@@ -17,7 +17,10 @@ function firstUrlIn(urls: unknown): string | undefined {
 
 function previewUrlsFromPayload(payload: unknown): string | undefined {
   if (!payload || typeof payload !== "object") return undefined
-  const preview = (payload as { preview?: unknown }).preview
+  const record = payload as { preview?: unknown; preview_urls?: unknown }
+  const direct = firstUrlIn(record.preview_urls)
+  if (direct) return direct
+  const preview = record.preview
   if (preview && typeof preview === "object") {
     return firstUrlIn((preview as { urls?: unknown }).urls)
   }
@@ -42,6 +45,9 @@ export function parsePreviewDeployJson(payload: unknown): string | undefined {
   const fromPreview = previewUrlsFromPayload(payload)
   if (fromPreview) return fromPreview
 
+  const fromDeploymentUrls = firstUrlIn(record.deployment_urls)
+  if (fromDeploymentUrls) return fromDeploymentUrls
+
   const deployment = record.deployment
   if (deployment && typeof deployment === "object") {
     return firstUrlIn((deployment as { urls?: unknown }).urls)
@@ -51,8 +57,9 @@ export function parsePreviewDeployJson(payload: unknown): string | undefined {
 }
 
 /**
- * Wrangler `--json` may print progress lines before the JSON object.
- * Prefer the last parseable object that carries `preview.urls`.
+ * Preview deploy JSON (`cf previews deploy` or `wrangler preview --json`) may
+ * include progress lines before the JSON object. Prefer the last parseable
+ * object that carries `preview_urls` or `preview.urls`.
  */
 export function parseWranglerJsonOutput(raw: string): unknown {
   const trimmed = raw.trim()
@@ -92,6 +99,6 @@ export function parseWranglerJsonOutput(raw: string): unknown {
   if (lastWithAnyUrl) return lastWithAnyUrl
 
   throw new WranglerPreviewJsonError(
-    "Could not parse wrangler preview --json output (progress text before JSON)."
+    "Could not parse preview deploy JSON output (progress text before JSON)."
   )
 }

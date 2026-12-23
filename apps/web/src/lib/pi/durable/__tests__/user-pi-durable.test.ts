@@ -1,7 +1,15 @@
 import { readFileSync, readdirSync, statSync } from "node:fs"
 import { join, relative } from "node:path"
 
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
+
+import cloudflareConfig from "../../../../../cloudflare.config"
+import {
+  bindWorkerCtx,
+  bindWorkerEnv,
+  runInRequestScope,
+} from "../../../runtime/request-scope"
+import { readDurableNamespace } from "../durable-namespace"
 
 const webRoot = join(import.meta.dirname, "../../../../../")
 const webSrc = join(webRoot, "src")
@@ -19,38 +27,71 @@ function productionSources(dir: string, files: Array<string> = []) {
   return files
 }
 
-function readWrangler(): {
-  durable_objects: {
-    bindings: Array<{ name: string; class_name: string }>
-  }
-  exports: Record<string, { type: string; storage: string }>
-  previews?: { durable_objects?: unknown }
-} {
-  const source = readFileSync(join(webRoot, "wrangler.jsonc"), "utf8")
-  const json = source.replace(/^\s*\/\/.*$/gm, "").replace(/,\s*([}\]])/g, "$1")
-  return JSON.parse(json)
-}
-
 describe("UserPiDurable binding", () => {
-  it("binds one sqlite class in wrangler.jsonc", () => {
-    const wrangler = readWrangler()
-    expect(wrangler.durable_objects.bindings).toContainEqual({
-      name: "USER_PI_DURABLE",
-      class_name: "UserPiDurable",
-    })
-    expect(wrangler.exports.UserPiDurable).toEqual({
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
+  })
+
+  it("exports one sqlite class in cloudflare.config.ts without a self-binding", () => {
+    const prod = cloudflareConfig({ isPreview: false, mode: "production" })
+    expect(prod.worker.exports.UserPiDurable).toEqual({
       type: "durable-object",
       storage: "sqlite",
     })
-    expect(wrangler.previews?.durable_objects).toMatchObject({
-      bindings: expect.arrayContaining([
-        { name: "USER_PI_DURABLE", class_name: "UserPiDurable" },
-        {
-          name: "CODEMODE_SANDBOX",
-          class_name: "CodemodeSandbox",
-          script_name: "fleet-pi-codemode-preview",
-        },
-      ]),
+    expect("USER_PI_DURABLE" in prod.worker.env).toBe(false)
+    expect(prod.worker.env.CODEMODE_SANDBOX).toEqual({
+      type: "durable-object",
+      worker: "fleet-pi-codemode",
+      exportName: "CodemodeSandbox",
+    })
+
+    const preview = cloudflareConfig({ isPreview: true, mode: "production" })
+    expect(preview.worker.exports.UserPiDurable).toEqual({
+      type: "durable-object",
+      storage: "sqlite",
+    })
+    expect("USER_PI_DURABLE" in preview.worker.env).toBe(false)
+    expect(preview.worker.env).toMatchObject({
+      FLEET_PI_DEPLOYMENT_TRUST_ZONE: {
+        type: "text",
+        value: "preview",
+      },
+      CODEMODE_SANDBOX: {
+        type: "durable-object",
+        worker: "fleet-pi-codemode-preview",
+        exportName: "CodemodeSandbox",
+      },
+    })
+
+    vi.stubEnv("FLEET_PI_CODEMODE_PREVIEW_WORKER", "fleet-pi-codemode-pr-287")
+    const prPreview = cloudflareConfig({ isPreview: true, mode: "production" })
+    expect(prPreview.worker.env.CODEMODE_SANDBOX).toEqual({
+      type: "durable-object",
+      worker: "fleet-pi-codemode-pr-287",
+      exportName: "CodemodeSandbox",
+    })
+  })
+
+  it("prefers ctx.exports.UserPiDurable over env.USER_PI_DURABLE", () => {
+    vi.stubGlobal("navigator", { userAgent: "Cloudflare-Workers" })
+    const exportedNamespace = {
+      getByName: () => ({ fetch: async () => new Response("exported") }),
+    }
+    const envNamespace = {
+      getByName: () => ({ fetch: async () => new Response("env") }),
+    }
+
+    runInRequestScope(() => {
+      bindWorkerEnv({ USER_PI_DURABLE: envNamespace })
+      bindWorkerCtx({ exports: { UserPiDurable: exportedNamespace } })
+      expect(readDurableNamespace()).toBe(exportedNamespace)
+    })
+
+    runInRequestScope(() => {
+      bindWorkerEnv({ USER_PI_DURABLE: envNamespace })
+      bindWorkerCtx({ exports: {} })
+      expect(readDurableNamespace()).toBe(envNamespace)
     })
   })
 

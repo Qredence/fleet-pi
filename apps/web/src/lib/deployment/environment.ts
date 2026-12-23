@@ -5,7 +5,7 @@
 
 /**
  * True on the hosted Cloudflare Workers runtime
- * (`FLEET_PI_DEPLOYMENT=cloudflare`, set in wrangler.jsonc `vars`).
+ * (`FLEET_PI_DEPLOYMENT=cloudflare`, set in cloudflare.config.ts `worker.env`).
  * The filesystem is ephemeral, so chat, auth, and settings stay on the
  * fail-closed Postgres-backed paths.
  */

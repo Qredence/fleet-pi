@@ -376,5 +376,15 @@ describe("preview-worker-isolation", () => {
     expect(parsePreviewDeployJson(parseWranglerJsonOutput(twoPreviews))).toBe(
       "https://second.example.workers.dev"
     )
+
+    const cfPreview = JSON.stringify({
+      type: "preview",
+      preview_name: "pr-287",
+      preview_urls: ["https://pr-287-fleet-pi-web.example.workers.dev"],
+      deployment_urls: ["https://efgh-fleet-pi-web.example.workers.dev"],
+    })
+    expect(parsePreviewDeployJson(parseWranglerJsonOutput(cfPreview))).toBe(
+      "https://pr-287-fleet-pi-web.example.workers.dev"
+    )
   })
 })

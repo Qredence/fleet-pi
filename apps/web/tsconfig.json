@@ -4,6 +4,7 @@
     "src/**/*.tsx",
     "e2e/**/*.ts",
     "scripts/**/*.ts",
+    "cloudflare.config.ts",
     "vite.config.ts",
     "vitest.config.ts",
     "vitest.workers.config.ts",

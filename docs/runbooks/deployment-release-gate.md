@@ -52,9 +52,10 @@ only, so exactly one pipeline owns the `fleet-pi-web` Worker.
    signal that enables Managed Auth, so a placeholder build would ship an app
    with local anonymous auth.
 3. It then runs `circleci run release plan` (opening a PENDING deployment for
-   component `fleet-pi-web` in environment `production`), builds, runs
-   `wrangler deploy` from `apps/web`, and closes the deployment as SUCCESS or
-   FAILED.
+   component `fleet-pi-web` in environment `production`), builds, deploys
+   `fleet-pi-codemode` with Wrangler and `fleet-pi-web` with
+   `cf deploy --prebuilt` from `apps/web`, and closes the deployment as SUCCESS
+   or FAILED.
 
 There is no approval gate. `deploy-readiness` is the safety check and it has
 already run; a human hold after it only delayed the deploy without testing

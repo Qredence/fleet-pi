@@ -59,24 +59,34 @@ Users need BYOK `daytona` in `pi_user_providers`. Do **not** set org `DAYTONA_AP
 
 Optional: `DAYTONA_WEBHOOK_SECRET`, `FLEET_PI_REPOSITORY_URL`
 
-## Cloudflare Workers (`apps/web/wrangler.jsonc`)
+## Cloudflare Workers (`apps/web/cloudflare.config.ts`)
 
 The web app (UI, Neon-managed auth proxy, chat API, session list) runs as the
-Worker `fleet-pi-web` via the official `@cloudflare/vite-plugin` and
-`nodejs_compat`.
+Worker `fleet-pi-web` via `@cloudflare/vite-plugin` v2 and `nodejs_compat`.
+The separate `fleet-pi-codemode` Worker stays on
+`apps/web/wrangler.codemode.jsonc` and deploys with Wrangler.
 
 - Build: `pnpm --filter web build:cloudflare` (sets `FLEET_PI_TARGET=cloudflare`,
-  which enables the Cloudflare plugin in `vite.config.ts`). Local workerd
-  dev: `pnpm dev:cloudflare` starts the private Code Mode worker beside
+  which enables the Cloudflare plugin in `vite.config.ts` and writes Build
+  Output to `apps/web/.cloudflare/output/v1/`). Local workerd dev:
+  `pnpm dev:cloudflare` starts the private Code Mode worker beside
   `fleet-pi-web`. Secrets stay in `apps/web/.dev.vars` (gitignored).
   `pnpm --filter web preview:cloudflare` previews the production build, which
   omits that dev-only worker, so `CODEMODE_SANDBOX` is not served locally there.
 - Production deploy is the CircleCI `deploy-production` job on `main`. It
-  deploys the private `fleet-pi-codemode` Worker, then `fleet-pi-web`.
+  deploys the private `fleet-pi-codemode` Worker with Wrangler, then deploys
+  `fleet-pi-web` with `cf deploy --prebuilt --tag pi-storage-v3`.
   `pnpm --filter web deploy:cloudflare` updates only `fleet-pi-web` and must
   not be used to ship production.
-- PR previews: label `cloudflare-preview` runs `wrangler preview` (not
-  `versions upload`) with secrets scoped to the Neon branch
+- PR previews: label `cloudflare-preview` builds with
+  `CLOUDFLARE_PREVIEW_BUILD=true` and
+  `FLEET_PI_CODEMODE_PREVIEW_WORKER=fleet-pi-codemode-pr-<number>`, then runs
+  `cf previews deploy --prebuilt --preview-name pr-<number>`. Preview secrets
+  are uploaded and audited with `wrangler preview secret --worker-name
+  fleet-pi-web` (because `cf` does not yet provide preview secret commands).
+  Note that `cf previews deploy` has no `--ignore-base-config` flag; keep
+  production secrets out of the dashboard Preview base configuration so the
+  secret audit remains a pure safety net. Secrets are scoped to the Neon branch
   `preview/pr-<number>` on `vars.NEON_PROJECT_ID` (soft-art). CI refuses
   upload when the preview `fleet_pi_app` URL is missing or matches
   `FLEET_PI_PRODUCTION_CHAT_DATABASE_URL`; only an allowlisted secret set is
@@ -97,7 +107,8 @@ Worker `fleet-pi-web` via the official `@cloudflare/vite-plugin` and
   sets fail closed). Auth hostnames must embed the preview endpoint id
   (`ep-….neonauth.…`). Set `vars.FLEET_PI_APP_ROLE` when the runtime role is
   not `fleet_pi_app` (soft-art uses `fleet_pi_app_v2`).
-- Runtime mode: `FLEET_PI_DEPLOYMENT=cloudflare` (wrangler `vars`) makes
+- Runtime mode: `FLEET_PI_DEPLOYMENT=cloudflare` (`cloudflare.config.ts`
+  `worker.env`) makes
   `isHostedDeployment()` true: sessions live in `/tmp` only for the
   request and Neon (`pi_sessions` read-back) is the source of truth.
 - Entry: `src/server.ts` wraps TanStack Start's handler in a per-request
@@ -110,8 +121,9 @@ Worker `fleet-pi-web` via the official `@cloudflare/vite-plugin` and
   `scripts/cloudflare/worker-global-scope-shims.ts` patches the one dependency
   that does this in SSR (`@neondatabase/auth` tab id); our own module-level
   timers (session circuit breaker, reindex limiter) are lazy.
-- Secrets: `wrangler secret put` / `wrangler secret bulk` from the env on
-  the SSD — at least `FLEET_PI_CHAT_DATABASE_URL` (pooled, `fleet_pi_app`),
+- Secrets: `cf workers secrets update --worker fleet-pi-web` (or
+  `wrangler secret put` / `wrangler secret bulk` with `--name fleet-pi-web`) from
+  the env on the SSD — at least `FLEET_PI_CHAT_DATABASE_URL` (pooled, `fleet_pi_app`),
   `NEON_AUTH_BASE_URL`, `NEON_AUTH_JWKS_URL`, `NEON_AUTH_ISSUER`,
   `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` (the workers.dev origin),
   `BETTER_AUTH_TRUSTED_ORIGINS`, provider keys and Daytona keys.
@@ -123,8 +135,9 @@ Worker `fleet-pi-web` via the official `@cloudflare/vite-plugin` and
   (local workspace projection/provenance, npm package installs) degrade the
   same way they do on Cloudflare; tools run in Daytona.
 - Hosted split: the Worker serves the UI, Settings, and catalog. A new
-  `/api/chat` turn on Cloudflare addresses `USER_PI_DURABLE` by the signed-in
-  user id. The object keeps the transcript and any in-flight task.
+  `/api/chat` turn on Cloudflare addresses `ctx.exports.UserPiDurable` (isolated
+  automatically in Previews) by the signed-in user id. The object keeps the
+  transcript and any in-flight task.
   `DELETE /api/chat/account` also erases the
   user's Durable Object storage. Readiness does not require object-storage
   environment variables.

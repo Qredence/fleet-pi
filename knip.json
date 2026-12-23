@@ -13,6 +13,7 @@
     "apps/web": {
       "entry": [
         "scripts/**/*.ts",
+        "src/worker.ts",
         "src/routes/__root.tsx",
         "src/routes/**/*.tsx",
         "src/routes/api/**/*.ts",

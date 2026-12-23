@@ -174,7 +174,7 @@ function runPreviewWrangler(args: readonly string[], input?: string) {
 
   return execFileSync(
     process.execPath,
-    [wrangler, "preview", "secret", ...args],
+    [wrangler, "preview", "secret", ...args, "--worker-name", "fleet-pi-web"],
     {
       cwd: webRoot,
       encoding: "utf8",
@@ -280,7 +280,7 @@ function printPreviewOrigin(deployJsonPath: string) {
   const origin = parsePreviewDeployJson(payload)
   if (!origin) {
     throw new PreviewWorkerIsolationError(
-      "Could not resolve preview Worker origin from wrangler preview --json output."
+      "Could not resolve preview Worker origin from preview deploy JSON output."
     )
   }
   process.stdout.write(`${origin}\n`)

@@ -52,8 +52,13 @@ describe("Cloudflare worker bundle guards", () => {
       )
     })
     expect(offenders).toEqual([])
-    const wrangler = readFileSync(join(WEB_SRC, "../wrangler.jsonc"), "utf8")
-    expect(wrangler).not.toMatch(/"r2_buckets"/)
+    const cloudflareConfig = readFileSync(
+      join(WEB_SRC, "../cloudflare.config.ts"),
+      "utf8"
+    )
+    expect(cloudflareConfig).not.toMatch(
+      /bindings\.r2\b|"r2_buckets"|type:\s*"r2"/
+    )
     const migrations = readFileSync(
       join(WEB_SRC, "lib/db/chat-migrations.ts"),
       "utf8"

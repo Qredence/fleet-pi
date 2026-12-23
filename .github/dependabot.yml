@@ -55,6 +55,7 @@ updates:
           - "@cloudflare/vite-plugin"
           - "@cloudflare/vitest-plugin"
           - "@vitejs/plugin-react"
+          - "cf"
           - "vite"
           - "wrangler"
         update-types:
