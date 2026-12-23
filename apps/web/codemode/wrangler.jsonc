@@ -1,7 +1,7 @@
 {
-  "$schema": "./node_modules/wrangler/config-schema.json",
+  "$schema": "../node_modules/wrangler/config-schema.json",
   "name": "fleet-pi-codemode",
-  "main": "./src/lib/pi/durable/codemode.worker.ts",
+  "main": "../src/lib/pi/durable/codemode.worker.ts",
   "compatibility_date": "2026-10-09",
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": false,
