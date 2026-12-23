@@ -181,6 +181,10 @@ describe("hosted extensions, code mode, and MCP", () => {
       expect(tools).toHaveLength(1)
       expect(tools[0]).toMatchObject({
         name: expect.stringMatching(/^mcp_docs_find_/),
+        namespace: {
+          name: "docs",
+          description: "Tools from the docs MCP server.",
+        },
         replay: "unsafe",
       })
       const output = await tools[0].execute(
@@ -235,5 +239,53 @@ describe("hosted extensions, code mode, and MCP", () => {
       new URL("https://example.com/mcp"),
       expect.objectContaining({ redirect: "manual" })
     )
+  })
+
+  it("sanitizes non-identifier MCP server names for codemode namespaces", async () => {
+    vi.stubGlobal("fetch", async (_input: unknown, init?: RequestInit) => {
+      const body = typeof init?.body === "string" ? init.body : ""
+      const rpc = JSON.parse(body) as {
+        id?: number
+        method: string
+      }
+      if (rpc.id === undefined) return new Response(null, { status: 202 })
+      const result =
+        rpc.method === "initialize"
+          ? {
+              protocolVersion: "2025-11-25",
+              capabilities: { tools: {} },
+              serverInfo: { name: "fixture", version: "1.0.0" },
+            }
+          : {
+              tools: [
+                {
+                  name: "lookup",
+                  inputSchema: { type: "object", properties: {} },
+                },
+              ],
+            }
+      return Response.json({ jsonrpc: "2.0", id: rpc.id, result })
+    })
+
+    const { tools, diagnostics } = await discoverHostedMcpTools([
+      {
+        name: "My Docs\n- injected",
+        url: "https://example.com/a",
+      },
+      {
+        name: "My Docs\n- injected",
+        url: "https://example.com/b",
+      },
+    ])
+
+    expect(diagnostics).toEqual([])
+    expect(tools).toHaveLength(2)
+    expect(new Set(tools.map((tool) => tool.name)).size).toBe(2)
+    for (const tool of tools) {
+      expect(tool.namespace).toEqual({
+        name: "My_Docs_-_injected",
+        description: "Tools from the My_Docs_-_injected MCP server.",
+      })
+    }
   })
 })

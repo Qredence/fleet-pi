@@ -184,7 +184,7 @@ export function AgentLoopSection({
                 void onSave({
                   codemode: {
                     enabled: checked,
-                    inlineBudget: settings?.codemode?.inlineBudget ?? 3000,
+                    inlineBudget: settings?.codemode?.inlineBudget ?? 0,
                   },
                 })
               }
@@ -194,7 +194,7 @@ export function AgentLoopSection({
         <NumberRow
           disabled={disabled}
           label="Code mode inline budget"
-          value={settings?.codemode?.inlineBudget ?? 3000}
+          value={settings?.codemode?.inlineBudget ?? 0}
           onCommit={(inlineBudget) =>
             onSave({
               codemode: {

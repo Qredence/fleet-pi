@@ -257,4 +257,23 @@ describe("settings bridge", () => {
       },
     ])
   })
+
+  it("allows codemode inlineBudget 0 (Pi 1.9 default)", async () => {
+    const projectRoot = createProjectRoot()
+    mkdirSync(join(projectRoot, ".pi"), { recursive: true })
+    writeFileSync(join(projectRoot, ".pi/settings.json"), "{}\n")
+
+    const response = await updateChatSettings({ projectRoot } as never, {
+      codemode: { enabled: true, inlineBudget: 0 },
+    })
+
+    expect(response.effective.codemode).toEqual({
+      enabled: true,
+      inlineBudget: 0,
+    })
+    expect(response.project.codemode).toEqual({
+      enabled: true,
+      inlineBudget: 0,
+    })
+  })
 })
