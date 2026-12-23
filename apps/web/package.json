@@ -75,7 +75,7 @@
     "@vitejs/plugin-react": "^6.3.1",
     "@vitest/coverage-v8": "^5.1.2",
     "happy-dom": "^21.0.4",
-    "jose": "^6.2.15",
+    "jose": "^6.3.1",
     "rollup-plugin-visualizer": "^7.3.0",
     "tempo-sdk": "^0.0.52",
     "typescript": "^7.0.2",
