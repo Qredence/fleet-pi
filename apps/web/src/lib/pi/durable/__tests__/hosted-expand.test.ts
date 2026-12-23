@@ -181,6 +181,10 @@ describe("hosted extensions, code mode, and MCP", () => {
       expect(tools).toHaveLength(1)
       expect(tools[0]).toMatchObject({
         name: expect.stringMatching(/^mcp_docs_find_/),
+        namespace: {
+          name: "docs",
+          description: "Tools from the docs MCP server.",
+        },
         replay: "unsafe",
       })
       const output = await tools[0].execute(

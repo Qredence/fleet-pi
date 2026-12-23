@@ -2750,7 +2750,7 @@
                             },
                             "inlineBudget": {
                               "type": "integer",
-                              "minimum": 1
+                              "minimum": 0
                             }
                           },
                           "required": ["enabled"]
@@ -2936,7 +2936,7 @@
                             },
                             "inlineBudget": {
                               "type": "integer",
-                              "minimum": 1
+                              "minimum": 0
                             }
                           },
                           "required": ["enabled"]
@@ -3168,7 +3168,7 @@
                           },
                           "inlineBudget": {
                             "type": "integer",
-                            "minimum": 1
+                            "minimum": 0
                           }
                         },
                         "required": ["enabled"]
@@ -3369,7 +3369,7 @@
                             },
                             "inlineBudget": {
                               "type": "integer",
-                              "minimum": 1
+                              "minimum": 0
                             }
                           },
                           "required": ["enabled"]
@@ -3555,7 +3555,7 @@
                             },
                             "inlineBudget": {
                               "type": "integer",
-                              "minimum": 1
+                              "minimum": 0
                             }
                           },
                           "required": ["enabled"]

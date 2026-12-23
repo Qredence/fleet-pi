@@ -39,7 +39,7 @@ export const ChatPiSettingsSchema = z
     codemode: z
       .object({
         enabled: z.boolean(),
-        inlineBudget: positiveIntSchema.optional(),
+        inlineBudget: nonNegativeIntSchema.optional(),
       })
       .optional(),
     mcpServers: z

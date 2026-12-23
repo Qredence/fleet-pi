@@ -102,6 +102,10 @@ export async function discoverHostedMcpTools(
             defineTool({
               name: hostedMcpToolName(server, tool.name),
               description: tool.description ?? server.name + " " + tool.name,
+              namespace: {
+                name: server.name,
+                description: `Tools from the ${server.name} MCP server.`,
+              },
               parameters: unsafe<Record<string, unknown>>(tool.inputSchema),
               // A remote tool can have effects even when its description says read-only.
               replay: "unsafe",
