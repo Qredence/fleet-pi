@@ -41,9 +41,9 @@
     "@neondatabase/serverless": "^1.2.2",
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/react-query": "^5.106.1",
-    "@tanstack/react-router": "^1.170.46",
-    "@tanstack/react-start": "^1.169.4",
-    "@tanstack/router-plugin": "^1.168.48",
+    "@tanstack/react-router": "^1.171.0",
+    "@tanstack/react-start": "^1.170.1",
+    "@tanstack/router-plugin": "^1.170.1",
     "@types/better-sqlite3": "^7.6.13",
     "@workspace/hax-design": "workspace:*",
     "@workspace/pi-protocol": "workspace:*",
@@ -64,7 +64,7 @@
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^1.67.0",
-    "@cloudflare/vitest-plugin": "1.6.0",
+    "@cloudflare/vitest-plugin": "1.13.0",
     "@electric-sql/pglite": "^0.5.15",
     "@playwright/test": "^1.65.0",
     "@testing-library/react": "^16.3.3",
@@ -72,15 +72,15 @@
     "@types/opossum": "^8.1.9",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.2.1",
+    "@vitejs/plugin-react": "^6.3.1",
     "@vitest/coverage-v8": "^5.1.2",
     "happy-dom": "^21.0.4",
     "jose": "^6.3.1",
     "rollup-plugin-visualizer": "^7.3.0",
     "tempo-sdk": "^0.0.52",
     "typescript": "^7.0.2",
-    "vite": "^8.3.6",
+    "vite": "^8.4.4",
     "vitest": "^5.1.2",
-    "wrangler": "^4.158.0"
+    "wrangler": "^4.176.0"
   }
 }
