@@ -41,6 +41,7 @@ jobs:
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CF_SEND_TELEMETRY: "false"
       VITE_PUBLIC_POSTHOG_KEY: ${{ vars.VITE_PUBLIC_POSTHOG_KEY }}
       VITE_PUBLIC_POSTHOG_HOST: ${{ vars.VITE_PUBLIC_POSTHOG_HOST }}
     steps:
@@ -102,6 +103,8 @@ jobs:
         working-directory: apps/web
         env:
           VITE_NEON_AUTH_URL: ${{ steps.preview_ctx.outputs.neon_auth_base_url }}
+          CLOUDFLARE_PREVIEW_BUILD: "true"
+          FLEET_PI_CODEMODE_PREVIEW_WORKER: fleet-pi-codemode-pr-${{ github.event.pull_request.number }}
         run: pnpm build:cloudflare
 
       - name: Validate preview database isolation
@@ -138,15 +141,10 @@ jobs:
         working-directory: apps/web
         run: |
           set -euo pipefail
-          name="fleet-pi-codemode-pr-${{ github.event.pull_request.number }}"
-          sed "s/fleet-pi-codemode-preview/${name}/" \
-            wrangler.jsonc > wrangler.preview.jsonc
-          pnpm exec wrangler preview \
-            --config wrangler.preview.jsonc \
-            --name "pr-${{ github.event.pull_request.number }}" \
-            --ignore-base-config \
-            --message "PR #${{ github.event.pull_request.number }} @ ${GITHUB_SHA::7}" \
-            --json > preview-deploy.json
+          pnpm exec cf previews deploy \
+            --prebuilt \
+            --preview-name "pr-${{ github.event.pull_request.number }}" \
+            > preview-deploy.json
 
       - name: Upload preview Worker secrets
         if: steps.creds.outputs.ready == 'true'

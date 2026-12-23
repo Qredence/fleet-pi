@@ -53,9 +53,23 @@ const config = defineConfig({
       ? [
           cloudflare({
             viteEnvironment: { name: "ssr" },
+            types: { generate: false },
             auxiliaryWorkers: [
               {
-                configPath: "./wrangler.codemode.jsonc",
+                config: {
+                  name: "fleet-pi-codemode",
+                  compatibilityDate: "2026-10-09",
+                  compatibilityFlags: ["nodejs_compat"],
+                  entrypoint: "./src/lib/pi/durable/codemode.worker.ts",
+                  workersDev: false,
+                  previewUrls: false,
+                  exports: {
+                    CodemodeSandbox: {
+                      type: "durable-object",
+                      storage: "sqlite",
+                    },
+                  },
+                },
                 devOnly: true,
               },
             ],

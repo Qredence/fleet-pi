@@ -27,7 +27,6 @@ tech-debt-report.json
 # Vercel
 .vercel
 # Generated per-PR Worker configs (CI only)
-apps/web/wrangler.preview.jsonc
 apps/web/wrangler.codemode.preview.jsonc
 # Build Outputs
 dist
@@ -89,6 +88,7 @@ codex-security/
 # Cloudflare Workers local secrets
 .dev.vars*
 .wrangler/
+.cloudflare/
 
 # Amp orb runtime artifacts
 .amp/portals/*

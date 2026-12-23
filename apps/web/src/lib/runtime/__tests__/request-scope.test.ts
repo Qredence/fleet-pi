@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import {
+  bindWorkerCtx,
+  bindWorkerEnv,
   isInRequestScope,
+  readBoundWorkerCtx,
+  readBoundWorkerEnv,
   requestScoped,
   runInRequestScope,
 } from "../request-scope"
@@ -36,5 +40,30 @@ describe("request scope", () => {
     expect(b).not.toBe(a1)
     expect(created).toBe(2)
     expect(requestScoped(KEY, create)).toBeUndefined()
+  })
+
+  it("scopes bound worker env and ctx to the active request", () => {
+    vi.stubGlobal("navigator", { userAgent: "Cloudflare-Workers" })
+    const envA = { TAG: "a" }
+    const ctxA = { exports: { UserPiDurable: { getByName: () => ({}) } } }
+    const envB = { TAG: "b" }
+    const ctxB = { exports: {} }
+
+    runInRequestScope(() => {
+      bindWorkerEnv(envA)
+      bindWorkerCtx(ctxA)
+      expect(readBoundWorkerEnv()).toBe(envA)
+      expect(readBoundWorkerCtx()).toBe(ctxA)
+    })
+
+    runInRequestScope(() => {
+      bindWorkerEnv(envB)
+      bindWorkerCtx(ctxB)
+      expect(readBoundWorkerEnv()).toBe(envB)
+      expect(readBoundWorkerCtx()).toBe(ctxB)
+    })
+
+    expect(readBoundWorkerEnv()).toBeUndefined()
+    expect(readBoundWorkerCtx()).toBeUndefined()
   })
 })

@@ -303,11 +303,14 @@ jobs:
             VITE_NEON_AUTH_URL: https://auth.ci.example
           no_output_timeout: 20m
       - run:
-          name: Verify the Durable Object and Code Mode Worker
+          name: Verify the Durable Object, Build Output, and Code Mode Worker
           command: |
             cd apps/web
+            pnpm exec cf deploy --dry-run --prebuilt
             pnpm exec vitest run --config vitest.workers.config.ts
             pnpm exec wrangler deploy --dry-run --config wrangler.codemode.jsonc --env ""
+          environment:
+            CF_SEND_TELEMETRY: "false"
       - run:
           name: Verify deployment readiness (env-only)
           command: pnpm verify-deployment-readiness
@@ -429,15 +432,14 @@ jobs:
             VITE_NEON_AUTH_URL: ${VITE_NEON_AUTH_URL}
       - run:
           name: Deploy to Cloudflare
-          # `--filter web exec` runs wrangler with the repo root as cwd, and
-          # wrangler refuses to resolve a workspace member's config from there:
-          #   "The Cloudflare application detection logic has been run in the
-          #    root of a workspace instead of targeting a specific project."
-          # Run it from apps/web so `wrangler.jsonc` is found.
+          # Run from apps/web so `wrangler.codemode.jsonc` and
+          # `.cloudflare/output/v1/` are resolved in the web package directory.
           command: |
             cd apps/web
             pnpm exec wrangler deploy --config wrangler.codemode.jsonc --env "" --message "${CIRCLE_SHA1:0:7}"
-            pnpm exec wrangler deploy --tag pi-storage-v3 --message "${CIRCLE_SHA1:0:7}"
+            pnpm exec cf deploy --prebuilt --tag pi-storage-v3 --message "${CIRCLE_SHA1:0:7}"
+          environment:
+            CF_SEND_TELEMETRY: "false"
           no_output_timeout: 20m
       - run:
           name: Mark the deployment successful
@@ -448,7 +450,7 @@ jobs:
           command: |
             circleci run release update fleet-pi-web-deploy \
               --status=FAILED \
-              --failure-reason="wrangler deploy failed"
+              --failure-reason="cf deploy failed"
           when: on_fail
 
   cancel-deploy-marker:

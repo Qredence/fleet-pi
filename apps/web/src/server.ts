@@ -1,7 +1,11 @@
 import handler from "@tanstack/react-start/server-entry"
 
 import { enforceNamedEdgeRateLimit } from "@/lib/deployment/edge-rate-limit"
-import { bindWorkerEnv, runInRequestScope } from "@/lib/runtime/request-scope"
+import {
+  bindWorkerCtx,
+  bindWorkerEnv,
+  runInRequestScope,
+} from "@/lib/runtime/request-scope"
 
 /**
  * Wraps TanStack Start's handler so database pools are created per request.
@@ -17,6 +21,7 @@ export default {
 
     return runInRequestScope(() => {
       bindWorkerEnv(rest[0])
+      bindWorkerCtx(rest[1])
       return (
         handler.fetch as (
           req: Request,

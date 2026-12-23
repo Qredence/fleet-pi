@@ -186,7 +186,7 @@ export function buildPreviewWorkerSecrets(
   }
   if (!betterAuthUrl) {
     throw new PreviewWorkerIsolationError(
-      "PREVIEW_WORKER_ORIGIN (BETTER_AUTH_URL) is required after wrangler preview."
+      "PREVIEW_WORKER_ORIGIN (BETTER_AUTH_URL) is required after cf previews deploy."
     )
   }
   if (!trustedOrigins) {
