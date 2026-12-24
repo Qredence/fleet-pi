@@ -28,7 +28,7 @@ if (!process.env.FLEET_PI_REPO_ROOT) {
   process.env.FLEET_PI_REPO_ROOT = repoRoot
 }
 
-const config = defineConfig({
+const config = defineConfig(({ command }) => ({
   // Env files live at the monorepo root, so load VITE_-prefixed client vars
   // (e.g. VITE_PUBLIC_POSTHOG_KEY) from there instead of apps/web.
   envDir: repoRoot,
@@ -77,7 +77,7 @@ const config = defineConfig({
           workerGlobalScopeShims(),
         ]
       : []),
-    tempoVitePlugin(),
+    ...(command === "serve" ? [tempoVitePlugin()] : []),
     tailwindcss(),
     tanstackStart({
       router: {
@@ -86,12 +86,16 @@ const config = defineConfig({
       },
     }),
     viteReact(),
-    visualizer({
-      filename: "bundle-report/stats.html",
-      open: false,
-      gzipSize: true,
-      brotliSize: true,
-    }),
+    ...(process.env.ANALYZE === "1"
+      ? [
+          visualizer({
+            filename: "bundle-report/stats.html",
+            open: false,
+            gzipSize: true,
+            brotliSize: true,
+          }),
+        ]
+      : []),
   ],
   ...(process.env.FLEET_PI_TARGET === "cloudflare"
     ? {
@@ -125,6 +129,6 @@ const config = defineConfig({
             "@daytona/toolbox-api-client",
           ],
         },
-})
+}))
 
 export default config

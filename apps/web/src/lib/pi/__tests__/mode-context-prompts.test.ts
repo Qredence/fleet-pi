@@ -222,4 +222,41 @@ ${buildOpenUIPrompt("plan")}`,
       })
     })
   })
+
+  describe("hosted parameterization", () => {
+    it("renders hosted plan mode with hosted tool allowlist and OpenUI plan rules", () => {
+      const message = buildModeContextMessage(
+        stateWith({ enabled: true }),
+        "plan",
+        { hosted: true, allowedTools: ["read", "search", "questionnaire"] }
+      )
+
+      expect(message?.customType).toBe(PLAN_MODE_CONTEXT_CUSTOM_TYPE)
+      expect(message?.content).toContain(
+        "You can only use: read, search, questionnaire"
+      )
+      expect(message?.content).toContain(
+        "You CANNOT use edit, write, or bash tools."
+      )
+      expect(message?.content).toContain(buildOpenUIPrompt("plan"))
+    })
+
+    it("renders hosted harness mode with hosted mutation tiers and OpenUI harness rules", () => {
+      const message = buildModeContextMessage(
+        createEmptyPlanState(),
+        "harness",
+        {
+          hosted: true,
+          allowedTools: ["read", "write", "edit", "questionnaire"],
+        }
+      )
+
+      expect(message?.customType).toBe(HARNESS_MODE_CONTEXT_CUSTOM_TYPE)
+      expect(message?.content).toContain(
+        "You can only use: read, write, edit, questionnaire"
+      )
+      expect(message?.content).toContain("confirm: true")
+      expect(message?.content).toContain(buildOpenUIPrompt("harness"))
+    })
+  })
 })

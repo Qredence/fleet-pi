@@ -50,6 +50,50 @@ function syncRef<T>(ref: { current: T }, set: (value: T) => void, value: T) {
   set(value)
 }
 
+async function removeChatSession(input: {
+  client: ChatClient
+  session: ChatSessionInfo
+  current: { current: ChatSessionMetadata }
+  setSessions: (
+    updater: (current: Array<ChatSessionInfo>) => Array<ChatSessionInfo>
+  ) => void
+  startNewSession: (options?: { silent?: boolean }) => Promise<void>
+  refreshSessions: () => Promise<void>
+}) {
+  const {
+    client,
+    session,
+    current,
+    setSessions,
+    startNewSession,
+    refreshSessions,
+  } = input
+  const metadata: ChatSessionMetadata = {
+    sessionId: session.id,
+    sessionFile:
+      isDurableSessionId(session.id) || !session.path
+        ? undefined
+        : session.path,
+  }
+  const isActive =
+    current.current.sessionId === session.id ||
+    (Boolean(session.path) && current.current.sessionFile === session.path)
+
+  try {
+    await client.deleteSession(metadata)
+    setSessions((existing) => existing.filter((item) => item.id !== session.id))
+    if (isActive) {
+      await startNewSession({ silent: true })
+    }
+    await refreshSessions()
+    toast.success("Conversation deleted")
+  } catch (err) {
+    toast.error(
+      err instanceof Error ? err.message : "Could not delete conversation."
+    )
+  }
+}
+
 async function removeArchivedSession(
   client: ChatClient,
   sessionId: string,
@@ -128,6 +172,7 @@ async function beginChatSession(input: {
   setPlanLabelSynced: (label: string | undefined) => void
   setUsageSynced: (usage: ChatUsageSnapshot | undefined) => void
   refreshSessions: () => Promise<void>
+  silent?: boolean
 }) {
   if (input.hostedAgentOnly) {
     input.abortHosted()
@@ -139,7 +184,7 @@ async function beginChatSession(input: {
     input.setActivityLabelSynced(undefined)
     input.setPlanLabelSynced(undefined)
     input.setUsageSynced(undefined)
-    toast.success("New session started")
+    if (!input.silent) toast.success("New session started")
     return
   }
   const result = await input.client.createSession()
@@ -149,8 +194,89 @@ async function beginChatSession(input: {
   input.setActivityLabelSynced(undefined)
   input.setPlanLabelSynced(undefined)
   input.setUsageSynced(undefined)
-  toast.success("New session started")
+  if (!input.silent) toast.success("New session started")
   await input.refreshSessions()
+}
+
+async function resumeChatSession(input: {
+  client: ChatClient
+  hostedAgentOnly: boolean
+  metadata: ChatSessionMetadata
+  notice: string
+  abortRef: { current: AbortController | null }
+  followUpAbortRef: { current: AbortController | null }
+  setStatus: (status: ChatStatus) => void
+  setError: (error: Error | null) => void
+  setSessionMetadataSynced: (metadata: ChatSessionMetadata) => void
+  setMessagesSynced: (messages: Array<ChatMessage>) => void
+  setQueueSynced: (queue: QueueState) => void
+  setActivityLabelSynced: (label: string | undefined) => void
+  setPlanLabelSynced: (label: string | undefined) => void
+  setUsageSynced: (usage: ChatUsageSnapshot | undefined) => void
+  attachHostedSession: (sessionId: string) => void
+  refreshSessions: () => Promise<void>
+  recoverFromForbiddenSession: () => Promise<void>
+}) {
+  try {
+    const result = await input.client.resumeSession(input.metadata)
+    if (input.hostedAgentOnly) {
+      input.abortRef.current?.abort()
+      input.followUpAbortRef.current?.abort()
+      input.setStatus("ready")
+      input.setError(null)
+    }
+    input.setSessionMetadataSynced(result.session)
+    input.setMessagesSynced(result.messages)
+    input.setQueueSynced(EMPTY_QUEUE_STATE)
+    input.setActivityLabelSynced(
+      result.sessionReset ? "Started a fresh Pi session" : undefined
+    )
+    input.setPlanLabelSynced(undefined)
+    input.setUsageSynced(undefined)
+    if (input.hostedAgentOnly && isDurableSessionId(result.session.sessionId)) {
+      input.attachHostedSession(result.session.sessionId)
+    }
+    toast.success(input.notice)
+    await input.refreshSessions()
+  } catch (err) {
+    await failChatRequest(err, input.recoverFromForbiddenSession, {
+      setError: input.setError,
+      setStatus: input.setStatus,
+    })
+  }
+}
+
+function stopChatSession(input: {
+  hostedAgentOnly: boolean
+  client: ChatClient
+  sessionMetadataRef: { current: ChatSessionMetadata }
+  abortRef: { current: AbortController | null }
+  followUpAbortRef: { current: AbortController | null }
+  setQueueSynced: (queue: QueueState) => void
+  setActivityLabelSynced: (label: string | undefined) => void
+  setStatus: (status: ChatStatus) => void
+}) {
+  const metadata = input.sessionMetadataRef.current
+  if (input.hostedAgentOnly) {
+    releaseAbortController(input.abortRef)
+    releaseAbortController(input.followUpAbortRef)
+    input.setQueueSynced(EMPTY_QUEUE_STATE)
+    input.setActivityLabelSynced(undefined)
+    input.setStatus("ready")
+    if (!isDurableSessionId(metadata.sessionId)) return
+    void input.client.abortSession(metadata).catch((err) => {
+      toast.error(
+        err instanceof Error ? err.message : "Could not stop the hosted turn."
+      )
+    })
+    return
+  }
+  void input.client.abortSession(metadata).catch(() => undefined)
+  releaseAbortController(input.abortRef)
+  releaseAbortController(input.followUpAbortRef)
+  input.setStatus("ready")
+  input.setQueueSynced(EMPTY_QUEUE_STATE)
+  input.setActivityLabelSynced(undefined)
 }
 
 function releaseAbortController(controller: {
@@ -462,32 +588,23 @@ export function usePiChat(
     recoverFromForbiddenSession,
   ])
 
-  const stop = useCallback(() => {
-    if (hostedAgentOnly) {
-      const metadata = sessionMetadataRef.current
-      releaseAbortController(abortRef)
-      releaseAbortController(followUpAbortRef)
-      setQueueSynced(EMPTY_QUEUE_STATE)
-      setActivityLabelSynced(undefined)
-      setStatus("ready")
-      if (!isDurableSessionId(metadata.sessionId)) return
-      void client.abortSession(metadata).catch((err) => {
-        toast.error(
-          err instanceof Error ? err.message : "Could not stop the hosted turn."
-        )
-      })
-      return
-    }
-    void client.abortSession(sessionMetadataRef.current).catch(() => undefined)
-    releaseAbortController(abortRef)
-    releaseAbortController(followUpAbortRef)
-    setStatus("ready")
-    setQueueSynced(EMPTY_QUEUE_STATE)
-    setActivityLabelSynced(undefined)
-  }, [client, hostedAgentOnly, setActivityLabelSynced, setQueueSynced])
+  const stop = useCallback(
+    () =>
+      stopChatSession({
+        hostedAgentOnly,
+        client,
+        sessionMetadataRef,
+        abortRef,
+        followUpAbortRef,
+        setQueueSynced,
+        setActivityLabelSynced,
+        setStatus,
+      }),
+    [client, hostedAgentOnly, setActivityLabelSynced, setQueueSynced]
+  )
 
   const startNewSession = useCallback(
-    () =>
+    (startOptions?: { silent?: boolean }) =>
       beginChatSession({
         hostedAgentOnly,
         abortHosted: () =>
@@ -502,6 +619,7 @@ export function usePiChat(
         setPlanLabelSynced,
         setUsageSynced,
         refreshSessions,
+        silent: startOptions?.silent,
       }),
     [
       client,
@@ -517,35 +635,26 @@ export function usePiChat(
   )
 
   const resumeSession = useCallback(
-    async (metadata: ChatSessionMetadata, notice = "Session resumed") => {
-      try {
-        const result = await client.resumeSession(metadata)
-        if (hostedAgentOnly) {
-          abortRef.current?.abort()
-          followUpAbortRef.current?.abort()
-          setStatus("ready")
-          setError(null)
-        }
-        setSessionMetadataSynced(result.session)
-        setMessagesSynced(result.messages)
-        setQueueSynced(EMPTY_QUEUE_STATE)
-        setActivityLabelSynced(
-          result.sessionReset ? "Started a fresh Pi session" : undefined
-        )
-        setPlanLabelSynced(undefined)
-        setUsageSynced(undefined)
-        if (hostedAgentOnly && isDurableSessionId(result.session.sessionId)) {
-          attachHostedSession(result.session.sessionId)
-        }
-        toast.success(notice)
-        await refreshSessions()
-      } catch (err) {
-        await failChatRequest(err, recoverFromForbiddenSession, {
-          setError,
-          setStatus,
-        })
-      }
-    },
+    (metadata: ChatSessionMetadata, notice = "Session resumed") =>
+      resumeChatSession({
+        client,
+        hostedAgentOnly,
+        metadata,
+        notice,
+        abortRef,
+        followUpAbortRef,
+        setStatus,
+        setError,
+        setSessionMetadataSynced,
+        setMessagesSynced,
+        setQueueSynced,
+        setActivityLabelSynced,
+        setPlanLabelSynced,
+        setUsageSynced,
+        attachHostedSession,
+        refreshSessions,
+        recoverFromForbiddenSession,
+      }),
     [
       attachHostedSession,
       client,
@@ -559,6 +668,19 @@ export function usePiChat(
       setSessionMetadataSynced,
       setUsageSynced,
     ]
+  )
+
+  const deleteSession = useCallback(
+    (session: ChatSessionInfo) =>
+      removeChatSession({
+        client,
+        session,
+        current: sessionMetadataRef,
+        setSessions,
+        startNewSession,
+        refreshSessions,
+      }),
+    [client, refreshSessions, startNewSession]
   )
 
   const deleteArchivedSession = (sessionId: string) =>
@@ -597,6 +719,7 @@ export function usePiChat(
     activityLabel,
     answerQuestion: submitQuestionAnswer,
     deleteArchivedSession,
+    deleteSession,
     error,
     messages: enhancedMessages,
     planLabel,

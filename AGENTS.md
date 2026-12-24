@@ -25,7 +25,7 @@ CI runs every backticked `pnpm` command in this file through
   change (`pnpm generate:openapi -- --check` in CI);
   `pnpm generate:openui-signatures` after OpenUI component signatures change;
   `pnpm validate-agents-md` after editing this file.
-- Bundle size: `pnpm build --filter web`, then open
+- Bundle size: run with `ANALYZE=1` (`pnpm build --filter web`), then open
   `apps/web/bundle-report/stats.html`.
 - Cloudflare: `pnpm build:cloudflare` when Worker routing changes;
   `pnpm verify-deployment-readiness` before promotion.

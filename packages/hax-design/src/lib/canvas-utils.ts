@@ -1,4 +1,7 @@
-import { RESOURCE_CANVAS_VIEWPORT_RATIO } from "./layout-constants"
+import {
+  RESOURCE_CANVAS_DEFAULT_VIEWPORT_RATIO,
+  RESOURCE_CANVAS_MAX_VIEWPORT_RATIO,
+} from "./layout-constants"
 import { readStoredWidth, storeStoredWidth } from "./stored-width"
 
 const RESOURCE_CANVAS_WIDTH_STORAGE_KEY = "fleet-pi-resource-canvas-width"
@@ -11,14 +14,17 @@ export type RightPanel = "resources" | "workspace" | "artifacts" | null
 
 export function getResourceCanvasInitialWidth() {
   if (typeof window === "undefined") return RESOURCE_CANVAS_MIN_WIDTH
-  return getResourceCanvasMaxWidth()
+  return Math.max(
+    RESOURCE_CANVAS_MIN_WIDTH,
+    Math.floor(window.innerWidth * RESOURCE_CANVAS_DEFAULT_VIEWPORT_RATIO)
+  )
 }
 
 export function getResourceCanvasMaxWidth() {
   if (typeof window === "undefined") return RESOURCE_CANVAS_MIN_WIDTH
   return Math.max(
     RESOURCE_CANVAS_MIN_WIDTH,
-    Math.floor(window.innerWidth * RESOURCE_CANVAS_VIEWPORT_RATIO)
+    Math.floor(window.innerWidth * RESOURCE_CANVAS_MAX_VIEWPORT_RATIO)
   )
 }
 

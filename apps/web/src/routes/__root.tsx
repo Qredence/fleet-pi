@@ -13,6 +13,9 @@ import { NotFoundPage } from "@workspace/hax-design/components/fleet-pi/not-foun
 import { Toaster } from "@workspace/hax-design/components/sonner"
 import appCss from "@workspace/hax-design/globals.css?url"
 
+const THEME_INIT_SCRIPT =
+  '(function(){try{var p=localStorage.getItem("fleet-pi-theme-preference");var d=p==="dark"||(p!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches);var r=document.documentElement;r.classList.toggle("dark",d);r.dataset.theme=d?"dark":"light"}catch(e){}})()'
+
 export const Route = createRootRoute({
   head: () => ({
     meta: [
@@ -31,6 +34,11 @@ export const Route = createRootRoute({
       {
         rel: "stylesheet",
         href: appCss,
+      },
+    ],
+    scripts: [
+      {
+        children: THEME_INIT_SCRIPT,
       },
     ],
   }),
@@ -53,7 +61,7 @@ function RootComponent() {
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <head>
         <HeadContent />
       </head>

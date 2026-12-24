@@ -15,7 +15,11 @@ import { Lifecycle } from "agents/lifecycle"
 import { DurableObject } from "cloudflare:workers"
 
 import { loadUserProjectSettings } from "../../db/user-settings"
-import { bindWorkerEnv, runInRequestScope } from "../../runtime/request-scope"
+import {
+  bindWorkerCtx,
+  bindWorkerEnv,
+  runInRequestScope,
+} from "../../runtime/request-scope"
 import {
   applyPlanModeSelection,
   attachPersistedPlanPart,
@@ -28,10 +32,7 @@ import {
   createDoWorkspaceStore,
   handleWorkspaceFsRequest,
 } from "./do-workspace-store"
-import {
-  countMessagesFromEntryPages,
-  messagesFromEntries,
-} from "./durable-events"
+import { messagesFromEntries } from "./durable-events"
 import {
   durableLoopSettingsFromProject,
   harnessSettingsFromLoop,
@@ -55,6 +56,12 @@ import { registerHostedTurn } from "./hosted-harness"
 import { decideHostedPlanAnswer } from "./hosted-plan-decision"
 import { daytonaSandboxPort } from "./hosted-sandbox"
 import { HOSTED_SANDBOX_ID_KEY } from "./hosted-sandbox-record"
+import {
+  createHostedSessionSummaryStore,
+  refreshHostedSessionSummary,
+  summarizeHostedSession,
+  toPublicSessionSummary,
+} from "./hosted-session-summaries"
 import { QuestionnaireSignal, ToolApprovalSignal } from "./hosted-signals"
 import { hostedWorkspaceReader } from "./hosted-workspace-context"
 import { migratePiStorage } from "./migrate-pi-storage"
@@ -69,12 +76,16 @@ import type {
   HostedTurnRequest,
 } from "./hosted-agent-turn"
 import type { HostedSandboxPort } from "./hosted-sandbox-env"
+import type {
+  HostedSessionSummaryStore,
+  StoredSessionSummary,
+} from "./hosted-session-summaries"
+import type { HostedWorkspaceContext } from "./hosted-workspace-context"
 import type { Models } from "@earendil-works/pi-ai"
 import type { CodemodeRemote } from "@earendil-works/pi-codemode/portable"
 import type {
   Conversation,
   ConversationId,
-  Cursor,
   HarnessSettings,
   ModelRef,
 } from "@earendil-works/pi-durable"
@@ -128,7 +139,11 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
   #harness: PiHarness
   #registry = createRegistry()
   #runtime: TurnRuntime | undefined
+  #workspaceContext:
+    | { source: "do" | "volume"; context: HostedWorkspaceContext }
+    | undefined
   #store: DoWorkspaceStore | undefined
+  #summaries: HostedSessionSummaryStore | undefined
   #mutations = Promise.resolve()
   #ready: Promise<void>
 
@@ -166,6 +181,7 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
   #scoped<T>(run: () => T) {
     return runInRequestScope(() => {
       bindWorkerEnv(this.env)
+      bindWorkerCtx(this.ctx)
       return run()
     })
   }
@@ -173,7 +189,14 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
   async alarm() {
     return this.#scoped(async () => {
       await this.#ready
-      return this.#lifecycle.alarm()
+      const saved = await this.ctx.storage.get<TurnConfiguration>(turnKey)
+      try {
+        return await this.#lifecycle.alarm()
+      } finally {
+        if (saved?.conversationId) {
+          this.#summaryStore().markDirty(saved.conversationId)
+        }
+      }
     })
   }
 
@@ -189,12 +212,24 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
         return Response.json({ sandboxId: sandboxId ?? null })
       }
       if (url.pathname === "/workspace/fs" && request.method === "POST") {
-        return this.#mutate(async () =>
-          handleWorkspaceFsRequest(
+        const body = (await request.json()) as Partial<WorkspaceFsRequest>
+        if (body.op === "stat" || body.op === "readdir" || body.op === "read") {
+          return handleWorkspaceFsRequest(this.#workspaceStore(), body)
+        }
+        return this.#mutate(async () => {
+          const response = await handleWorkspaceFsRequest(
             this.#workspaceStore(),
-            (await request.json()) as Partial<WorkspaceFsRequest>
+            body
           )
-        )
+          if (
+            response.ok &&
+            body.op === "write" &&
+            typeof body.path === "string"
+          ) {
+            this.#workspaceContext?.context.noteWrite(body.path)
+          }
+          return response
+        })
       }
       if (url.pathname === "/data" && request.method === "DELETE") {
         return this.#mutate(() =>
@@ -278,7 +313,9 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
 
   #workspaceStore() {
     if (this.#store) return this.#store
-    const store = createDoWorkspaceStore(this.ctx.storage.sql)
+    const store = createDoWorkspaceStore(this.ctx.storage.sql, {
+      transactionSync: (fn) => this.ctx.storage.transactionSync(fn),
+    })
     try {
       store.seed(bundledSeedTemplate())
     } catch (error) {
@@ -286,6 +323,11 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
     }
     this.#store = store
     return store
+  }
+
+  #summaryStore(): HostedSessionSummaryStore {
+    this.#summaries ??= createHostedSessionSummaryStore(this.ctx.storage.sql)
+    return this.#summaries
   }
 
   protected loadProjectSettings() {
@@ -310,13 +352,11 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
     )
   }
 
-  protected async resolveSandbox(): Promise<HostedSandboxPort | undefined> {
-    const userId = this.ctx.id.name
-    if (!userId) throw new Error("The hosted workspace has no owner.")
+  async #lookupSandbox(userId: string) {
     const storedSandboxId = await this.ctx.storage.get<string>(
       HOSTED_SANDBOX_ID_KEY
     )
-    const lookup = await lookupHostedSandbox(userId, {
+    return lookupHostedSandbox(userId, {
       storedSandboxId,
       rememberSandboxId: (sandboxId) =>
         this.ctx.storage.put(HOSTED_SANDBOX_ID_KEY, sandboxId),
@@ -324,10 +364,36 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
         await this.ctx.storage.delete(HOSTED_SANDBOX_ID_KEY)
       },
     })
+  }
+
+  protected async resolveSandbox(): Promise<HostedSandboxPort | undefined> {
+    const userId = this.ctx.id.name
+    if (!userId) throw new Error("The hosted workspace has no owner.")
+    const lookup = await this.#lookupSandbox(userId)
     const warmUp = hostedSandboxWarmUp(lookup)
     if (warmUp) this.ctx.waitUntil(warmUp.catch(() => undefined))
     const sandbox = await prepareHostedSandbox(lookup)
     return sandbox ? daytonaSandboxPort(sandbox) : undefined
+  }
+
+  /**
+   * Non-waking sandbox lookup for lightweight read-only operations like
+   * slash-command autocomplete. Never starts a stopped sandbox or schedules
+   * background provisioning; falls back to undefined so callers use the DO store.
+   */
+  protected async resolveStartedSandbox(): Promise<
+    HostedSandboxPort | undefined
+  > {
+    const userId = this.ctx.id.name
+    if (!userId) return undefined
+    try {
+      const lookup = await this.#lookupSandbox(userId)
+      return lookup.kind === "started"
+        ? daytonaSandboxPort(lookup.sandbox)
+        : undefined
+    } catch {
+      return undefined
+    }
   }
 
   async #prepareRuntime(
@@ -335,7 +401,8 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
     prompt: string,
     project: Record<string, unknown> | null,
     models: Models,
-    volume: HostedSandboxPort | undefined
+    volume: HostedSandboxPort | undefined,
+    planState?: PlanModeState
   ): Promise<TurnRuntime> {
     const binding = this.env.CODEMODE_SANDBOX
     const sandbox =
@@ -347,6 +414,11 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
           ),
       })
     if (volume) await this.#copyWorkspaceToVolume(volume)
+    const source: "do" | "volume" = volume ? "volume" : "do"
+    const reusableWorkspaceContext =
+      this.#workspaceContext?.source === source
+        ? this.#workspaceContext.context
+        : undefined
     const port = volume ?? this.#workspaceStore()
     const turn = await registerHostedTurn(this.#registry, {
       port,
@@ -356,7 +428,10 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
       project,
       sandbox,
       mcpServers: config.mcpServers,
+      planState,
+      workspaceContext: reusableWorkspaceContext,
     })
+    this.#workspaceContext = { source, context: turn.workspace }
     return {
       ...turn,
       models,
@@ -399,11 +474,12 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
             loop: {},
           }
     const model = config.model
-    const [resolved, project, volume] = await Promise.all([
+    const [resolved, project, volume, storedPlan] = await Promise.all([
       model &&
         this.resolveModel({ provider: model.provider, id: model.modelId }),
       this.loadProjectSettings(),
       config.useDaytona ? this.resolveSandbox() : undefined,
+      this.ctx.storage.get<StoredPlanState>(conversationPlanKey(id)),
     ])
     const usable =
       resolved &&
@@ -420,7 +496,8 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
       prompt,
       project,
       usable ? resolved.models : noModel,
-      volume
+      volume,
+      restorePlanState(storedPlan)
     )
   }
 
@@ -501,6 +578,7 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
           return busy()
         throw error
       }
+      this.#summaryStore().markDirty(String(conversation.id))
       return this.#queueResponse(pi, conversation)
     }
 
@@ -548,7 +626,8 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
       body.prompt,
       project,
       model.models,
-      volume
+      volume,
+      planState
     )
     this.#runtime = runtime
     await this.ctx.storage.put(turnKey, config)
@@ -566,6 +645,7 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
       operationId: body.operationId,
       whenBusy: "reject",
     })
+    this.#summaryStore().markDirty(config.conversationId, body.prompt)
     let expectedPlanVersion = planVersion
     return hostedChatStream(
       session,
@@ -585,6 +665,13 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
           expectedPlanVersion = persisted.version
           return persisted.state
         },
+      },
+      (entries) => {
+        this.#summaryStore().updateFromEntries(
+          config.conversationId,
+          entries,
+          false
+        )
       }
     )
   }
@@ -644,12 +731,15 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
           expectedPlanVersion = persisted.version
           return persisted.state
         },
+      },
+      (entries) => {
+        this.#summaryStore().updateFromEntries(session.id, entries, false)
       }
     )
   }
 
   async #commands() {
-    const volume = await this.resolveSandbox()
+    const volume = await this.resolveStartedSandbox()
     const reader = hostedWorkspaceReader(volume ?? this.#workspaceStore())
     return Response.json(await listHostedSlashCommands(reader))
   }
@@ -748,6 +838,7 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
 
   async #newSession() {
     const session = await this.#harness.sessions.create()
+    this.#summaryStore().insertEmpty(session.id)
     return Response.json({
       session: { sessionId: durableSessionId(session.id) },
       messages: [],
@@ -756,19 +847,47 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
 
   async #listSessions() {
     const pi = await this.#harness.pi()
-    const deleted = await this.ctx.storage.get<Array<string>>(
-      deletedConversationsKey
-    )
+    const [deleted, listed] = await Promise.all([
+      this.ctx.storage.get<Array<string>>(deletedConversationsKey),
+      this.#harness.sessions.list(),
+    ])
+    const deletedSet = deleted?.length ? new Set(deleted) : undefined
+    const summaries = this.#summaryStore()
+    const cached = summaries.readAll()
+    const visible = deletedSet
+      ? listed.filter((session) => !deletedSet.has(session.id))
+      : listed
+    const needsRefresh = visible.some((session) => {
+      const existing = cached.get(session.id)
+      return !existing || existing.dirty
+    })
+    const activeId = needsRefresh
+      ? await this.#activeConversation(pi)
+      : undefined
+
     const sessions: Array<HostedSessionSummary> = []
-    for (const session of await this.#harness.sessions.list()) {
-      if (deleted?.includes(session.id)) continue
+    for (const session of visible) {
+      const existing = cached.get(session.id)
+      if (existing && !existing.dirty) {
+        sessions.push(toPublicSessionSummary(existing))
+        continue
+      }
       const conversation = await pi.conversation(
         Number(session.id) as ConversationId,
         context
       )
       if (!conversation) continue
-      const summary = await summarizeHostedSession(conversation)
-      sessions.push({ id: session.id, ...summary })
+      const computed =
+        existing && existing.lastEntryId > 0
+          ? await refreshHostedSessionSummary(conversation, existing)
+          : await summarizeHostedSession(conversation)
+      const nextRow: StoredSessionSummary = {
+        id: session.id,
+        ...computed,
+        dirty: activeId === conversation.id,
+      }
+      summaries.upsert(nextRow)
+      sessions.push(toPublicSessionSummary(nextRow))
     }
     return Response.json({ sessions })
   }
@@ -777,11 +896,17 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
     const conversation = await this.#conversation(id)
     if (!conversation) return notFound()
     const conversationId = String(conversation.id)
-    const messages = messagesFromEntries(await readHostedEntries(conversation))
+    const entries = await readHostedEntries(conversation)
+    const messages = messagesFromEntries(entries)
     const planKey = conversationPlanKey(conversationId)
     const stored = await this.ctx.storage.get<StoredPlanState>(planKey)
     let planState = restorePlanState(stored)
     const active = await this.#activeConversation(await this.#harness.pi())
+    this.#summaryStore().updateFromEntries(
+      conversationId,
+      entries,
+      active === conversation.id
+    )
     if (active !== conversation.id) {
       const reconciled = reconcileCommittedPlanState(
         messages,
@@ -818,6 +943,33 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
       )
     }
     const forked = await this.#harness.sessions.fork(String(conversation.id))
+    const summaries = this.#summaryStore()
+    const sourceSummary = summaries.read(String(conversation.id))
+    const forkedConversation = await (
+      await this.#harness.pi()
+    ).conversation(Number(forked.id) as ConversationId, context)
+    if (forkedConversation) {
+      if (sourceSummary && !sourceSummary.dirty) {
+        const latest = await forkedConversation.entries(
+          { order: "descending" },
+          1,
+          undefined,
+          context
+        )
+        summaries.upsert({
+          ...sourceSummary,
+          id: forked.id,
+          lastEntryId: Number(latest.items.at(0)?.id ?? 0),
+          dirty: false,
+        })
+      } else {
+        summaries.upsert({
+          id: forked.id,
+          ...(await summarizeHostedSession(forkedConversation)),
+          dirty: false,
+        })
+      }
+    }
     return Response.json({
       conversationId: forked.id,
       sessionId: durableSessionId(forked.id),
@@ -842,6 +994,7 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
     await this.#harness.session(id).abort()
     await this.ctx.storage.delete(conversationPlanKey(id))
     await this.ctx.storage.put(deletedConversationsKey, [...deleted, id])
+    this.#summaryStore().remove(id)
     return Response.json({ deleted: true })
   }
 
@@ -859,6 +1012,8 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
     await this.ctx.storage.deleteAll()
     this.#store = undefined
     this.#runtime = undefined
+    this.#workspaceContext = undefined
+    this.#summaries = undefined
     this.#registry = createRegistry()
     this.#harness = this.#newHarness()
     this.#lifecycle = new Lifecycle(this).use(this.#harness)
@@ -881,49 +1036,6 @@ function requestedThinkingLevel(
   model: ChatModelSelection | undefined
 ): ChatThinkingLevel | undefined {
   return typeof model === "object" ? model.thinkingLevel : undefined
-}
-
-const SESSION_SUMMARY_PAGE = 8
-const SESSION_COUNT_PAGE = 200
-const SESSION_FALLBACK_LABEL = "New chat"
-
-async function summarizeHostedSession(
-  conversation: Conversation
-): Promise<Omit<HostedSessionSummary, "id">> {
-  const [first, latest, messageCount] = await Promise.all([
-    conversation.entries(
-      { order: "ascending" },
-      SESSION_SUMMARY_PAGE,
-      undefined,
-      context
-    ),
-    conversation.entries({ order: "descending" }, 1, undefined, context),
-    countMessagesFromEntryPages<Cursor>((cursor) =>
-      conversation.entries(
-        { order: "ascending" },
-        SESSION_COUNT_PAGE,
-        cursor,
-        context
-      )
-    ),
-  ])
-  const messages = messagesFromEntries(first.items)
-  const textPart = messages
-    .find((message) => message.role === "user")
-    ?.parts.find((part) => part.type === "text")
-  const firstMessage =
-    textPart &&
-    "text" in textPart &&
-    typeof textPart.text === "string" &&
-    textPart.text.trim()
-      ? textPart.text
-      : SESSION_FALLBACK_LABEL
-  return {
-    firstMessage,
-    messageCount,
-    created: entryDate(first.items[0]),
-    modified: entryDate(latest.items[0] ?? first.items[0]),
-  }
 }
 
 async function promptFromRecentHistory(
@@ -958,13 +1070,6 @@ function textPrompt(content: unknown): string {
       return []
     })
     .join("\n")
-}
-
-function entryDate(
-  entry: { model?: ReadonlyArray<{ timestamp?: number }> } | undefined
-) {
-  const timestamp = entry?.model?.[0]?.timestamp ?? Date.now()
-  return new Date(timestamp).toISOString()
 }
 
 function isHostedSandboxNotReady(error: unknown, depth = 0): boolean {

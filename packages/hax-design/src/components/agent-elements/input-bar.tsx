@@ -6,7 +6,6 @@ import { useQuestionBarNavigation } from "./hooks/use-question-bar-navigation"
 import { AttachmentButton } from "./input/attachment-button"
 import { FileAttachment } from "./input/file-attachment"
 import { InputInfoBar } from "./input/info-bar"
-import { useInputTyping } from "./input/input-typing"
 import { InputQuestionBar } from "./input/question-bar"
 import { SendButton } from "./input/send-button"
 import { Suggestions } from "./input/suggestions"
@@ -86,14 +85,8 @@ export type InputBarProps = {
    */
   onSlashCommandSelect?: (item: SuggestionItem) => boolean | void
 
-  // Typing animation
-  typingAnimation?: {
-    text: string
-    duration: number
-    image?: string
-    isActive: boolean
-    onComplete: () => void
-  }
+  /** Incrementing signal that focuses the composer textarea at the end. */
+  focusSignal?: number
 
   infoBar?: InputInfoBarData
 
@@ -124,7 +117,7 @@ export const InputBar = memo(function InputBarComponent({
   disabled,
   autoFocus,
   suggestions = [],
-  typingAnimation,
+  focusSignal,
   infoBar,
   questionBar,
   leftActions,
@@ -153,14 +146,6 @@ export const InputBar = memo(function InputBarComponent({
   const config = DEFAULT_INPUT_CONFIG
 
   const isStreaming = status === "streaming" || status === "submitted"
-  const isTyping = typingAnimation?.isActive ?? false
-
-  const { displayedText, showImage } = useInputTyping(
-    typingAnimation?.text ?? "",
-    typingAnimation?.duration ?? 2000,
-    isTyping,
-    typingAnimation?.onComplete ?? (() => {})
-  )
 
   const effectivePlaceholder = placeholder ?? config.inputBarPlaceholder
 
@@ -182,6 +167,17 @@ export const InputBar = memo(function InputBarComponent({
     if (!autoFocus) return
     textareaRef.current?.focus()
   }, [autoFocus])
+
+  useEffect(() => {
+    if (focusSignal === undefined) return
+    requestAnimationFrame(() => {
+      const el = textareaRef.current
+      if (!el) return
+      el.focus()
+      const end = el.value.length
+      el.setSelectionRange(end, end)
+    })
+  }, [focusSignal])
 
   const handleSubmit = useCallback(() => {
     const trimmed = input.trim()
@@ -324,47 +320,25 @@ export const InputBar = memo(function InputBarComponent({
               </div>
             </div>
 
-            {/* Typing animation image */}
-            {isTyping && typingAnimation?.image && showImage && (
-              <div className="flex flex-wrap gap-2 px-3 pt-3">
-                <div className="relative size-16 shrink-0 overflow-hidden rounded-md">
-                  <img
-                    src={typingAnimation.image}
-                    alt=""
-                    className="size-full object-cover"
-                  />
-                </div>
-              </div>
-            )}
-
-            {/* Text input or typing animation text */}
+            {/* Text input */}
             <div className="min-h-[44px] pt-3 pr-3 pb-0 pl-3.5">
-              {isTyping ? (
-                <div className="w-full text-[14px] leading-[1.6] text-an-foreground-muted">
-                  <span>{displayedText}</span>
-                  <span className="animate-an-blink ml-px inline-block h-[1em] w-[2px] bg-an-foreground align-text-bottom" />
-                </div>
-              ) : (
-                <>
-                  <textarea
-                    ref={textareaRef}
-                    value={input}
-                    onChange={(e) => setInput(e.target.value)}
-                    onKeyDown={handleKeyDown}
-                    onPaste={onPaste}
-                    placeholder={effectivePlaceholder}
-                    disabled={disabled}
-                    rows={1}
-                    aria-label="Message"
-                    className={cn(
-                      "peer w-full resize-none border-0 bg-transparent text-[14px] leading-[1.6] text-an-foreground outline-none placeholder:text-an-input-placeholder-color",
-                      "overflow-hidden",
-                      disabled && "cursor-not-allowed opacity-50"
-                    )}
-                  />
-                  <div className="pointer-events-none absolute inset-0 z-20 rounded-an-input-border-radius opacity-0 outline-2 outline-an-input-focus-outline transition-opacity duration-75 ease-in-out peer-focus:opacity-100 peer-focus-visible:opacity-100" />
-                </>
-              )}
+              <textarea
+                ref={textareaRef}
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={handleKeyDown}
+                onPaste={onPaste}
+                placeholder={effectivePlaceholder}
+                disabled={disabled}
+                rows={1}
+                aria-label="Message"
+                className={cn(
+                  "peer w-full resize-none border-0 bg-transparent text-[14px] leading-[1.6] text-an-foreground outline-none placeholder:text-an-input-placeholder-color",
+                  "overflow-hidden",
+                  disabled && "cursor-not-allowed opacity-50"
+                )}
+              />
+              <div className="pointer-events-none absolute inset-0 z-20 rounded-an-input-border-radius opacity-0 outline-2 outline-an-input-focus-outline transition-opacity duration-75 ease-in-out peer-focus:opacity-100 peer-focus-visible:opacity-100" />
             </div>
 
             {/* Toolbar */}
@@ -434,7 +408,7 @@ function InputSuggestionsOverlay({
   const filteredSlashCommands = useMemo(() => {
     if (slashQuery === undefined) return []
     return slashCommandConfig.items.filter((item) =>
-      `${item.id} ${item.label} ${item.value ?? ""}`
+      `${item.id} ${item.label} ${item.value ?? ""} ${item.description ?? ""}`
         .toLowerCase()
         .includes(slashQuery)
     )
@@ -543,7 +517,7 @@ function InputSuggestionsOverlay({
         )}
         disabled={interactionsDisabled}
         itemClassName={cn(
-          "h-8 shrink-0 justify-start rounded-[6px] border-transparent px-2 text-left font-mono text-[12px]",
+          "h-8 w-full shrink-0 justify-start rounded-[6px] border-transparent px-2 text-left font-mono text-[12px]",
           slashCommandConfig.itemClassName
         )}
         items={filteredSlashCommands}

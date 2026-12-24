@@ -43,13 +43,26 @@ import { useSettingsForm } from "./settings/use-settings-form"
 import type { SettingsSectionId } from "./settings-sections"
 import type { LucideIcon } from "lucide-react"
 
+function isSectionDirty(
+  sectionId: SettingsSectionId,
+  dirty: { modelDirty: boolean; resourceDirty: boolean }
+) {
+  if (sectionId === "llm-models") return dirty.modelDirty
+  if (sectionId === "skills" || sectionId === "pi-harness") {
+    return dirty.resourceDirty
+  }
+  return false
+}
+
 function SidebarNavItem({
   active,
+  dirty = false,
   onClick,
   icon: Icon,
   label,
 }: {
   active: boolean
+  dirty?: boolean
   onClick: () => void
   icon: LucideIcon
   label: string
@@ -58,7 +71,15 @@ function SidebarNavItem({
     <SidebarMenuItem>
       <SidebarMenuButton isActive={active} onClick={onClick}>
         <Icon />
-        <span>{label}</span>
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        {dirty ? (
+          <span
+            data-testid={`settings-nav-dirty-${label.toLowerCase().replace(/\s+/g, "-")}`}
+            aria-label="Unsaved changes"
+            title="Unsaved changes"
+            className="ms-auto size-1.5 shrink-0 rounded-full bg-warning"
+          />
+        ) : null}
       </SidebarMenuButton>
     </SidebarMenuItem>
   )
@@ -74,15 +95,45 @@ export function SettingsDialog({
   /** When provided, selects this nav tab each time the dialog opens. */
   initialTab?: SettingsSectionId
 }) {
+  if (!open) return null
+
+  return (
+    <SettingsDialogBody initialTab={initialTab} onOpenChange={onOpenChange} />
+  )
+}
+
+function SettingsDialogBody({
+  onOpenChange,
+  initialTab,
+}: {
+  onOpenChange: (open: boolean) => void
+  initialTab?: SettingsSectionId
+}) {
   const form = useSettingsForm()
   const [discardDialogOpen, setDiscardDialogOpen] = useState(false)
   const [discardReason, setDiscardReason] = useState<"resource" | "model">(
     "resource"
   )
+  const [hasSelectedTab, setHasSelectedTab] = useState(false)
+  const currentTab = !hasSelectedTab && initialTab ? initialTab : form.activeTab
+
+  const selectTab = (next: SettingsSectionId) => {
+    setHasSelectedTab(true)
+    form.setActiveTab(next)
+  }
+
   const activeSection =
-    SETTINGS_SECTIONS.find((section) => section.id === form.activeTab) ??
+    SETTINGS_SECTIONS.find((section) => section.id === currentTab) ??
     SETTINGS_SECTIONS[0]
   const panes = settingsSectionPanes(form)
+  const dirtyFlags = {
+    modelDirty: form.modelDirty,
+    resourceDirty: form.resourceDirty,
+  }
+  const mobileTabs = SETTINGS_SECTIONS.map((section) => ({
+    ...section,
+    dirty: isSectionDirty(section.id, dirtyFlags),
+  }))
 
   const handleOpenChange = (
     nextOpen: boolean,
@@ -116,20 +167,25 @@ export function SettingsDialog({
     onOpenChange(false)
   }
 
-  const wasOpenRef = useRef(false)
+  const initializedRef = useRef(false)
+  const appliedInitialTabRef = useRef<SettingsSectionId | undefined>(undefined)
   useEffect(() => {
-    if (open && !wasOpenRef.current) {
+    if (!initializedRef.current) {
+      initializedRef.current = true
       form.resetCommittedModelBaseline()
-      if (initialTab) form.setActiveTab(initialTab)
     }
-    wasOpenRef.current = open
-  }, [form, initialTab, open])
+    if (initialTab && initialTab !== appliedInitialTabRef.current) {
+      appliedInitialTabRef.current = initialTab
+      setHasSelectedTab(false)
+      form.setActiveTab(initialTab)
+    }
+  }, [form, initialTab])
 
   return (
     // Nest AlertDialog under Dialog.Root so Base UI tracks nested open
     // dialogs (Esc / isTopmost). Sibling roots fight Esc and re-prompt.
     <Dialog
-      open={open}
+      open
       onOpenChange={(nextOpen, eventDetails) =>
         handleOpenChange(nextOpen, eventDetails)
       }
@@ -159,8 +215,9 @@ export function SettingsDialog({
                     {SETTINGS_SECTIONS.map((section) => (
                       <SidebarNavItem
                         key={section.id}
-                        active={form.activeTab === section.id}
-                        onClick={() => form.setActiveTab(section.id)}
+                        active={currentTab === section.id}
+                        dirty={isSectionDirty(section.id, dirtyFlags)}
+                        onClick={() => selectTab(section.id)}
                         icon={section.icon}
                         label={section.title}
                       />
@@ -171,7 +228,7 @@ export function SettingsDialog({
             </SidebarContent>
           </Sidebar>
 
-          <main className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-background">
+          <main className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
             <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border/10 bg-background px-6">
               <div className="flex flex-1 items-center justify-between">
                 <Breadcrumb>
@@ -193,23 +250,23 @@ export function SettingsDialog({
                 aria-label="Settings sections"
                 className="min-w-max"
                 size="compact"
-                tabs={SETTINGS_SECTIONS}
-                value={form.activeTab}
+                tabs={mobileTabs}
+                value={currentTab}
                 onValueChange={(next) => {
-                  if (isSettingsSectionId(next)) form.setActiveTab(next)
+                  if (isSettingsSectionId(next)) selectTab(next)
                 }}
               />
             </div>
 
             <ScrollArea className="min-h-0 flex-1">
               <div
-                id={`panel-${form.activeTab}`}
+                id={`panel-${currentTab}`}
                 role="tabpanel"
                 aria-label={activeSection.title}
                 tabIndex={0}
                 className="p-6 outline-none"
               >
-                {panes[form.activeTab]()}
+                {panes[currentTab]()}
               </div>
             </ScrollArea>
           </main>

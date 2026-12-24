@@ -2,8 +2,27 @@ import { buildOpenUIPrompt } from "@workspace/pi-protocol/openui-prompt"
 
 import type { PlanModeState } from "./plan-state"
 import type { ChatMode } from "@workspace/pi-protocol/chat-protocol"
+import type { OpenUIPromptMode } from "@workspace/pi-protocol/openui-prompt"
 
 type LocalToolMode = "agent" | "plan" | "harness"
+
+const openUiPromptCache = new Map<OpenUIPromptMode, string>()
+
+function getOpenUIPrompt(mode: OpenUIPromptMode): string {
+  let prompt = openUiPromptCache.get(mode)
+  if (prompt === undefined) {
+    prompt = buildOpenUIPrompt(mode)
+    openUiPromptCache.set(mode, prompt)
+  }
+  return prompt
+}
+
+export type BuildModeContextOptions = {
+  /** Override allowed tool names listed in Plan/Harness restrictions (e.g. hosted tools). */
+  allowedTools?: ReadonlyArray<string>
+  /** Tailor guidance for the hosted Cloudflare Durable Object workspace runtime. */
+  hosted?: boolean
+}
 
 /** One catalog entry per local tool. Mode lists are filters, not copied arrays. */
 const MODE_TOOL_CATALOG: Array<{
@@ -70,16 +89,45 @@ export type ModeContextMessage = {
 
 export function buildModeContextMessage(
   state: PlanModeState,
-  mode: ChatMode
+  mode: ChatMode,
+  options?: BuildModeContextOptions
 ): ModeContextMessage | undefined {
+  const isHosted = options?.hosted === true
+
   if (state.enabled) {
+    const planTools = (options?.allowedTools ?? PLAN_MODE_TOOLS).join(", ")
+    if (isHosted) {
+      const openUiPrompt = getOpenUIPrompt("plan")
+      return {
+        customType: PLAN_MODE_CONTEXT_CUSTOM_TYPE,
+        content: `[PLAN MODE ACTIVE]
+You are in plan mode: a read-only exploration mode for safe code analysis.
+
+Restrictions:
+- You can only use: ${planTools}
+- You CANNOT use edit, write, or bash tools.
+- Ask clarifying questions with the questionnaire tool when intent, scope, or tradeoffs are unclear.
+- Treat your workspace as Fleet Pi's own environment. Do not redesign or manage its architecture from Plan mode; switch to Harness mode for that.
+
+Create a concise numbered plan under a "Plan:" header:
+
+Plan:
+1. First step description
+2. Second step description
+
+Do not make code changes in plan mode.
+
+${openUiPrompt}`,
+      }
+    }
+
     return {
       customType: PLAN_MODE_CONTEXT_CUSTOM_TYPE,
       content: `[PLAN MODE ACTIVE]
 You are in plan mode: a read-only exploration mode for safe code analysis.
 
 Restrictions:
-- You can only use: ${PLAN_MODE_TOOLS.join(", ")}
+- You can only use: ${planTools}
 - You CANNOT use edit or write tools.
 - Bash is restricted to read-only local inspection commands. Network access, shell execution, command substitution, redirection, and file/process mutation are blocked.
 - Ask clarifying questions with the questionnaire tool when intent, scope, or tradeoffs are unclear.
@@ -101,7 +149,7 @@ Do not make code changes in plan mode.`,
       .map((todo) => `${todo.step}. ${todo.text}`)
       .join("\n")
 
-    const openUiPrompt = buildOpenUIPrompt("plan-execution")
+    const openUiPrompt = getOpenUIPrompt("plan-execution")
 
     return {
       customType: PLAN_EXECUTION_CONTEXT_CUSTOM_TYPE,
@@ -117,6 +165,31 @@ ${openUiPrompt}`,
   }
 
   if (mode === "harness") {
+    const harnessTools = (options?.allowedTools ?? HARNESS_MODE_TOOLS).join(
+      ", "
+    )
+    if (isHosted) {
+      const openUiPrompt = getOpenUIPrompt("harness")
+      return {
+        customType: HARNESS_MODE_CONTEXT_CUSTOM_TYPE,
+        content: `[HARNESS MODE ACTIVE]
+You are managing Fleet Pi's agent-workspace/ architecture and durable adaptive layer.
+
+Pi architecture alignment:
+- Keep Fleet Pi's core small and prefer Pi-native extension points.
+- Model architecture changes around Pi's documented TypeScript extensions, skills, prompt templates, themes, packages, project settings, sessions, and SDK/runtime APIs.
+
+Restrictions:
+- You can only use: ${harnessTools}
+- Tool paths are relative to your workspace (for example \`memory/project/decisions.md\`).
+- Include \`rationale\` when writing or editing rationale-required paths (\`memory/project/**\`, \`plans/**\`, \`pi/skills/**\`, \`pi/prompts/**\`).
+- Pass \`confirm: true\` before modifying protected \`system/**\` or \`evals/**\` paths.
+- Ask clarifying questions with the questionnaire tool when architecture ownership, Pi compatibility, or safety tradeoffs are unclear.
+
+${openUiPrompt}`,
+      }
+    }
+
     return {
       customType: HARNESS_MODE_CONTEXT_CUSTOM_TYPE,
       content: `[HARNESS MODE ACTIVE]
@@ -128,7 +201,7 @@ Pi architecture alignment:
 - Prefer @earendil-works/pi-coding-agent as the primary facade. Use @earendil-works/pi-ai and @earendil-works/pi-agent-core concepts when deeper model, message, agent state, or runtime architecture work requires them.
 
 Restrictions:
-- You can only use: ${HARNESS_MODE_TOOLS.join(", ")}
+- You can only use: ${harnessTools}
 - Read the repo for context, but do not mutate application code with edit or write.
 - Use workspace_index and project_inventory for orientation.
 - Use workspace_write for durable agent-workspace/ updates and include rationale for rationale-required/protected areas.
@@ -138,7 +211,7 @@ Restrictions:
     }
   }
 
-  const openUiPrompt = buildOpenUIPrompt(mode === "plan" ? "plan" : "agent")
+  const openUiPrompt = getOpenUIPrompt(mode === "plan" ? "plan" : "agent")
 
   return {
     customType: AGENT_MODE_CONTEXT_CUSTOM_TYPE,

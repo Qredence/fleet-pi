@@ -20,6 +20,13 @@
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"
   },
+  "imports": {
+    "#zod-openapi": {
+      "browser": "./src/schemas/z-browser.ts",
+      "workerd": "./src/schemas/z-browser.ts",
+      "default": "./src/schemas/z-openapi.ts"
+    }
+  },
   "exports": {
     ".": "./src/index.ts",
     "./chat-types": "./src/chat-types.ts",

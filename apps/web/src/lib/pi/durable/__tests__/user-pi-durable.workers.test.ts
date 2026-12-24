@@ -22,6 +22,15 @@ type PlanFixtureStub = ReturnType<typeof env.USER_PI_DURABLE.getByName> & {
   ) => Promise<{ state: PlanModeState; version: number }>
   storedPlanAssistantId: (conversationId: string) => Promise<string | undefined>
   storedPlanVersion: (conversationId: string) => Promise<number>
+  sessionSummaryRows: () => Promise<
+    Array<{
+      conversation_id: string
+      first_message: string
+      message_count: number
+      last_entry_id: number
+      dirty: number
+    }>
+  >
 }
 
 function chat(user: string) {
@@ -733,5 +742,127 @@ describe("UserPiDurable lifecycle", () => {
     }
     await events(await retry)
     expect(await owner.stub.readFixtureVolume(path)).toBe("keep me")
+  })
+
+  it("lists slash commands from the DO store without waking a stopped sandbox", async () => {
+    const owner = chat("commands-no-wake")
+    expect(
+      (
+        await owner.request("/workspace/fs", "POST", {
+          op: "write",
+          path: "pi/prompts/deploy-check.md",
+          content: "---\ndescription: Verify deploy\n---\nCheck deploy $1",
+        })
+      ).status
+    ).toBe(200)
+    await owner.stub.reportSandboxNotReady()
+
+    const response = await owner.request("/commands")
+    expect(response.status).toBe(200)
+    const body = (await response.json()) as {
+      commands: Array<{ name: string; description?: string; source: string }>
+    }
+    expect(body.commands).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: "deploy-check",
+          description: "Verify deploy",
+          source: "prompt",
+        }),
+      ])
+    )
+  })
+
+  it("serves read-only /workspace/fs operations and maintains fleet_session_summaries across lifecycle", async () => {
+    const owner = chat("summaries-lifecycle")
+    expect(
+      (
+        await owner.request("/workspace/fs", "POST", {
+          op: "write",
+          path: "scratch/read-check.md",
+          content: "fast read",
+        })
+      ).status
+    ).toBe(200)
+    expect(
+      await (
+        await owner.request("/workspace/fs", "POST", {
+          op: "read",
+          path: "scratch/read-check.md",
+        })
+      ).json()
+    ).toEqual({ content: "fast read" })
+    expect(
+      await (
+        await owner.request("/workspace/fs", "POST", {
+          op: "stat",
+          path: "scratch/read-check.md",
+        })
+      ).json()
+    ).toEqual({ kind: "file", size: 9 })
+
+    const id = await owner.create()
+    expect(await owner.stub.sessionSummaryRows()).toEqual([
+      expect.objectContaining({
+        conversation_id: id,
+        first_message: "New chat",
+        message_count: 0,
+        dirty: 0,
+      }),
+    ])
+
+    await events(
+      await owner.submit(id, "hosted", crypto.randomUUID(), "summarize me")
+    )
+    expect(await owner.stub.sessionSummaryRows()).toEqual([
+      expect.objectContaining({
+        conversation_id: id,
+        first_message: "summarize me",
+        message_count: 2,
+        dirty: 0,
+      }),
+    ])
+
+    const fork = await owner.request("/fork?id=" + id, "POST")
+    expect(fork.status).toBe(200)
+    const { conversationId: forkedId } = (await fork.json()) as {
+      conversationId: string
+    }
+    expect(await owner.stub.sessionSummaryRows()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          conversation_id: id,
+          first_message: "summarize me",
+          message_count: 2,
+          dirty: 0,
+        }),
+        expect.objectContaining({
+          conversation_id: forkedId,
+          first_message: "summarize me",
+          message_count: 2,
+          dirty: 0,
+        }),
+      ])
+    )
+
+    expect((await owner.request("/session?id=" + id, "DELETE")).status).toBe(
+      200
+    )
+    expect(await owner.stub.sessionSummaryRows()).toEqual([
+      expect.objectContaining({
+        conversation_id: forkedId,
+        first_message: "summarize me",
+        message_count: 2,
+      }),
+    ])
+    expect(await (await owner.request("/sessions")).json()).toMatchObject({
+      sessions: [
+        {
+          id: forkedId,
+          firstMessage: "summarize me",
+          messageCount: 2,
+        },
+      ],
+    })
   })
 })

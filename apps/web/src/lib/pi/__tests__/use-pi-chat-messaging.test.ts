@@ -351,3 +351,303 @@ describe("queueFollowUp", () => {
     ).rejects.toThrow("queue failed")
   })
 })
+
+describe("rAF stream coalescing and minimal slice updates", () => {
+  function renderTrackedMessaging() {
+    const abortRef: MutableRefObject<AbortController | null> = { current: null }
+    const followUpAbortRef: MutableRefObject<AbortController | null> = {
+      current: null,
+    }
+    const activityLabelRef: MutableRefObject<string | undefined> = {
+      current: undefined,
+    }
+    const messagesRef: MutableRefObject<Array<ChatMessage>> = { current: [] }
+    const planLabelRef: MutableRefObject<string | undefined> = {
+      current: undefined,
+    }
+    const usageRef: MutableRefObject<
+      { input: number; output: number; totalTokens: number } | undefined
+    > = { current: undefined }
+    const queueRef: MutableRefObject<QueueState> = {
+      current: { followUp: [], steering: [] },
+    }
+    const sessionMetadataRef: MutableRefObject<ChatSessionMetadata> = {
+      current: { sessionId: "session-1" },
+    }
+
+    const setActivityLabelSynced = vi.fn((next: string | undefined) => {
+      activityLabelRef.current = next
+    })
+    const setMessagesSynced = vi.fn(
+      (
+        next:
+          | Array<ChatMessage>
+          | ((current: Array<ChatMessage>) => Array<ChatMessage>)
+      ) => {
+        messagesRef.current =
+          typeof next === "function" ? next(messagesRef.current) : next
+      }
+    )
+    const setPlanLabelSynced = vi.fn((next: string | undefined) => {
+      planLabelRef.current = next
+    })
+    const setUsageSynced = vi.fn(
+      (
+        next: { input: number; output: number; totalTokens: number } | undefined
+      ) => {
+        usageRef.current = next
+      }
+    )
+    const setQueueSynced = vi.fn((next: QueueState) => {
+      queueRef.current = next
+    })
+    const setSessionMetadataSynced = vi.fn((next: ChatSessionMetadata) => {
+      sessionMetadataRef.current = next
+    })
+    const setStatus = vi.fn()
+    const setError = vi.fn()
+
+    const hook = renderHook(() =>
+      usePiChatMessaging({
+        abortRef,
+        activityLabelRef,
+        client: { streamMessage: vi.fn() } as unknown as ChatClient,
+        followUpAbortRef,
+        messagesRef,
+        mode: "agent",
+        model: { id: "model", provider: "google" },
+        planLabelRef,
+        usageRef,
+        queueRef,
+        recoverFromForbiddenSession: () => Promise.resolve(),
+        refreshSessions: () => Promise.resolve(),
+        sessionMetadataRef,
+        setActivityLabelSynced,
+        setError,
+        setMessagesSynced,
+        setPlanLabelSynced,
+        setUsageSynced,
+        setQueueSynced,
+        setSessionMetadataSynced,
+        setStatus,
+        status: "streaming",
+      })
+    )
+
+    return {
+      ...hook,
+      messagesRef,
+      setActivityLabelSynced,
+      setMessagesSynced,
+      setPlanLabelSynced,
+      setQueueSynced,
+      setSessionMetadataSynced,
+      setUsageSynced,
+    }
+  }
+
+  it("coalesces delta and thinking events into a single animation frame commit", () => {
+    const callbacks = new Map<number, FrameRequestCallback>()
+    let nextId = 1
+    const rafMock = vi.fn((cb: FrameRequestCallback) => {
+      const id = nextId++
+      callbacks.set(id, cb)
+      return id
+    })
+    const cafMock = vi.fn((id: number) => {
+      callbacks.delete(id)
+    })
+    vi.stubGlobal("requestAnimationFrame", rafMock)
+    vi.stubGlobal("cancelAnimationFrame", cafMock)
+
+    try {
+      const tracked = renderTrackedMessaging()
+      const assistantId = { current: null as string | null }
+
+      act(() => {
+        tracked.result.current.handleStreamEvent(
+          { type: "start", id: "a1", runId: "a1", sessionId: "session-1" },
+          assistantId
+        )
+      })
+      tracked.setMessagesSynced.mockClear()
+      tracked.setSessionMetadataSynced.mockClear()
+      tracked.setQueueSynced.mockClear()
+      tracked.setActivityLabelSynced.mockClear()
+      tracked.setPlanLabelSynced.mockClear()
+      tracked.setUsageSynced.mockClear()
+
+      act(() => {
+        tracked.result.current.handleStreamEvent(
+          { type: "thinking", text: "step 1" },
+          assistantId
+        )
+        tracked.result.current.handleStreamEvent(
+          { type: "thinking", text: "step 1 + 2" },
+          assistantId
+        )
+        tracked.result.current.handleStreamEvent(
+          { type: "delta", text: "Hello " },
+          assistantId
+        )
+        tracked.result.current.handleStreamEvent(
+          { type: "delta", text: "world" },
+          assistantId
+        )
+        tracked.result.current.handleStreamEvent(
+          { type: "delta", text: "!" },
+          assistantId
+        )
+      })
+
+      expect(rafMock).toHaveBeenCalledTimes(1)
+      expect(tracked.setMessagesSynced).not.toHaveBeenCalled()
+
+      act(() => {
+        for (const cb of callbacks.values()) cb(16)
+      })
+
+      expect(tracked.setMessagesSynced).toHaveBeenCalledTimes(1)
+      expect(tracked.setSessionMetadataSynced).not.toHaveBeenCalled()
+      expect(tracked.setQueueSynced).not.toHaveBeenCalled()
+      expect(tracked.setActivityLabelSynced).not.toHaveBeenCalled()
+      expect(tracked.setPlanLabelSynced).not.toHaveBeenCalled()
+      expect(tracked.setUsageSynced).not.toHaveBeenCalled()
+
+      expect(tracked.messagesRef.current[0]?.parts).toEqual([
+        {
+          type: "tool-Thinking",
+          toolCallId: "a1-thinking-0",
+          state: "input-streaming",
+          input: { thought: "step 1 + 2" },
+          output: "step 1 + 2",
+        },
+        { type: "text", text: "Hello world!" },
+      ])
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it("flushes buffered tokens immediately when a structural event arrives and skips unchanged slice setters", () => {
+    const callbacks = new Map<number, FrameRequestCallback>()
+    let nextId = 1
+    const rafMock = vi.fn((cb: FrameRequestCallback) => {
+      const id = nextId++
+      callbacks.set(id, cb)
+      return id
+    })
+    const cafMock = vi.fn((id: number) => {
+      callbacks.delete(id)
+    })
+    vi.stubGlobal("requestAnimationFrame", rafMock)
+    vi.stubGlobal("cancelAnimationFrame", cafMock)
+
+    try {
+      const tracked = renderTrackedMessaging()
+      const assistantId = { current: null as string | null }
+
+      act(() => {
+        tracked.result.current.handleStreamEvent(
+          { type: "start", id: "a1", runId: "a1", sessionId: "session-1" },
+          assistantId
+        )
+      })
+      tracked.setMessagesSynced.mockClear()
+      tracked.setPlanLabelSynced.mockClear()
+      tracked.setQueueSynced.mockClear()
+      tracked.setActivityLabelSynced.mockClear()
+      tracked.setSessionMetadataSynced.mockClear()
+      tracked.setUsageSynced.mockClear()
+
+      act(() => {
+        tracked.result.current.handleStreamEvent(
+          { type: "delta", text: "Before tool " },
+          assistantId
+        )
+        tracked.result.current.handleStreamEvent(
+          {
+            type: "tool",
+            part: {
+              type: "tool-Read",
+              toolCallId: "t1",
+              state: "input-available",
+              input: { path: "README.md" },
+            },
+          },
+          assistantId
+        )
+      })
+
+      expect(cafMock).toHaveBeenCalledTimes(1)
+      expect(tracked.setMessagesSynced).toHaveBeenCalledTimes(1)
+      expect(tracked.setQueueSynced).not.toHaveBeenCalled()
+      expect(tracked.setPlanLabelSynced).not.toHaveBeenCalled()
+      expect(tracked.messagesRef.current[0]?.parts).toEqual([
+        {
+          type: "tool-Read",
+          toolCallId: "t1",
+          state: "input-available",
+          input: { path: "README.md" },
+        },
+        { type: "text", text: "Before tool " },
+      ])
+
+      tracked.setMessagesSynced.mockClear()
+      act(() => {
+        tracked.result.current.handleStreamEvent(
+          {
+            type: "queue",
+            steering: ["steer-1"],
+            followUp: [],
+          },
+          assistantId
+        )
+      })
+
+      expect(tracked.setQueueSynced).toHaveBeenCalledTimes(1)
+      expect(tracked.setMessagesSynced).not.toHaveBeenCalled()
+      expect(tracked.setPlanLabelSynced).not.toHaveBeenCalled()
+      expect(tracked.setActivityLabelSynced).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it("flushes buffered delta before throwing on an error event", () => {
+    const rafMock = vi.fn(() => 1)
+    const cafMock = vi.fn()
+    vi.stubGlobal("requestAnimationFrame", rafMock)
+    vi.stubGlobal("cancelAnimationFrame", cafMock)
+
+    try {
+      const tracked = renderTrackedMessaging()
+      const assistantId = { current: null as string | null }
+
+      act(() => {
+        tracked.result.current.handleStreamEvent(
+          { type: "start", id: "a1", runId: "a1", sessionId: "session-1" },
+          assistantId
+        )
+        tracked.result.current.handleStreamEvent(
+          { type: "delta", text: "Partial output" },
+          assistantId
+        )
+      })
+
+      expect(() =>
+        tracked.result.current.handleStreamEvent(
+          { type: "error", message: "Stream failed" },
+          assistantId
+        )
+      ).toThrow("Stream failed")
+
+      expect(cafMock).toHaveBeenCalledWith(1)
+      expect(tracked.messagesRef.current[0]?.parts).toEqual([
+        { type: "text", text: "Partial output" },
+      ])
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+})

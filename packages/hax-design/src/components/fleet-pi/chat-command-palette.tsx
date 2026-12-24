@@ -1,15 +1,18 @@
 "use client"
 
 import {
+  Cpu,
   Folder,
+  GitFork,
   Hammer,
   History,
-  Keyboard,
   Library,
   Monitor,
   Moon,
   Package,
+  PanelRightClose,
   Plus,
+  Settings,
   Sparkles,
   Square,
   Sun,
@@ -24,6 +27,7 @@ import {
   CommandItem,
   CommandList,
   CommandSeparator,
+  CommandShortcut,
 } from "../command"
 
 import type { RightPanel, ThemePreference } from "../../lib/canvas-utils"
@@ -42,10 +46,16 @@ export type CommandPaletteProps = {
   onResumeSession: (session: ChatSessionInfo) => void
   onSetRightPanel: (panel: RightPanel) => void
   onThemeChange: (theme: ThemePreference) => void
+  onOpenSettings?: (tab?: string) => void
+  onOpenModelPicker?: () => void
+  onForkSession?: () => void
+  onCloseRightPanel?: () => void
+  hasOpenRightPanel?: boolean
   sessions: Array<ChatSessionInfo>
   isStreaming: boolean
   themePreference: ThemePreference
   agentOnly?: boolean
+  enableShortcut?: boolean
 }
 
 export function ChatCommandPalette({
@@ -58,16 +68,27 @@ export function ChatCommandPalette({
   onResumeSession,
   onSetRightPanel,
   onThemeChange,
+  onOpenSettings,
+  onOpenModelPicker,
+  onForkSession,
+  onCloseRightPanel,
+  hasOpenRightPanel = false,
   sessions,
   isStreaming,
   themePreference,
   agentOnly = false,
+  enableShortcut = true,
 }: CommandPaletteProps) {
   const [search, setSearch] = useState("")
 
   useEffect(() => {
+    if (!enableShortcut) return
     const handleKeyDown = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key === "k") {
+      if (
+        !event.altKey &&
+        (event.metaKey || event.ctrlKey) &&
+        event.key.toLowerCase() === "k"
+      ) {
         event.preventDefault()
         onOpenChange(!open)
       }
@@ -75,7 +96,7 @@ export function ChatCommandPalette({
 
     window.addEventListener("keydown", handleKeyDown)
     return () => window.removeEventListener("keydown", handleKeyDown)
-  }, [open, onOpenChange])
+  }, [enableShortcut, open, onOpenChange])
 
   useEffect(() => {
     if (open) setSearch("")
@@ -103,6 +124,7 @@ export function ChatCommandPalette({
           >
             <Plus className="mr-2 size-4" />
             <span>New session</span>
+            <CommandShortcut>/new</CommandShortcut>
           </CommandItem>
           {isStreaming && (
             <CommandItem
@@ -111,6 +133,41 @@ export function ChatCommandPalette({
             >
               <Square className="mr-2 size-4" />
               <span>Stop generation</span>
+            </CommandItem>
+          )}
+          {onOpenModelPicker && (
+            <CommandItem
+              onSelect={() => handleSelect(onOpenModelPicker)}
+              keywords={["model", "switch", "llm", "picker"]}
+            >
+              <Cpu className="mr-2 size-4" />
+              <span>Switch model</span>
+              <CommandShortcut>/model</CommandShortcut>
+            </CommandItem>
+          )}
+          {onForkSession && (
+            <CommandItem
+              onSelect={() => handleSelect(onForkSession)}
+              keywords={["fork", "session", "branch", "duplicate"]}
+            >
+              <GitFork className="mr-2 size-4" />
+              <span>Fork session</span>
+            </CommandItem>
+          )}
+          {onOpenSettings && (
+            <CommandItem
+              onSelect={() => handleSelect(() => onOpenSettings())}
+              keywords={[
+                "settings",
+                "preferences",
+                "config",
+                "providers",
+                "account",
+              ]}
+            >
+              <Settings className="mr-2 size-4" />
+              <span>Open Settings</span>
+              <CommandShortcut>/settings</CommandShortcut>
             </CommandItem>
           )}
           {mode !== "agent" && (
@@ -166,6 +223,16 @@ export function ChatCommandPalette({
             <Package className="mr-2 size-4" />
             <span>Open Artifacts</span>
           </CommandItem>
+          {hasOpenRightPanel && onCloseRightPanel && (
+            <CommandItem
+              onSelect={() => handleSelect(onCloseRightPanel)}
+              keywords={["close", "hide", "panel", "sidebar"]}
+            >
+              <PanelRightClose className="me-2 size-4" />
+              <span>Close right panel</span>
+              <CommandShortcut>Esc</CommandShortcut>
+            </CommandItem>
+          )}
         </CommandGroup>
 
         {sessions.length > 0 && (
@@ -195,35 +262,30 @@ export function ChatCommandPalette({
         <CommandSeparator />
 
         <CommandGroup heading="Theme">
+          {/* CommandItem renders its built-in <Check> icon when data-checked="true". */}
           <CommandItem
+            data-checked={themePreference === "light" ? "true" : undefined}
             onSelect={() => handleSelect(() => onThemeChange("light"))}
             keywords={["theme", "light"]}
           >
             <Sun className="mr-2 size-4" />
             <span>Light</span>
-            {themePreference === "light" && (
-              <Keyboard className="ml-auto size-3 opacity-50" />
-            )}
           </CommandItem>
           <CommandItem
+            data-checked={themePreference === "dark" ? "true" : undefined}
             onSelect={() => handleSelect(() => onThemeChange("dark"))}
             keywords={["theme", "dark"]}
           >
             <Moon className="mr-2 size-4" />
             <span>Dark</span>
-            {themePreference === "dark" && (
-              <Keyboard className="ml-auto size-3 opacity-50" />
-            )}
           </CommandItem>
           <CommandItem
+            data-checked={themePreference === "system" ? "true" : undefined}
             onSelect={() => handleSelect(() => onThemeChange("system"))}
             keywords={["theme", "system"]}
           >
             <Monitor className="mr-2 size-4" />
             <span>System</span>
-            {themePreference === "system" && (
-              <Keyboard className="ml-auto size-3 opacity-50" />
-            )}
           </CommandItem>
         </CommandGroup>
       </CommandList>

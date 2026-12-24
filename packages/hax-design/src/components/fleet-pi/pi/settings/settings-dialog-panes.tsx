@@ -1,3 +1,4 @@
+import { AccountSection } from "../config-panel/sections/account-section"
 import { AgentLoopSection } from "../config-panel/sections/agent-loop-section"
 import { ModelDefaultsSection } from "../config-panel/sections/model-defaults-section"
 import { PersonalizationSection } from "../config-panel/sections/personalization-section"
@@ -118,5 +119,6 @@ export function settingsSectionPanes(
       />
     ),
     "pi-harness": () => resourcesPane("harness"),
+    account: () => <AccountSection />,
   }
 }

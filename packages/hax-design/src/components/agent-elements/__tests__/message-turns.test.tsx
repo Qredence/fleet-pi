@@ -3,10 +3,12 @@ import { describe, expect, it } from "vitest"
 
 import { ActivityTrace } from "../activity-trace"
 import { ErrorMessage } from "../error-message"
+import { groupMessagesIntoTurns } from "../message-list"
 import { buildAssistantElements } from "../message-turns"
 
 import type { CustomToolRendererProps } from "../types"
 import type { ToolRendererProps } from "../utils/chat-message-parts"
+import type { ChatMessage } from "@workspace/pi-protocol/chat-types"
 import type { ReactElement, ReactNode } from "react"
 
 const StubToolRenderer = (_props: ToolRendererProps) => null
@@ -259,5 +261,65 @@ describe("buildAssistantElements", () => {
     expect(elements).toHaveLength(1)
     expect(asElement(elements[0]).key).toBe("bash1")
     expect(asElement(elements[0]).props.parts).toEqual([withId, withoutId])
+  })
+
+  it("scopes TextRendererComponent isStreaming to the last message only", () => {
+    const parts = [{ type: "text", text: "historical response" }]
+
+    const historical = buildAssistantElements(
+      parts,
+      buildOptions({ isLast: false, isStreaming: true })
+    )
+    const historicalTextEl = asElement(asElement(historical[0]).props.children)
+    expect(historicalTextEl.props.isStreaming).toBe(false)
+
+    const live = buildAssistantElements(
+      parts,
+      buildOptions({ isLast: true, isStreaming: true })
+    )
+    const liveTextEl = asElement(asElement(live[0]).props.children)
+    expect(liveTextEl.props.isStreaming).toBe(true)
+  })
+})
+
+describe("groupMessagesIntoTurns", () => {
+  it("preserves stable turn objects and assistantMsgs references for completed historical turns during streaming", () => {
+    const u1: ChatMessage = {
+      id: "u1",
+      role: "user",
+      parts: [{ type: "text", text: "first" }],
+    }
+    const a1: ChatMessage = {
+      id: "a1",
+      role: "assistant",
+      parts: [{ type: "text", text: "reply 1" }],
+    }
+    const u2: ChatMessage = {
+      id: "u2",
+      role: "user",
+      parts: [{ type: "text", text: "second" }],
+    }
+    const a2Token1: ChatMessage = {
+      id: "a2",
+      role: "assistant",
+      parts: [{ type: "text", text: "hel" }],
+    }
+    const a2Token2: ChatMessage = {
+      id: "a2",
+      role: "assistant",
+      parts: [{ type: "text", text: "hello world" }],
+    }
+
+    const turnsBefore = groupMessagesIntoTurns([u1, a1, u2, a2Token1])
+    const turnsAfter = groupMessagesIntoTurns([u1, a1, u2, a2Token2])
+
+    expect(turnsBefore).toHaveLength(2)
+    expect(turnsAfter).toHaveLength(2)
+    // Historical turn keeps the exact same object and assistantMsgs array reference.
+    expect(turnsAfter[0]).toBe(turnsBefore[0])
+    expect(turnsAfter[0]?.assistantMsgs).toBe(turnsBefore[0]?.assistantMsgs)
+    // Streaming turn updates cleanly.
+    expect(turnsAfter[1]).not.toBe(turnsBefore[1])
+    expect(turnsAfter[1]?.assistantMsgs[0]).toBe(a2Token2)
   })
 })

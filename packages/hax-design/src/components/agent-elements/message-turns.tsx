@@ -144,12 +144,13 @@ export const AssistantTurn = memo(function AssistantTurnComponent({
       <div className="flex flex-col gap-3">
         {assistantMsgs.map((msg, i) => {
           const isLastMsg = isLastTurn && i === assistantMsgs.length - 1
+          const isMsgStreaming = isLastMsg && isStreaming
           return (
             <AssistantParts
               key={msg.id}
               msg={msg}
               isLast={isLastMsg}
-              isStreaming={isStreaming}
+              isStreaming={isMsgStreaming}
               suppressQuestionTool={suppressQuestionTool}
               ToolRendererComponent={ToolRendererComponent}
               TextRendererComponent={TextRendererComponent}
@@ -381,7 +382,7 @@ export function buildAssistantElements(
       >
         <TextRendererComponent
           content={text}
-          isStreaming={isStreaming}
+          isStreaming={isLast && isStreaming}
           messageId={messageId}
           onOpenUIAction={onOpenUIAction}
           className="leading-relaxed [&_p]:leading-relaxed"
@@ -434,7 +435,7 @@ function isActivityTool(
   )
 }
 
-function AssistantParts({
+const AssistantParts = memo(function AssistantPartsComponent({
   msg,
   isLast,
   isStreaming,
@@ -483,4 +484,4 @@ function AssistantParts({
   }
 
   return <div className="group/assistant-turn">{elements}</div>
-}
+})

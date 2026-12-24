@@ -12,13 +12,21 @@ import { afterEach, describe, expect, it } from "vitest"
 
 import { WorkspaceFileResponseSchema } from "@workspace/pi-protocol/chat-protocol.zod"
 
-import { loadAgentWorkspaceFile, loadAgentWorkspaceTree } from "../server"
+import {
+  bindWorkspaceFSBootstrapKey,
+  clearSandboxBootstrapCacheForTests,
+  ensureAgentWorkspace,
+  loadAgentWorkspaceFile,
+  loadAgentWorkspaceTree,
+} from "../server"
 
 import type { AppRuntimeContext } from "../../app-runtime"
+import type { WorkspaceFS } from "../workspace-fs"
 
 const roots = new Set<string>()
 
 afterEach(() => {
+  clearSandboxBootstrapCacheForTests()
   for (const root of roots) {
     rmSync(root, { force: true, recursive: true })
   }
@@ -250,5 +258,46 @@ describe("workspace server", () => {
     expect(WorkspaceFileResponseSchema.safeParse(unsupported).success).toBe(
       true
     )
+  })
+
+  it("shares the TTL bootstrap cache across distinct per-request WorkspaceFS wrappers via bound cache key", async () => {
+    const context = createWorkspaceContext()
+    // Seed a real local workspace first so our virtual FS mirrors valid files.
+    await loadAgentWorkspaceTree(context)
+    const { createLocalWorkspaceFS } = await import("../workspace-fs")
+    const localFS = createLocalWorkspaceFS()
+
+    let statCalls = 0
+    const wrapFS = (): WorkspaceFS => ({
+      access: (path) => localFS.access(path),
+      mkdir: (path, options) => localFS.mkdir(path, options),
+      readFile: (path, encoding) => localFS.readFile(path, encoding),
+      readdir: (path) => localFS.readdir(path),
+      stat: (path) => {
+        statCalls += 1
+        return localFS.stat(path)
+      },
+      writeFile: (path, content, options) =>
+        localFS.writeFile(path, content, options),
+    })
+
+    const cacheKey = `hosted-sandbox:user-1:sbx-1:${context.workspaceRoot}`
+    const firstFS = bindWorkspaceFSBootstrapKey(wrapFS(), cacheKey)
+    const firstHealth = await ensureAgentWorkspace({
+      ...context,
+      workspaceFS: firstFS,
+    })
+    expect(firstHealth.workspace.available).toBe(true)
+    const callsAfterFirst = statCalls
+    expect(callsAfterFirst).toBeGreaterThan(0)
+
+    // A fresh WorkspaceFS wrapper with the same bound key hits the cache with 0 RPCs.
+    const secondFS = bindWorkspaceFSBootstrapKey(wrapFS(), cacheKey)
+    const secondHealth = await ensureAgentWorkspace({
+      ...context,
+      workspaceFS: secondFS,
+    })
+    expect(secondHealth).toEqual(firstHealth)
+    expect(statCalls).toBe(callsAfterFirst)
   })
 })

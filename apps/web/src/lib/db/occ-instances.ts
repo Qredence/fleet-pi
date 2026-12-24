@@ -399,31 +399,3 @@ export async function removeOccInstance(userId: string, instanceId: string) {
     )
   }, userId)
 }
-
-/**
- * Loads the decrypted API key for a stored OCC instance.
- *
- * @param userId - The user who owns the instance
- * @param instanceId - The instance identifier
- * @returns The decrypted API key, or `undefined` when the user, database configuration, or stored key is unavailable
- */
-export async function loadOccInstanceApiKey(
-  userId: string | undefined,
-  instanceId: string
-): Promise<string | undefined> {
-  if (!userId || !isChatDatabaseConfigured()) return undefined
-  const secret = requireEncryptionSecret()
-  return withOccInstancesRead(
-    userId,
-    async (client) => {
-      const res = await client.query<{ encrypted_key: string }>(
-        `SELECT encrypted_key FROM pi_user_providers
-         WHERE user_id = $1 AND provider_id = $2`,
-        [userId, instanceId]
-      )
-      if (res.rows.length === 0) return undefined
-      return decryptString(res.rows[0].encrypted_key, secret) ?? undefined
-    },
-    undefined
-  )
-}

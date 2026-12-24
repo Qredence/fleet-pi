@@ -59,13 +59,14 @@ export function useChatShellState(modelsData: ChatModelsResponse | undefined) {
     [modelsData]
   )
   const [modelKey, setModelKey] = useState<string | undefined>()
-  const [mode, setMode] = useState<ChatMode>(() => storedMode)
+  const mode = storedMode
   const modeRef = useRef(mode)
   const [rightPanel, setRightPanelState] = useState<RightPanel>(null)
   const [selectedWorkspacePath, setSelectedWorkspacePath] = useState<
     string | null
   >(null)
-  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
+  const [commandPaletteOpen, setCommandPaletteOpenState] = useState(false)
+  const [hasOpenedCommandPalette, setHasOpenedCommandPalette] = useState(false)
   const [themePreference, setThemePreference] = useState<ThemePreference>(() =>
     readStoredThemePreference()
   )
@@ -73,9 +74,33 @@ export function useChatShellState(modelsData: ChatModelsResponse | undefined) {
     readStoredResourceCanvasWidth()
   )
 
+  const setCommandPaletteOpen = useCallback((open: boolean) => {
+    if (open) setHasOpenedCommandPalette(true)
+    setCommandPaletteOpenState(open)
+  }, [])
+
   useEffect(() => {
     modeRef.current = mode
   }, [mode])
+
+  useEffect(() => {
+    // oxlint-disable-next-line typescript/no-unnecessary-condition -- `window` is absent during SSR; DOM lib types always define it.
+    if (typeof window === "undefined") return undefined
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (
+        !event.altKey &&
+        (event.metaKey || event.ctrlKey) &&
+        event.key.toLowerCase() === "k"
+      ) {
+        event.preventDefault()
+        setCommandPaletteOpen(!commandPaletteOpen)
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown)
+    return () => window.removeEventListener("keydown", handleKeyDown)
+  }, [commandPaletteOpen, setCommandPaletteOpen])
 
   useEffect(() => {
     if (models.length === 0) return
@@ -150,7 +175,6 @@ export function useChatShellState(modelsData: ChatModelsResponse | undefined) {
             ? "harness"
             : "agent"
       modeRef.current = normalized
-      setMode(normalized)
       setStoredMode(normalized)
     },
     [setStoredMode]
@@ -225,6 +249,7 @@ export function useChatShellState(modelsData: ChatModelsResponse | undefined) {
     handleModeChange,
     handleResourceCanvasResizeStart,
     handleThemePreferenceChange,
+    hasOpenedCommandPalette,
     initialSessionMetadata: storedSessionMetadata,
     mode,
     modelKey,

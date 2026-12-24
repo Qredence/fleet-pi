@@ -7,12 +7,15 @@ import type {
   ChatMode,
   ChatResourcesResponse,
   ChatSessionInfo,
+  WorkspaceTreeNode,
   WorkspaceTreeResponse,
 } from "@workspace/pi-protocol/chat-protocol"
 import type {
   ChatMessage,
   ChatToolPart,
 } from "@workspace/pi-protocol/chat-types"
+
+const EMPTY_SUGGESTIONS: Array<SuggestionItem> = []
 
 export function useActiveSessionLabel({
   activeSessionId,
@@ -30,61 +33,98 @@ export function useActiveSessionLabel({
 }
 
 export function useChatSuggestions({
+  enabled = true,
   messages,
   mode,
   resources,
   workspaceTree,
 }: {
+  enabled?: boolean
   messages: Array<ChatMessage>
   mode: ChatMode
   resources: ChatResourcesResponse | null
   workspaceTree: WorkspaceTreeResponse | null
 }) {
-  return useMemo(
+  const hasAgentsFile = useMemo(
     () =>
-      buildContextSuggestions({
-        messages,
-        mode,
-        resources,
-        workspaceTree,
-      }),
-    [messages, mode, resources, workspaceTree]
+      Boolean(resources?.agentsFiles.some((file) => file.name === "AGENTS.md")),
+    [resources]
   )
+
+  const hasFrontendSkill = useMemo(
+    () => computeHasFrontendSkill(resources, workspaceTree),
+    [resources, workspaceTree]
+  )
+
+  return useMemo(() => {
+    if (!enabled) return EMPTY_SUGGESTIONS
+    return buildContextSuggestions({
+      hasAgentsFile,
+      hasFrontendSkill,
+      messages,
+      mode,
+    })
+  }, [enabled, hasAgentsFile, hasFrontendSkill, messages, mode])
+}
+
+export function computeHasFrontendSkill(
+  resources: ChatResourcesResponse | null,
+  workspaceTree: WorkspaceTreeResponse | null
+): boolean {
+  if (
+    resources?.skills.some((skill) =>
+      `${skill.name} ${skill.description ?? ""}`
+        .toLowerCase()
+        .includes("frontend")
+    )
+  ) {
+    return true
+  }
+
+  return workspaceTree
+    ? treeHasNodeMatching(workspaceTree.nodes, "frontend")
+    : false
+}
+
+function treeHasNodeMatching(
+  nodes: ReadonlyArray<WorkspaceTreeNode>,
+  needle: string
+): boolean {
+  for (const node of nodes) {
+    if (
+      node.name.toLowerCase().includes(needle) ||
+      node.path.toLowerCase().includes(needle)
+    ) {
+      return true
+    }
+    if (node.children && treeHasNodeMatching(node.children, needle)) {
+      return true
+    }
+  }
+  return false
 }
 
 function buildContextSuggestions({
+  hasAgentsFile,
+  hasFrontendSkill,
   messages,
   mode,
-  resources,
-  workspaceTree,
 }: {
+  hasAgentsFile: boolean
+  hasFrontendSkill: boolean
   messages: Array<ChatMessage>
   mode: ChatMode
-  resources: ChatResourcesResponse | null
-  workspaceTree: WorkspaceTreeResponse | null
 }): Array<SuggestionItem> {
-  const hasAgentsFile = Boolean(
-    resources?.agentsFiles.some((file) => file.name === "AGENTS.md")
-  )
-  const hasFrontendSkill =
-    Boolean(
-      resources?.skills.some((skill) =>
-        `${skill.name} ${skill.description ?? ""}`
-          .toLowerCase()
-          .includes("frontend")
-      )
-    ) ||
-    Boolean(
-      workspaceTree?.nodes.some((node) =>
-        JSON.stringify(node).toLowerCase().includes("frontend")
-      )
-    )
-
-  // Mode-specific suggestions (independent of conversation content)
+  // Mode-specific starter suggestions (Plan & Harness are mode-scoped)
   if (mode === "plan") {
     return [
       suggestionItem("plan-codebase", "Plan a codebase walkthrough"),
-      suggestionItem("plan-skill", 'Plan around the "frontend" skill'),
+      suggestionItem(
+        "plan-skill",
+        hasFrontendSkill
+          ? 'Plan around the "frontend" skill'
+          : "Plan a new feature step by step"
+      ),
       suggestionItem("plan-tests", "Plan the next validation steps"),
     ]
   }
@@ -100,7 +140,7 @@ function buildContextSuggestions({
     ]
   }
 
-  // No messages — empty state (only used for centered empty suggestions)
+  // No messages — crisp Agent empty-state starters
   if (messages.length === 0) {
     return [
       suggestionItem("overview", "Summarize this project"),
@@ -112,16 +152,14 @@ function buildContextSuggestions({
       ),
       suggestionItem(
         "docs",
-        hasAgentsFile ? "Read AGENTS.md" : "Tell me about this project"
+        hasAgentsFile ? "Read AGENTS.md" : "Explore the codebase structure"
       ),
     ]
   }
 
-  // Derive context from the last assistant message
-  const lastAssistant = [...messages]
-    .reverse()
-    .find((m) => m.role === "assistant")
-  const lastUser = [...messages].reverse().find((m) => m.role === "user")
+  // Derive context from the last assistant and user messages without copying
+  const lastAssistant = findLastMessageByRole(messages, "assistant")
+  const lastUser = findLastMessageByRole(messages, "user")
   const lastUserText = extractMessageText(lastUser).toLowerCase()
   const lastAssistantText = extractMessageText(lastAssistant).toLowerCase()
 
@@ -131,9 +169,8 @@ function buildContextSuggestions({
     for (const part of lastAssistant.parts) {
       if (part.type.startsWith("tool-")) {
         toolTypes.add(part.type)
-        const input = (part as ChatToolPart).input as
-          | Record<string, unknown>
-          | undefined
+        const rawInput = (part as ChatToolPart).input
+        const input = isRecord(rawInput) ? rawInput : undefined
         const filePath =
           typeof input?.file_path === "string"
             ? input.file_path
@@ -243,9 +280,23 @@ function buildContextSuggestions({
     suggestionItem("workspace", "Show workspace files"),
     suggestionItem(
       "docs",
-      hasAgentsFile ? "Read AGENTS.md" : "Tell me about this project"
+      hasAgentsFile ? "Read AGENTS.md" : "Explore the codebase structure"
     ),
   ]
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null
+}
+
+function findLastMessageByRole(
+  messages: ReadonlyArray<ChatMessage>,
+  role: ChatMessage["role"]
+): ChatMessage | undefined {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    if (messages[i]?.role === role) return messages[i]
+  }
+  return undefined
 }
 
 function suggestionItem(id: string, label: string): SuggestionItem {
@@ -282,9 +333,7 @@ function getActiveSessionLabel(
     )
   }
 
-  const lastUserMessage = [...messages]
-    .reverse()
-    .find((message) => message.role === "user")
+  const lastUserMessage = findLastMessageByRole(messages, "user")
   const label = extractMessageText(lastUserMessage).trim()
   return normalizeSessionLabel(label) || "Session"
 }

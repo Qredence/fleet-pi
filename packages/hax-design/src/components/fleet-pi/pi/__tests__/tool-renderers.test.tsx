@@ -13,9 +13,7 @@ function renderTone(status: "pending" | "streaming" | "success" | "error") {
     />
   )
   // RuntimeToolCard's outer card div carries the tone classes.
-  const match = html.match(
-    /class="rounded-\[12px\] border px-3 py-2\.5 shadow-sm ([^"]*)"/
-  )
+  const match = html.match(/class="rounded-lg border px-3 py-2\.5 ([^"]*)"/)
   return match ? match[1] : ""
 }
 
@@ -46,7 +44,7 @@ describe("RuntimeToolCard tones", () => {
     expect(tone).not.toMatch(/rose|sky/)
   })
 
-  it("keeps the card structure (rounded-[12px], shadow-sm)", () => {
+  it("follows the Flat Chat Rule (10px rounded-lg, no resting shadow-sm)", () => {
     const html = renderToStaticMarkup(
       <WorkspaceWriteToolRenderer
         name="tool-workspace_write"
@@ -55,7 +53,8 @@ describe("RuntimeToolCard tones", () => {
         status="error"
       />
     )
-    expect(html).toContain("rounded-[12px]")
-    expect(html).toContain("shadow-sm")
+    expect(html).toContain("rounded-lg")
+    expect(html).not.toContain("shadow-sm")
+    expect(html).not.toContain("rounded-[12px]")
   })
 })

@@ -1,7 +1,7 @@
-import { MultiFileDiff } from "@pierre/diffs/react"
 import { IconChevronDown } from "@tabler/icons-react"
-import React, { memo } from "react"
+import React, { Suspense, lazy, memo } from "react"
 
+import { useDocumentTheme } from "../../../lib/use-document-theme"
 import { useToolComplete } from "../hooks/use-tool-complete"
 import { FileExtIcon } from "../icons/file-ext-icon"
 import { TextShimmer } from "../text-shimmer"
@@ -12,6 +12,45 @@ import { ToolApprovalFooter } from "./tool-approval-footer"
 import type { StepState, TimelineStep } from "../types/timeline"
 import type { ToolApproval } from "./tool-approval-footer"
 import type { FileContents } from "@pierre/diffs/react"
+
+const LazyEditToolDiff = lazy(() => import("./edit-tool-diff"))
+
+const DARK_DIFF_CSS_VARS = {
+  "--diffs-bg": "#000",
+  "--diffs-bg-buffer-override": "#000",
+  "--diffs-bg-context-override": "#000",
+  "--diffs-bg-hover-override": "#0a0a0a",
+  "--diffs-bg-separator-override": "#0f0f0f",
+} as React.CSSProperties
+
+const DARK_DIFF_UNSAFE_CSS = `
+[data-diff],
+[data-file],
+[data-diffs-header],
+[data-error-wrapper],
+[data-virtualizer-buffer] {
+  --diffs-bg: #000;
+  --diffs-bg-buffer-override: #000;
+  --diffs-bg-context-override: #000;
+  --diffs-bg-hover-override: #0a0a0a;
+  --diffs-bg-separator-override: #0f0f0f;
+}
+`
+
+const DIFF_CLASS_NAME =
+  "an-edit-diff dark:bg-black dark:[--diffs-bg:#000] dark:[--diffs-bg-buffer-override:#000] dark:[--diffs-bg-context-override:#000] dark:[--diffs-bg-hover-override:#0a0a0a] dark:[--diffs-bg-separator-override:#0f0f0f]"
+
+function DiffLoadingFallback() {
+  return (
+    <div
+      role="status"
+      aria-label="Loading diff"
+      className="px-3 py-3 font-mono text-xs text-muted-foreground"
+    >
+      Loading diff…
+    </div>
+  )
+}
 
 type EditToolDiffCardProps = {
   step: Extract<TimelineStep, { type: "tool-call" }>
@@ -39,31 +78,10 @@ function EditToolDiffCard({
   const fileName = step.filePath?.split("/").pop() ?? step.toolDetail
   const hasFileName = Boolean(fileName)
   const isWrite = step.toolName === "Write"
-  const [themeType, setThemeType] = React.useState<"light" | "dark">("light")
-  const [isExpanded, setIsExpanded] = React.useState(!isCollapsible)
-
-  React.useEffect(() => {
-    if (typeof window === "undefined") return
-    const updateTheme = () => {
-      const isDark = document.documentElement.classList.contains("dark")
-      setThemeType(isDark ? "dark" : "light")
-    }
-    updateTheme()
-
-    const observer = new MutationObserver(updateTheme)
-    observer.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ["class"],
-    })
-
-    return () => {
-      observer.disconnect()
-    }
-  }, [])
-
-  React.useEffect(() => {
-    setIsExpanded(!isCollapsible)
-  }, [isCollapsible])
+  const themeType = useDocumentTheme()
+  const [expandedWhenCollapsible, setExpandedWhenCollapsible] =
+    React.useState(false)
+  const isExpanded = !isCollapsible || expandedWhenCollapsible
 
   const diffFiles = React.useMemo(() => {
     const fileLabel = fileName || "file"
@@ -106,42 +124,8 @@ function EditToolDiffCard({
     return { oldFile, newFile }
   }, [fileName, input, output, step.diffLines])
 
-  const diffCssVars = React.useMemo(
-    () =>
-      themeType === "dark"
-        ? ({
-            "--diffs-bg": "#000",
-            "--diffs-bg-buffer-override": "#000",
-            "--diffs-bg-context-override": "#000",
-            "--diffs-bg-hover-override": "#0a0a0a",
-            "--diffs-bg-separator-override": "#0f0f0f",
-          } as React.CSSProperties)
-        : undefined,
-    [themeType]
-  )
-
-  const diffUnsafeCss = React.useMemo(
-    () =>
-      themeType === "dark"
-        ? `
-[data-diff],
-[data-file],
-[data-diffs-header],
-[data-error-wrapper],
-[data-virtualizer-buffer] {
-  --diffs-bg: #000;
-  --diffs-bg-buffer-override: #000;
-  --diffs-bg-context-override: #000;
-  --diffs-bg-hover-override: #0a0a0a;
-  --diffs-bg-separator-override: #0f0f0f;
-}
-`
-        : undefined,
-    [themeType]
-  )
-
-  const diffClassName =
-    "an-edit-diff dark:bg-black dark:[--diffs-bg:#000] dark:[--diffs-bg-buffer-override:#000] dark:[--diffs-bg-context-override:#000] dark:[--diffs-bg-hover-override:#0a0a0a] dark:[--diffs-bg-separator-override:#0f0f0f]"
+  const diffCssVars = themeType === "dark" ? DARK_DIFF_CSS_VARS : undefined
+  const diffUnsafeCss = themeType === "dark" ? DARK_DIFF_UNSAFE_CSS : undefined
 
   return (
     <div className="an-edit-tool-card overflow-hidden rounded-an-tool-border-radius border border-an-tool-border-color bg-an-tool-background dark:bg-black">
@@ -205,7 +189,7 @@ function EditToolDiffCard({
         )}
       </div>
       {diffFiles ? (
-        <div className={`${diffClassName} text-[12px]`} style={diffCssVars}>
+        <div className={`${DIFF_CLASS_NAME} text-[12px]`} style={diffCssVars}>
           <div
             className={isCollapsible ? "group/edit-diff relative" : "relative"}
           >
@@ -216,42 +200,36 @@ function EditToolDiffCard({
                   : undefined
               }
             >
-              <MultiFileDiff
-                key={themeType}
-                oldFile={diffFiles.oldFile}
-                newFile={diffFiles.newFile}
-                className={diffClassName}
-                style={diffCssVars}
-                options={{
-                  theme: { dark: "github-dark", light: "github-light" },
-                  themeType,
-                  unsafeCSS: diffUnsafeCss,
-                  diffStyle: "unified",
-                  disableFileHeader: true,
-                }}
-              />
+              <Suspense fallback={<DiffLoadingFallback />}>
+                <LazyEditToolDiff
+                  oldFile={diffFiles.oldFile}
+                  newFile={diffFiles.newFile}
+                  themeType={themeType}
+                  diffClassName={DIFF_CLASS_NAME}
+                  diffCssVars={diffCssVars}
+                  diffUnsafeCss={diffUnsafeCss}
+                />
+              </Suspense>
             </div>
             {isCollapsible && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setIsExpanded((prev) => !prev)}
-                  aria-label={isExpanded ? "Hide" : "Show more"}
+              <button
+                type="button"
+                onClick={() => setExpandedWhenCollapsible((prev) => !prev)}
+                aria-label={isExpanded ? "Hide" : "Show more"}
+                className={
+                  "group absolute inset-x-0 bottom-0 flex h-16 items-end justify-center pb-2 text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none " +
+                  (isExpanded
+                    ? "bg-transparent"
+                    : "bg-linear-to-b from-transparent to-background")
+                }
+              >
+                <IconChevronDown
                   className={
-                    "group absolute inset-x-0 bottom-0 flex h-16 items-end justify-center pb-2 text-muted-foreground " +
-                    (isExpanded
-                      ? "bg-transparent"
-                      : "bg-linear-to-b from-transparent to-background")
+                    "size-4 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100 focus-visible:opacity-100 " +
+                    (isExpanded ? "rotate-180" : "rotate-0")
                   }
-                >
-                  <IconChevronDown
-                    className={
-                      "size-4 opacity-0 transition-opacity duration-150 group-hover:opacity-100 " +
-                      (isExpanded ? "rotate-180" : "rotate-0")
-                    }
-                  />
-                </button>
-              </>
+                />
+              </button>
             )}
           </div>
         </div>
@@ -267,6 +245,8 @@ export type EditToolProps = {
   onFilePathClick?: (path: string) => void
 }
 
+const NOOP = () => {}
+
 export const EditTool = memo(function EditToolComponent({
   part,
   isCollapsible = false,
@@ -274,13 +254,12 @@ export const EditTool = memo(function EditToolComponent({
 }: EditToolProps) {
   const toolName = (part.type as string)?.replace("tool-", "") || "Edit"
   const { step, stepState } = adaptToolPart(part, toolName)
-  const noop = () => {}
 
   return (
     <EditToolDiffCard
       step={step}
       state={stepState}
-      onComplete={noop}
+      onComplete={NOOP}
       input={part.input ?? part.args}
       output={part.output ?? part.result}
       isCollapsible={isCollapsible}

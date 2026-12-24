@@ -36,4 +36,31 @@ describe("hosted slash commands", () => {
       )
     ).toBe(false)
   })
+
+  it("reads multiple prompt files concurrently in parallel", async () => {
+    let inFlight = 0
+    let maxInFlight = 0
+    const reader: HostedWorkspaceReader = {
+      list: async () => [
+        { name: "alpha.md", isDirectory: false },
+        { name: "beta.md", isDirectory: false },
+        { name: "gamma.md", isDirectory: false },
+      ],
+      read: async (path) => {
+        inFlight += 1
+        maxInFlight = Math.max(maxInFlight, inFlight)
+        await new Promise((resolve) => setTimeout(resolve, 10))
+        inFlight -= 1
+        return `---\ndescription: ${path}\n---\nBody`
+      },
+    }
+
+    const result = await listHostedSlashCommands(reader)
+    expect(maxInFlight).toBe(3)
+    expect(
+      result.commands
+        .filter((command) => command.source === "prompt")
+        .map((command) => command.name)
+    ).toEqual(["alpha", "beta", "gamma"])
+  })
 })

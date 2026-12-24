@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 
 import { CHAT_MODES } from "../../../lib/pi/chat-helpers"
 import { InputBar } from "../../agent-elements/input-bar"
@@ -9,8 +9,8 @@ import { SUGGESTION_ITEM_CLASS, SUGGESTION_LIST_CLASS } from "../styles/tokens"
 import { ChatStopControl } from "./chat-stop-control"
 
 import type { InputBarProps } from "../../agent-elements/input-bar"
+import type { PickerModelOption } from "../../agent-elements/input/model-picker"
 import type { SuggestionItem } from "../../agent-elements/input/suggestions"
-import type { ModelOption } from "../../agent-elements/types"
 import type { ChatMode } from "@workspace/pi-protocol/chat-protocol"
 import type { ChatStatus } from "@workspace/pi-protocol/chat-types"
 
@@ -38,6 +38,19 @@ export function withFleetPiSuggestionStyles(
   }
 }
 
+export function resolveComposerPlaceholder(
+  status: ChatStatus,
+  steeringMode?: string,
+  placeholder?: string
+): string | undefined {
+  if (status === "streaming") {
+    return steeringMode === "all" || steeringMode === "steer"
+      ? "Steer the current turn…"
+      : "Queue a follow-up message…"
+  }
+  return placeholder
+}
+
 export type FleetPiInputBarProps = Omit<
   InputBarProps,
   "leftActions" | "rightActions" | "status"
@@ -45,9 +58,12 @@ export type FleetPiInputBarProps = Omit<
   mode: ChatMode
   modes?: ReadonlyArray<(typeof CHAT_MODES)[number]>
   modelKey: string | undefined
-  models: Array<ModelOption>
+  models: Array<PickerModelOption>
   status: ChatStatus
   infoDescription?: string | null
+  steeringMode?: string
+  onOpenProvidersSettings?: () => void
+  insertPrompt?: { id: number; text: string }
   onModeChange: (mode: ChatMode) => void
   onModelChange: (modelKey: string) => void
   /**
@@ -72,7 +88,13 @@ export function FleetPiInputBar({
   models,
   status,
   infoDescription,
+  steeringMode,
+  onOpenProvidersSettings,
+  insertPrompt,
   suggestions,
+  placeholder,
+  value: controlledValue,
+  onChange: controlledOnChange,
   onModeChange,
   onModelChange,
   onStop,
@@ -91,6 +113,28 @@ export function FleetPiInputBar({
     ? modelPickerOpen
     : uncontrolledModelPickerOpen
 
+  const isInputControlled = controlledValue !== undefined
+  const [localInput, setLocalInput] = useState("")
+  const resolvedValue = isInputControlled ? controlledValue : localInput
+  const handleInputChange = useCallback(
+    (next: string) => {
+      if (isInputControlled) {
+        controlledOnChange?.(next)
+      } else {
+        setLocalInput(next)
+      }
+    },
+    [controlledOnChange, isInputControlled]
+  )
+
+  const lastInsertedPromptIdRef = useRef<number | undefined>(undefined)
+  useEffect(() => {
+    if (!insertPrompt) return
+    if (lastInsertedPromptIdRef.current === insertPrompt.id) return
+    lastInsertedPromptIdRef.current = insertPrompt.id
+    handleInputChange(insertPrompt.text)
+  }, [handleInputChange, insertPrompt])
+
   const handleModelPickerOpenChange = useCallback(
     (open: boolean) => {
       if (!isModelPickerControlled) setUncontrolledModelPickerOpen(open)
@@ -107,9 +151,19 @@ export function FleetPiInputBar({
     [onLocalSlashSubmit, onSend]
   )
 
+  const effectivePlaceholder = resolveComposerPlaceholder(
+    status,
+    steeringMode,
+    placeholder
+  )
+
   return (
     <InputBar
       {...inputBarProps}
+      value={resolvedValue}
+      onChange={handleInputChange}
+      focusSignal={insertPrompt?.id}
+      placeholder={effectivePlaceholder}
       status={displayStatus}
       onSend={handleSend}
       onStop={onStop}
@@ -131,6 +185,7 @@ export function FleetPiInputBar({
             models={models}
             value={modelKey}
             onChange={onModelChange}
+            onOpenSettings={onOpenProvidersSettings}
             open={resolvedModelPickerOpen}
             onOpenChange={handleModelPickerOpenChange}
             placeholder="Model"

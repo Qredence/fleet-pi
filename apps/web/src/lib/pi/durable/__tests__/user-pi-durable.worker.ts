@@ -47,6 +47,13 @@ export class UserPiDurable extends HostedUserPiDurable {
     return Promise.resolve(this.#port)
   }
 
+  protected override resolveStartedSandbox() {
+    if (this.#sandboxNotReady) {
+      return Promise.resolve(undefined)
+    }
+    return Promise.resolve(this.#port)
+  }
+
   reportSandboxNotReady() {
     this.#sandboxNotReady = true
   }
@@ -176,5 +183,19 @@ export class UserPiDurable extends HostedUserPiDurable {
     return this.ctx.storage
       .get<{ version?: number }>("fleet-pi:plan-state:" + conversationId)
       .then((stored) => (stored === undefined ? -1 : (stored.version ?? 0)))
+  }
+
+  sessionSummaryRows() {
+    const tables = this.ctx.storage.sql
+      .exec(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'fleet_session_summaries'"
+      )
+      .toArray()
+    if (tables.length === 0) return []
+    return this.ctx.storage.sql
+      .exec(
+        "SELECT conversation_id, first_message, message_count, last_entry_id, dirty FROM fleet_session_summaries ORDER BY conversation_id"
+      )
+      .toArray()
   }
 }

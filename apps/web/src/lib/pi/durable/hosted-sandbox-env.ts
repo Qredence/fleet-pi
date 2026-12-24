@@ -20,13 +20,21 @@ export type HostedCommandResult = {
   output: string
 }
 
+export type HostedStatResult =
+  | { kind: "file"; size: number; mtimeMs?: number }
+  | { kind: "dir"; mtimeMs?: number }
+
 /** Files and shell calls the hosted environment can make. */
 export type HostedSandboxPort = {
   read: (path: string) => Promise<string>
   write: (path: string, content: string) => Promise<void>
   exec: (command: string) => Promise<HostedCommandResult>
   /** Direct children of a workspace-relative directory. */
-  list?: (dir: string) => Promise<Array<{ name: string; isDirectory: boolean }>>
+  list?: (
+    dir: string
+  ) => Promise<Array<{ name: string; isDirectory: boolean; size?: number }>>
+  /** Lightweight metadata lookup that avoids transferring file contents. */
+  stat?: (path: string) => Promise<HostedStatResult> | HostedStatResult
 }
 
 type ShellOptions = {
@@ -85,7 +93,7 @@ function toFileError(error: unknown, path: string) {
   if (
     code === "ENOENT" ||
     code === "not_found" ||
-    /no such file|enoent/i.test(message)
+    /no such (?:file|directory)|enoent/i.test(message)
   ) {
     return new FileError("not_found", message, path, cause)
   }
@@ -107,6 +115,23 @@ function fileInfoOf(absolute: string, bytes: Uint8Array): FileInfo {
     size: bytes.byteLength,
     mtimeMs: 0,
   }
+}
+
+function fileInfoFromStat(absolute: string, info: HostedStatResult): FileInfo {
+  return {
+    name: posix.basename(absolute),
+    path: absolute,
+    kind: info.kind === "dir" ? "directory" : "file",
+    size: info.kind === "file" ? info.size : 0,
+    mtimeMs: info.mtimeMs ?? 0,
+  }
+}
+
+function splitPortPath(rel: string): { dir: string; name: string } {
+  const slash = rel.lastIndexOf("/")
+  return slash === -1
+    ? { dir: "", name: rel }
+    : { dir: rel.slice(0, slash), name: rel.slice(slash + 1) }
 }
 
 function binaryReader(info: FileInfo, bytes: Uint8Array): BinaryReader {
@@ -197,6 +222,30 @@ export function createHostedExecutionEnv(
     exists: async (path: string) => {
       const located = bounded(path)
       if (!located.ok) return located
+      const rel = portPath(located.value)
+      if (port.stat) {
+        try {
+          await port.stat(rel)
+          return ok(true)
+        } catch (error) {
+          const fileError = toFileError(error, located.value)
+          if (fileError.code === "not_found") return ok(false)
+          return err(fileError)
+        }
+      }
+      if (port.list) {
+        if (!rel) return ok(true)
+        const { dir, name } = splitPortPath(rel)
+        try {
+          const entries = await port.list(dir)
+          return ok(entries.some((entry) => entry.name === name))
+        } catch (error) {
+          const fileError = toFileError(error, located.value)
+          if (fileError.code === "not_found") return ok(false)
+          if (fileError.code === "permission_denied") return err(fileError)
+          // Fall back to reading when a port's list() throws an unclassified error.
+        }
+      }
       const text = await readPort(located.value)
       if (text.ok) return ok(true)
       if (text.error.code === "not_found") return ok(false)
@@ -205,6 +254,50 @@ export function createHostedExecutionEnv(
     fileInfo: async (path: string) => {
       const located = bounded(path)
       if (!located.ok) return located
+      const rel = portPath(located.value)
+      if (port.stat) {
+        try {
+          const info = await port.stat(rel)
+          return ok(fileInfoFromStat(located.value, info))
+        } catch (error) {
+          return err(toFileError(error, located.value))
+        }
+      }
+      if (port.list) {
+        if (!rel) {
+          return ok(fileInfoFromStat(located.value, { kind: "dir" }))
+        }
+        const { dir, name } = splitPortPath(rel)
+        try {
+          const entries = await port.list(dir)
+          const match = entries.find((entry) => entry.name === name)
+          if (!match) {
+            return err(
+              new FileError("not_found", `No such file: ${rel}`, located.value)
+            )
+          }
+          if (match.isDirectory) {
+            return ok(fileInfoFromStat(located.value, { kind: "dir" }))
+          }
+          if (typeof match.size === "number") {
+            return ok(
+              fileInfoFromStat(located.value, {
+                kind: "file",
+                size: match.size,
+              })
+            )
+          }
+        } catch (error) {
+          const fileError = toFileError(error, located.value)
+          if (
+            fileError.code === "not_found" ||
+            fileError.code === "permission_denied"
+          ) {
+            return err(fileError)
+          }
+          // Fall back to reading when a port's list() throws an unclassified error.
+        }
+      }
       const text = await readPort(located.value)
       if (!text.ok) return text
       const bytes = new TextEncoder().encode(text.value)

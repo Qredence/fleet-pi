@@ -1,3 +1,4 @@
+import { IconArrowDown } from "@tabler/icons-react"
 import { motion, useReducedMotion } from "motion/react"
 import React, { memo, useCallback, useEffect, useMemo, useState } from "react"
 
@@ -14,6 +15,11 @@ import { cn } from "./utils/cn"
 import type { CustomToolRendererProps } from "./types"
 import type { ToolRendererProps } from "./utils/chat-message-parts"
 import type { ChatMessage, ChatStatus } from "@workspace/pi-protocol/chat-types"
+
+export type MessageTurn = {
+  userMsg?: ChatMessage
+  assistantMsgs: Array<ChatMessage>
+}
 
 export type MessageListProps = {
   messages: Array<ChatMessage>
@@ -57,6 +63,13 @@ export type MessageListProps = {
   trailing?: React.ReactNode
 }
 
+const TURN_INITIAL = { opacity: 0, y: 8 } as const
+const TURN_ANIMATE = { opacity: 1, y: 0 } as const
+const TURN_TRANSITION = { duration: 0.25, ease: "easeOut" } as const
+const TURN_REDUCED_TRANSITION = { duration: 0 } as const
+
+const turnIdentityCache = new WeakMap<ChatMessage, MessageTurn>()
+
 function normalizeMessages(messages: Array<ChatMessage>): Array<ChatMessage> {
   let changed = false
   const normalized = messages.map((message) => {
@@ -93,27 +106,58 @@ function getLastUserMessageId(messages: Array<ChatMessage>) {
   return null
 }
 
-/** Group flat messages into turns (user message + following assistant messages) */
-function groupMessagesIntoTurns(messages: Array<ChatMessage>) {
-  const turns: Array<{
-    userMsg?: ChatMessage
-    assistantMsgs: Array<ChatMessage>
-  }> = []
-  let current: {
-    userMsg?: ChatMessage
-    assistantMsgs: Array<ChatMessage>
-  } | null = null
+function areAssistantMsgsEqual(
+  prev: Array<ChatMessage>,
+  next: Array<ChatMessage>
+): boolean {
+  if (prev.length !== next.length) return false
+  for (let i = 0; i < prev.length; i += 1) {
+    if (prev[i] !== next[i]) return false
+  }
+  return true
+}
+
+/**
+ * Group flat messages into turns (user message + following assistant messages).
+ * Preserves stable turn objects and `assistantMsgs` array references for
+ * completed turns so `React.memo(AssistantTurn)` skips re-rendering historical
+ * turns while the last assistant message streams.
+ */
+export function groupMessagesIntoTurns(
+  messages: Array<ChatMessage>
+): Array<MessageTurn> {
+  const turns: Array<MessageTurn> = []
+  let current: MessageTurn | null = null
+
+  const finalizeTurn = (turn: MessageTurn) => {
+    const anchor = turn.userMsg ?? turn.assistantMsgs[0]
+    if (!anchor) {
+      turns.push(turn)
+      return
+    }
+    const cached = turnIdentityCache.get(anchor)
+    if (
+      cached &&
+      cached.userMsg === turn.userMsg &&
+      areAssistantMsgsEqual(cached.assistantMsgs, turn.assistantMsgs)
+    ) {
+      turns.push(cached)
+      return
+    }
+    turnIdentityCache.set(anchor, turn)
+    turns.push(turn)
+  }
 
   for (const msg of messages) {
     if (msg.role === "user") {
-      if (current) turns.push(current)
+      if (current) finalizeTurn(current)
       current = { userMsg: msg, assistantMsgs: [] }
     } else if (msg.role === "assistant") {
       if (!current) current = { assistantMsgs: [] }
       current.assistantMsgs.push(msg)
     }
   }
-  if (current) turns.push(current)
+  if (current) finalizeTurn(current)
   return turns
 }
 
@@ -187,6 +231,8 @@ export const MessageList = memo(function MessageListComponent({
     handleScroll,
     assistantSpaceActiveRef,
     lastMessageIdRef,
+    showScrollToBottom,
+    scrollToBottom,
   } = useChatAutoScroll({
     initialScrollBehavior,
     initialLastMessageId: messages[messages.length - 1]?.id ?? null,
@@ -205,85 +251,96 @@ export const MessageList = memo(function MessageListComponent({
     showPlanning || assistantSpaceActiveRef.current || isNewAssistantMessage
 
   return (
-    <div
-      ref={containerRefCallback}
-      onScroll={handleScroll}
-      className={cn(
-        "an-message-list min-h-0 flex-1 overflow-y-auto",
-        className
-      )}
-    >
-      <div ref={contentWrapperRef} className="mx-auto max-w-an px-4 py-6">
-        <div className="flex flex-col gap-2">
-          {turns.map((turn, turnIndex) => {
-            const isLastTurn = turnIndex === turns.length - 1
-            const turnKey = turn.userMsg?.id ?? `turn-${turnIndex}`
+    <div className={cn("relative flex min-h-0 flex-1 flex-col", className)}>
+      <div
+        ref={containerRefCallback}
+        onScroll={handleScroll}
+        className="an-message-list min-h-0 flex-1 overflow-y-auto"
+      >
+        <div ref={contentWrapperRef} className="mx-auto max-w-an px-4 py-6">
+          <div className="flex flex-col gap-2">
+            {turns.map((turn, turnIndex) => {
+              const isLastTurn = turnIndex === turns.length - 1
+              const turnKey = turn.userMsg?.id ?? `turn-${turnIndex}`
 
-            return (
-              <motion.div
-                key={turnKey}
-                className="relative flex flex-col gap-2"
-                initial={reduceMotion ? false : { opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={
-                  reduceMotion
-                    ? { duration: 0 }
-                    : { duration: 0.25, ease: "easeOut" }
-                }
-              >
-                {turn.userMsg && (
-                  <UserTurn
-                    message={turn.userMsg}
-                    UserMessageComponent={CustomUserMessage}
-                    userMessageClassName={classNames?.userMessage}
-                    enableImagePreview={enableImagePreview}
-                    showCopyToolbar={showCopyToolbar}
-                    isMounted={isMounted}
-                    isCopyVisible={activeCopyId === `user-${turn.userMsg.id}`}
-                    onCopied={markCopied}
-                  />
-                )}
-
-                {turn.assistantMsgs.length > 0 &&
-                  !(isLastTurn && showPlanning) && (
-                    <AssistantTurn
-                      assistantMsgs={turn.assistantMsgs}
-                      turnKey={turnKey}
-                      isLastTurn={isLastTurn}
-                      isStreaming={isStreaming}
+              return (
+                <motion.div
+                  key={turnKey}
+                  className="relative flex flex-col gap-2"
+                  initial={reduceMotion ? false : TURN_INITIAL}
+                  animate={TURN_ANIMATE}
+                  transition={
+                    reduceMotion ? TURN_REDUCED_TRANSITION : TURN_TRANSITION
+                  }
+                >
+                  {turn.userMsg && (
+                    <UserTurn
+                      message={turn.userMsg}
+                      UserMessageComponent={CustomUserMessage}
+                      userMessageClassName={classNames?.userMessage}
+                      enableImagePreview={enableImagePreview}
                       showCopyToolbar={showCopyToolbar}
-                      suppressQuestionTool={suppressQuestionTool}
-                      ToolRendererComponent={CustomToolRenderer}
-                      TextRendererComponent={CustomTextRenderer}
-                      toolRenderers={toolRenderers}
-                      onOpenUIAction={onOpenUIAction}
-                      isCopyVisible={
-                        activeCopyId === `assistant-${turnKey}-all`
-                      }
+                      isMounted={isMounted}
+                      isCopyVisible={activeCopyId === `user-${turn.userMsg.id}`}
                       onCopied={markCopied}
                     />
                   )}
 
-                {isLastTurn && showPlanning && (
-                  <ToolRowBase
-                    icon={<SpiralLoader size={12} />}
-                    shimmerLabel={planningLabel}
-                    completeLabel="Done"
-                    isAnimating={true}
-                  />
-                )}
-              </motion.div>
-            )
-          })}
+                  {turn.assistantMsgs.length > 0 &&
+                    !(isLastTurn && showPlanning) && (
+                      <AssistantTurn
+                        assistantMsgs={turn.assistantMsgs}
+                        turnKey={turnKey}
+                        isLastTurn={isLastTurn}
+                        isStreaming={isLastTurn && isStreaming}
+                        showCopyToolbar={showCopyToolbar}
+                        suppressQuestionTool={suppressQuestionTool}
+                        ToolRendererComponent={CustomToolRenderer}
+                        TextRendererComponent={CustomTextRenderer}
+                        toolRenderers={toolRenderers}
+                        onOpenUIAction={onOpenUIAction}
+                        isCopyVisible={
+                          activeCopyId === `assistant-${turnKey}-all`
+                        }
+                        onCopied={markCopied}
+                      />
+                    )}
+
+                  {isLastTurn && showPlanning && (
+                    <ToolRowBase
+                      icon={<SpiralLoader size={12} />}
+                      shimmerLabel={planningLabel}
+                      completeLabel="Done"
+                      isAnimating={true}
+                    />
+                  )}
+                </motion.div>
+              )
+            })}
+          </div>
+          {trailing}
+          {showAssistantBreathingSpace && (
+            <div
+              aria-hidden="true"
+              className="mx-auto min-h-[max(140px,24vh)] w-full max-w-an"
+            />
+          )}
         </div>
-        {trailing}
-        {showAssistantBreathingSpace && (
-          <div
-            aria-hidden="true"
-            className="mx-auto min-h-[max(140px,24vh)] w-full max-w-an"
-          />
-        )}
       </div>
+
+      {showScrollToBottom && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-4 z-10 flex justify-center">
+          <button
+            type="button"
+            onClick={scrollToBottom}
+            aria-label="Jump to bottom"
+            className="pointer-events-auto inline-flex h-8 items-center gap-1.5 rounded-full border border-border/70 bg-sidebar px-3 text-xs font-medium text-foreground/75 shadow-sm backdrop-blur transition-colors hover:bg-background hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+          >
+            <IconArrowDown className="size-3.5" aria-hidden="true" />
+            <span>Jump to bottom</span>
+          </button>
+        </div>
+      )}
     </div>
   )
 })

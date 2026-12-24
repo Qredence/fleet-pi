@@ -6,14 +6,7 @@ import {
   useStateField,
   useTriggerAction,
 } from "@openuidev/react-lang"
-import { useId } from "react"
-import {
-  Bar,
-  CartesianGrid,
-  BarChart as RechartsBarChart,
-  XAxis,
-  YAxis,
-} from "recharts"
+import { Suspense, lazy, useId } from "react"
 import { z } from "zod"
 
 import { cn } from "../../lib/utils"
@@ -28,13 +21,13 @@ import {
   CardTitle,
 } from "../card"
 import {
-  ChartContainer,
-  ChartLegend,
-  ChartLegendContent,
-  ChartTooltip,
-  ChartTooltipContent,
-  getChartColorVarName,
-} from "../chart"
+  CodeBlock,
+  CodeBlockActions,
+  CodeBlockContent,
+  CodeBlockCopyButton,
+  CodeBlockHeader,
+  CodeBlockTitle,
+} from "../code-block"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../dialog"
 import { Field, FieldLabel } from "../field"
 import { Input } from "../input"
@@ -59,6 +52,8 @@ import {
   textToneClasses,
   toneClasses,
 } from "./tones"
+
+const LazyOpenUIBarChart = lazy(() => import("./openui-bar-chart"))
 
 const gapClasses = {
   sm: "gap-2",
@@ -369,14 +364,15 @@ export const CodeBlockDef = defineComponent({
   }),
   component: ({ props: { code, language } }) => {
     return (
-      <pre className="w-full overflow-x-auto rounded-lg bg-muted p-3 text-xs">
-        {language && (
-          <div className="mb-2 text-[10px] text-muted-foreground uppercase">
-            {language}
-          </div>
-        )}
-        <code>{code}</code>
-      </pre>
+      <CodeBlock size="sm" className="w-full">
+        <CodeBlockHeader>
+          <CodeBlockTitle>{language ?? "code"}</CodeBlockTitle>
+          <CodeBlockActions>
+            <CodeBlockCopyButton value={code} />
+          </CodeBlockActions>
+        </CodeBlockHeader>
+        <CodeBlockContent>{code}</CodeBlockContent>
+      </CodeBlock>
     )
   },
 })
@@ -446,7 +442,7 @@ export const BarChartDef = defineComponent({
     xAxisKey: z
       .string()
       .describe(
-        "The key from the data objects to use for the X-axis (e.g. 'year', 'month', 'country')"
+        "The key from the data objects to use for the X-axis (e.g. 'date', 'category', 'name')"
       ),
     series: z
       .array(
@@ -456,27 +452,17 @@ export const BarChartDef = defineComponent({
             .describe("The key in the data object for this series"),
           label: z
             .string()
-            .describe(
-              "The human readable label for this series (e.g. 'United States', 'China')"
-            ),
+            .describe("The human-readable label for this series"),
         })
       )
       .describe("The data series to plot as bars"),
     data: z
       .array(z.record(z.string(), z.union([z.string(), z.number()])))
       .describe(
-        "The actual data points to plot. ALWAYS generate realistic data if asked to compare things like US vs China population."
+        "Array of data objects to plot, each containing the xAxisKey and series dataKeys"
       ),
   }),
   component: ({ props: { title, description, xAxisKey, series, data } }) => {
-    const chartConfig: Record<string, { label: string; color: string }> = {}
-    series.forEach((s, index) => {
-      chartConfig[s.dataKey] = {
-        label: s.label,
-        color: `var(--chart-${(index % 5) + 1})`,
-      }
-    })
-
     return (
       <Card className="w-full max-w-3xl">
         <CardHeader>
@@ -484,28 +470,21 @@ export const BarChartDef = defineComponent({
           {description && <CardDescription>{description}</CardDescription>}
         </CardHeader>
         <CardContent>
-          <ChartContainer config={chartConfig} className="min-h-[300px] w-full">
-            <RechartsBarChart data={data}>
-              <CartesianGrid vertical={false} />
-              <XAxis
-                dataKey={xAxisKey}
-                tickLine={false}
-                tickMargin={10}
-                axisLine={false}
+          <Suspense
+            fallback={
+              <div
+                role="status"
+                aria-label="Loading chart"
+                className="min-h-75 w-full animate-pulse rounded-md bg-muted/40 motion-reduce:animate-none"
               />
-              <YAxis tickLine={false} axisLine={false} width={36} />
-              <ChartTooltip content={<ChartTooltipContent />} />
-              <ChartLegend content={<ChartLegendContent />} />
-              {series.map((s) => (
-                <Bar
-                  key={s.dataKey}
-                  dataKey={s.dataKey}
-                  fill={`var(${getChartColorVarName(s.dataKey)})`}
-                  radius={4}
-                />
-              ))}
-            </RechartsBarChart>
-          </ChartContainer>
+            }
+          >
+            <LazyOpenUIBarChart
+              data={data}
+              series={series}
+              xAxisKey={xAxisKey}
+            />
+          </Suspense>
         </CardContent>
       </Card>
     )
@@ -583,20 +562,21 @@ export const GridDef = defineComponent({
     gap: gapSizeSchema,
   }),
   component: ({ props: { children, cols, gap }, renderNode }) => {
-    const gridColsClass = {
-      1: "grid-cols-1",
-      2: "grid-cols-2",
-      3: "grid-cols-3",
-      4: "grid-cols-4",
-      5: "grid-cols-5",
-      6: "grid-cols-6",
-      7: "grid-cols-7",
-      8: "grid-cols-8",
-      9: "grid-cols-9",
-      10: "grid-cols-10",
-      11: "grid-cols-11",
-      12: "grid-cols-12",
-    }[cols]
+    const gridColsClass =
+      {
+        1: "grid-cols-1",
+        2: "grid-cols-1 sm:grid-cols-2",
+        3: "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3",
+        4: "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4",
+        5: "grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5",
+        6: "grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6",
+        7: "grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-7",
+        8: "grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-8",
+        9: "grid-cols-1 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-9",
+        10: "grid-cols-1 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-10",
+        11: "grid-cols-1 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-11",
+        12: "grid-cols-1 sm:grid-cols-3 md:grid-cols-6 lg:grid-cols-12",
+      }[cols] ?? "grid-cols-1 sm:grid-cols-2"
 
     return (
       <div className={cn("grid w-full", gridColsClass, gapClasses[gap])}>

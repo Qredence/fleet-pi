@@ -43,6 +43,7 @@ vi.mock("@/lib/auth/crypto", () => ({
 
 vi.mock("@/lib/db/local-provider-instances", () => ({
   listLocalProviderInstances: vi.fn(() => []),
+  listLocalProviderInstancesWithApiKey: vi.fn(() => []),
   loadLocalProviderInstanceApiKey: vi.fn(() => ""),
   useLocalProviderStore: vi.fn(() => true),
 }))

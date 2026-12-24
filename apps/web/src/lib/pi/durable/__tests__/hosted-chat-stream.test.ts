@@ -442,3 +442,147 @@ describe("hostedChatStream plan state handling", () => {
     expect(onChange).toHaveBeenCalledTimes(1)
   })
 })
+
+describe("hostedChatStream incremental message updates", () => {
+  it("skips stringifying immutable historical messages across streaming deltas and applies trailing tool results incrementally", async () => {
+    const history = [
+      entry(1, "user", "Historical question 1"),
+      entry(2, "assistant", "Historical answer 1"),
+      entry(3, "user", "Historical question 2"),
+      entry(4, "assistant", "Historical answer 2"),
+      entry(5, "user", "Run tool now"),
+    ]
+    const toolCallEntry = entry(6, "assistant", [
+      {
+        type: "toolCall",
+        id: "call-1",
+        name: "read",
+        arguments: { path: "notes.md" },
+      },
+    ])
+    const toolResultEntry = {
+      id: 7,
+      conversationId: 1,
+      kind: "pi.tool-result",
+      model: [
+        {
+          role: "toolResult",
+          toolCallId: "call-1",
+          toolName: "read",
+          content: [{ type: "text", text: "file body" }],
+          isError: false,
+          timestamp: 7000,
+        },
+      ],
+    } as unknown as EntryRecord
+
+    const views: Array<ConversationView> = [
+      {
+        entries: history,
+        docs: { "pi.live": { run: { id: 1 } } },
+      } as unknown as ConversationView,
+      {
+        entries: history,
+        docs: {
+          "pi.live": {
+            run: { id: 1 },
+            generation: {
+              message: {
+                role: "assistant",
+                content: [{ type: "text", text: "Streaming delta 1" }],
+              },
+            },
+          },
+        },
+      } as unknown as ConversationView,
+      {
+        entries: history,
+        docs: {
+          "pi.live": {
+            run: { id: 1 },
+            generation: {
+              message: {
+                role: "assistant",
+                content: [{ type: "text", text: "Streaming delta 2" }],
+              },
+            },
+          },
+        },
+      } as unknown as ConversationView,
+      {
+        entries: [...history, toolCallEntry],
+        docs: { "pi.live": { run: { id: 1 } } },
+      } as unknown as ConversationView,
+      {
+        entries: [...history, toolCallEntry, toolResultEntry],
+        docs: {},
+      } as unknown as ConversationView,
+    ]
+    const { session, conversation } = createFakeStreamTarget(history, views)
+    const stringifySpy = vi.spyOn(JSON, "stringify")
+    const onComplete = vi.fn()
+    try {
+      const snapshots = await readEvents(
+        await hostedChatStream(
+          session,
+          conversation,
+          new AbortController().signal,
+          [],
+          undefined,
+          onComplete
+        )
+      )
+
+      // Initial replace emits all 5 historical messages.
+      expect(snapshots[0]).toMatchObject({
+        type: "snapshot",
+        replace: true,
+      })
+      if (snapshots[0]?.type === "snapshot") {
+        expect(snapshots[0].messages).toHaveLength(5)
+      }
+
+      // Streaming delta ticks emit empty `messages` and only the draft.
+      if (snapshots[1]?.type === "snapshot") {
+        expect(snapshots[1].messages).toEqual([])
+        expect(snapshots[1].draft?.parts).toEqual([
+          { type: "text", text: "Streaming delta 1" },
+        ])
+      }
+      if (snapshots[2]?.type === "snapshot") {
+        expect(snapshots[2].messages).toEqual([])
+      }
+
+      // Tool result updates only assistant-6 without re-emitting historical messages 1..5.
+      const finalSnapshot = snapshots.at(-1)
+      expect(finalSnapshot).toMatchObject({
+        type: "snapshot",
+        isRunning: false,
+      })
+      if (finalSnapshot?.type === "snapshot") {
+        expect(finalSnapshot.messages.map((m) => m.id)).toEqual(["assistant-6"])
+        expect(finalSnapshot.messages[0]?.parts[0]).toMatchObject({
+          type: "tool-Read",
+          toolCallId: "call-1",
+          state: "output-available",
+          output: "file body",
+        })
+      }
+
+      // Historical message 1 should only have been passed directly to JSON.stringify once
+      // (on the initial replace snapshot), never again on streaming delta ticks.
+      const directHistoricalStringifies = stringifySpy.mock.calls.filter(
+        ([arg]) =>
+          Boolean(arg) &&
+          typeof arg === "object" &&
+          "id" in (arg as Record<string, unknown>) &&
+          (arg as { id?: unknown }).id === "user-1"
+      )
+      expect(directHistoricalStringifies).toHaveLength(1)
+      expect(onComplete).toHaveBeenCalledTimes(1)
+      expect(onComplete.mock.calls[0]?.[0]).toHaveLength(7)
+    } finally {
+      stringifySpy.mockRestore()
+    }
+  })
+})

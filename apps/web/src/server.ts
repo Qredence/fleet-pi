@@ -19,10 +19,10 @@ export default {
     })
     if (limited) return limited
 
-    return runInRequestScope(() => {
+    return runInRequestScope(async () => {
       bindWorkerEnv(rest[0])
       bindWorkerCtx(rest[1])
-      return (
+      return await (
         handler.fetch as (
           req: Request,
           ...args: Array<unknown>

@@ -156,41 +156,108 @@ describe("hosted workspace context sections", () => {
     expect(rendered["workspace-skills"]).not.toContain("should not load")
   })
 
-  it("reads the workspace once per turn and again after a relevant write", async () => {
+  it("retains the workspace snapshot across turns and invalidates on relevant writes, shell commands, or TTL expiry", async () => {
     const { reader, reads } = fakeReader({
       "AGENTS.md": "rules",
       ...MEMORY,
     })
-    const context = createHostedWorkspaceContext(reader)
+    let now = 1_000
+    const context = createHostedWorkspaceContext(reader, {
+      snapshotTtlMs: 60_000,
+      now: () => now,
+    })
     context.beginTurn("first")
     await renderSections(context)
     const afterFirst = reads.length
     await renderSections(context)
     expect(reads.length).toBe(afterFirst)
 
+    // Unrelated writes do not invalidate the snapshot.
     context.noteWrite("scratch/notes.md")
     await renderSections(context)
     expect(reads.length).toBe(afterFirst)
 
+    // Relevant writes invalidate the snapshot.
     context.noteWrite("memory/project/decisions.md")
     await renderSections(context)
     expect(reads.length).toBe(afterFirst * 2)
 
-    context.beginTurn("second")
-    await renderSections(context)
-    expect(reads.length).toBe(afterFirst * 3)
+    // Starting a new turn within TTL retains the snapshot while re-scoring memory.
+    context.beginTurn("billing webhooks")
+    const secondRendered = await renderSections(context)
+    expect(reads.length).toBe(afterFirst * 2)
+    expect(secondRendered["project-memory"]).toContain("Billing uses Stripe")
 
+    // Simple read-only shell commands keep the snapshot warm.
     context.noteShell("ls memory/project")
     await renderSections(context)
-    expect(reads.length).toBe(afterFirst * 3)
+    expect(reads.length).toBe(afterFirst * 2)
 
+    // Shell redirection or chained commands invalidate the snapshot.
     context.noteShell("cat AGENTS.md > memory/project/decisions.md")
     await renderSections(context)
-    expect(reads.length).toBe(afterFirst * 4)
+    expect(reads.length).toBe(afterFirst * 3)
 
     context.noteShell("ls; rm memory/project/decisions.md")
     await renderSections(context)
+    expect(reads.length).toBe(afterFirst * 4)
+
+    // Advancing past TTL invalidates the snapshot.
+    now += 60_001
+    await renderSections(context)
     expect(reads.length).toBe(afterFirst * 5)
+  })
+
+  it("renders hosted mode-context and OpenUI instructions for Agent, Plan, Harness, and Plan execution", async () => {
+    const { reader } = fakeReader({ "AGENTS.md": "rules" })
+    const context = createHostedWorkspaceContext(reader)
+
+    context.beginTurn("build a chart", {
+      mode: "agent",
+      allowedTools: ["read", "write", "edit", "questionnaire"],
+    })
+    const agentRendered = await renderSections(context)
+    expect(agentRendered["mode-context"]).toContain("[AGENT MODE ACTIVE]")
+    expect(agentRendered["mode-context"]).toContain("root = Root(")
+
+    context.beginTurn("plan this refactor", {
+      mode: "plan",
+      allowedTools: ["read", "search", "questionnaire"],
+    })
+    const planRendered = await renderSections(context)
+    expect(planRendered["mode-context"]).toContain("[PLAN MODE ACTIVE]")
+    expect(planRendered["mode-context"]).toContain(
+      "You can only use: read, search, questionnaire"
+    )
+    expect(planRendered["mode-context"]).toContain("root = Root(")
+
+    context.beginTurn("tune workspace policy", {
+      mode: "harness",
+      allowedTools: ["read", "write", "edit", "questionnaire"],
+    })
+    const harnessRendered = await renderSections(context)
+    expect(harnessRendered["mode-context"]).toContain("[HARNESS MODE ACTIVE]")
+    expect(harnessRendered["mode-context"]).toContain("confirm: true")
+    expect(harnessRendered["mode-context"]).toContain("root = Root(")
+
+    context.beginTurn("execute", {
+      mode: "agent",
+      planState: {
+        enabled: false,
+        executing: true,
+        todos: [
+          { step: 1, text: "Inspect files", completed: true },
+          { step: 2, text: "Apply patch", completed: false },
+        ],
+      },
+    })
+    const execRendered = await renderSections(context)
+    expect(execRendered["mode-context"]).toContain(
+      "[EXECUTING PLAN - Full tool access enabled]"
+    )
+    expect(execRendered["mode-context"]).toContain("2. Apply patch")
+    expect(execRendered["mode-context"]).toContain("[DONE:n]")
+    expect(execRendered["mode-context"]).toContain("root = Root(")
   })
 
   it("bounds orphaned project memory reads and the rendered list", async () => {
@@ -354,6 +421,8 @@ describe("hosted harness workspace context", () => {
       expect(requests[0]).toContain(
         "template-marker is admitted before scoring"
       )
+      expect(requests[0]).toContain("[AGENT MODE ACTIVE]")
+      expect(requests[0]).toContain("root = Root(")
     } finally {
       await harness.close(context)
     }

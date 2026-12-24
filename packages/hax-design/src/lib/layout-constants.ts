@@ -8,6 +8,8 @@ export const CHAT_MOBILE_PANEL_GAP_PX = 8
 export const CHAT_CHROME_TOP_PX =
   CHAT_HEADER_OFFSET_PX + CHAT_HEADER_HEIGHT_PX + CHAT_MOBILE_PANEL_GAP_PX
 
+export const RESOURCE_CANVAS_DEFAULT_VIEWPORT_RATIO = 0.5
+export const RESOURCE_CANVAS_MAX_VIEWPORT_RATIO = 0.7
 export const RESOURCE_CANVAS_VIEWPORT_RATIO = 0.5
 
 /** Full Tailwind class strings — keep breakpoint px values in sync above. */

@@ -1,6 +1,7 @@
-import { extendZodWithOpenApi } from "@asteasolutions/zod-to-openapi"
 import { z } from "zod"
 
-extendZodWithOpenApi(z)
+import { extendZod } from "#zod-openapi"
+
+extendZod(z)
 
 export { z }

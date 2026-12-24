@@ -1,10 +1,14 @@
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+
 import { isReactiveSchema } from "@openuidev/lang-core"
 import { Renderer } from "@openuidev/react-lang"
-import { renderToStaticMarkup } from "react-dom/server"
+import { renderToReadableStream, renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it } from "vitest"
 
 import { getChartColorVarName } from "../../chart"
 import {
+  BarChartDef,
   InputDef,
   ModalDef,
   SelectDef,
@@ -17,6 +21,14 @@ function renderOpenUI(response: string) {
   return renderToStaticMarkup(
     <Renderer library={openUILibrary} response={response} />
   )
+}
+
+async function renderOpenUIAsync(response: string) {
+  const stream = await renderToReadableStream(
+    <Renderer library={openUILibrary} response={response} />
+  )
+  await stream.allReady
+  return new Response(stream).text()
 }
 
 function expectLabelAssociation(html: string, label: string) {
@@ -60,6 +72,24 @@ describe("triggerButtonAction", () => {
 })
 
 describe("openUILibrary", () => {
+  it("keeps generated OpenUI signatures in sync with pi-protocol", () => {
+    const { schema: _schema, ...promptSpec } =
+      openUILibrary.toSpec() as ReturnType<typeof openUILibrary.toSpec> & {
+        schema?: unknown
+      }
+    const expected = `// @generated — do not edit
+
+import type { PromptSpec } from "@openuidev/lang-core"
+
+export const openUIPromptSpec = ${JSON.stringify(promptSpec, null, 2)} as PromptSpec
+`
+    const existing = readFileSync(
+      join(__dirname, "../../../../../pi-protocol/src/openui-signatures.ts"),
+      "utf8"
+    )
+    expect(existing).toBe(expected)
+  })
+
   it("renders nested child components", () => {
     const html = renderOpenUI(`
 root = Root([card])
@@ -74,7 +104,7 @@ badge = Badge("ready", "success")
     expect(html).toContain("ready")
   })
 
-  it("renders data display components", () => {
+  it("renders data display components with responsive Grid classes", () => {
     const html = renderOpenUI(`
 root = Root([grid])
 grid = Grid([metric, kv, progress], 3)
@@ -86,10 +116,29 @@ progress = ProgressBar("Complete", 75)
     expect(html).toContain("Tests")
     expect(html).toContain("Renderer")
     expect(html).toContain("75%")
+    expect(html).toContain("grid-cols-1 sm:grid-cols-2 lg:grid-cols-3")
   })
 
-  it("renders tables and charts without throwing", () => {
+  it("renders CodeBlock with copy button and language header", () => {
     const html = renderOpenUI(`
+root = Root([snippet])
+snippet = CodeBlock("const x = 42", "ts")
+`)
+
+    expect(html).toContain('data-slot="code-block"')
+    expect(html).toContain('data-slot="code-block-copy-button"')
+    expect(html).toContain("ts")
+    expect(html).toContain("const x = 42")
+  })
+
+  it("removes leftover demo copy from BarChart schema descriptions", () => {
+    const serialized = JSON.stringify(BarChartDef.props.shape)
+    expect(serialized).not.toContain("US vs China")
+    expect(serialized).not.toContain("United States")
+  })
+
+  it("renders tables and lazy-loaded charts without throwing", async () => {
+    const html = await renderOpenUIAsync(`
 root = Root([table, chart])
 table = Table(["Area", "Status"], [["Prompt", "Ready"], ["Renderer", "Ready"]])
 chart = BarChart("Coverage", "OpenUI checks", "area", [{dataKey: "value", label: "Checks"}], [{area: "Prompt", value: 2}, {area: "Renderer", value: 3}])
@@ -99,8 +148,8 @@ chart = BarChart("Coverage", "OpenUI checks", "area", [{dataKey: "value", label:
     expect(html).toContain("Prompt")
   })
 
-  it("sanitizes chart series keys for CSS variable usage", () => {
-    const html = renderOpenUI(`
+  it("sanitizes chart series keys for CSS variable usage", async () => {
+    const html = await renderOpenUIAsync(`
 root = Root([chart])
 chart = BarChart("Coverage", "OpenUI checks", "area", [{dataKey: "value/%", label: "Checks"}], [{area: "Prompt", "value/%": 2}, {area: "Renderer", "value/%": 3}])
 `)

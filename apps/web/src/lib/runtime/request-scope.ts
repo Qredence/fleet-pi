@@ -13,6 +13,9 @@ import { AsyncLocalStorage } from "node:async_hooks"
 const requestScope = new AsyncLocalStorage<Map<symbol, unknown>>()
 const workerEnvKey = Symbol.for("fleet-pi.worker-env")
 const workerCtxKey = Symbol.for("fleet-pi.worker-ctx")
+const cleanupFnsKey = Symbol.for("fleet-pi.request-scope-cleanups")
+
+type RequestScopeCleanup = () => void | Promise<void>
 
 /** True inside the Cloudflare Workers runtime (workerd). */
 export function isCloudflareWorkersRuntime(): boolean {
@@ -22,10 +25,77 @@ export function isCloudflareWorkersRuntime(): boolean {
   )
 }
 
+function isPromiseLike<T>(value: unknown): value is PromiseLike<T> {
+  return (
+    value !== null &&
+    (typeof value === "object" || typeof value === "function") &&
+    "then" in value &&
+    typeof (value as { then?: unknown }).then === "function"
+  )
+}
+
+function flushRequestScopeCleanups(store: Map<symbol, unknown>): void {
+  const cleanups = store.get(cleanupFnsKey) as
+    | Array<RequestScopeCleanup>
+    | undefined
+  const ctx = store.get(workerCtxKey) as
+    | { waitUntil?: (promise: Promise<unknown>) => void }
+    | undefined
+  // Clear scoped resources so late async tasks in the same ALS context cannot
+  // observe a closed pool or stale per-request cache.
+  store.clear()
+  if (!cleanups || cleanups.length === 0) return
+
+  const runAll = Promise.allSettled(
+    cleanups.map((cleanup) => Promise.resolve().then(() => cleanup()))
+  ).then(() => undefined)
+
+  if (typeof ctx?.waitUntil === "function") {
+    ctx.waitUntil(runAll)
+  } else {
+    void runAll
+  }
+}
+
+/**
+ * Registers a cleanup hook to run when the current request scope completes.
+ * On Workers, async cleanups (e.g. closing Neon WebSocket pools) are scheduled
+ * via `ctx.waitUntil(...)` when the execution context is bound.
+ */
+export function onRequestScopeCleanup(cleanup: RequestScopeCleanup): boolean {
+  const store = requestScope.getStore()
+  if (!store) return false
+  let cleanups = store.get(cleanupFnsKey) as
+    | Array<RequestScopeCleanup>
+    | undefined
+  if (!cleanups) {
+    cleanups = []
+    store.set(cleanupFnsKey, cleanups)
+  }
+  cleanups.push(cleanup)
+  return true
+}
+
 /** Scope only on Workers; Node keeps its resident module-level pools. */
 export function runInRequestScope<T>(fn: () => T): T {
   if (!isCloudflareWorkersRuntime()) return fn()
-  return requestScope.run(new Map(), fn)
+  const store = new Map<symbol, unknown>()
+  return requestScope.run(store, () => {
+    let result: T
+    try {
+      result = fn()
+    } catch (error) {
+      flushRequestScopeCleanups(store)
+      throw error
+    }
+    if (isPromiseLike(result)) {
+      return Promise.resolve(result).finally(() => {
+        flushRequestScopeCleanups(store)
+      }) as T
+    }
+    flushRequestScopeCleanups(store)
+    return result
+  })
 }
 
 export function isInRequestScope(): boolean {

@@ -16,27 +16,22 @@ import { OPENAI_CHAT_COMPLETIONS_GATEWAY_COMPAT } from "../openai-chat-completio
 import { TEST_NEON_AI_GATEWAY_BASE_URL } from "./gateway-test-fixtures"
 
 const {
-  listOccInstancesMock,
-  loadOccInstanceApiKeyMock,
-  listLocalProviderInstancesMock,
-  loadLocalProviderInstanceApiKeyMock,
+  listOccInstancesWithApiKeyMock,
+  listLocalProviderInstancesWithApiKeyMock,
   useLocalProviderStoreMock,
 } = vi.hoisted(() => ({
-  listOccInstancesMock: vi.fn(),
-  loadOccInstanceApiKeyMock: vi.fn(),
-  listLocalProviderInstancesMock: vi.fn(),
-  loadLocalProviderInstanceApiKeyMock: vi.fn(),
+  listOccInstancesWithApiKeyMock: vi.fn(),
+  listLocalProviderInstancesWithApiKeyMock: vi.fn(),
   useLocalProviderStoreMock: vi.fn(() => true),
 }))
 
 vi.mock("@/lib/db/occ-instances", () => ({
-  listOccInstances: listOccInstancesMock,
-  loadOccInstanceApiKey: loadOccInstanceApiKeyMock,
+  listOccInstancesWithApiKey: listOccInstancesWithApiKeyMock,
 }))
 
 vi.mock("@/lib/db/local-provider-instances", () => ({
-  listLocalProviderInstances: listLocalProviderInstancesMock,
-  loadLocalProviderInstanceApiKey: loadLocalProviderInstanceApiKeyMock,
+  listLocalProviderInstancesWithApiKey:
+    listLocalProviderInstancesWithApiKeyMock,
   useLocalProviderStore: useLocalProviderStoreMock,
 }))
 
@@ -62,7 +57,7 @@ describe("registerCustomProviders with the local file store", () => {
 
   it("registers local custom providers using their stored apiKey, without the DB loader", async () => {
     const localId = `${CUSTOM_PROVIDER_ID_PREFIX}local`
-    listLocalProviderInstancesMock.mockResolvedValue([
+    listLocalProviderInstancesWithApiKeyMock.mockResolvedValue([
       {
         id: localId,
         displayName: "Local Endpoint",
@@ -70,9 +65,9 @@ describe("registerCustomProviders with the local file store", () => {
         modelId: "gpt-compatible",
         api: "openai-completions",
         modelIds: ["gpt-compatible"],
+        apiKey: "sk-local",
       },
     ])
-    loadLocalProviderInstanceApiKeyMock.mockResolvedValue("sk-local")
 
     const services = await createAgentSessionServices({
       cwd: process.cwd(),
@@ -81,13 +76,10 @@ describe("registerCustomProviders with the local file store", () => {
     await registerCustomProviders(services, undefined)
 
     expect(useLocalProviderStoreMock).toHaveBeenCalledWith(undefined)
-    expect(listLocalProviderInstancesMock).toHaveBeenCalledWith(undefined)
-    expect(loadLocalProviderInstanceApiKeyMock).toHaveBeenCalledWith(
-      undefined,
-      localId
+    expect(listLocalProviderInstancesWithApiKeyMock).toHaveBeenCalledWith(
+      undefined
     )
-    expect(listOccInstancesMock).not.toHaveBeenCalled()
-    expect(loadOccInstanceApiKeyMock).not.toHaveBeenCalled()
+    expect(listOccInstancesWithApiKeyMock).not.toHaveBeenCalled()
 
     const provider = services.modelRuntime.getProvider(localId)
     expect(provider).toBeDefined()
@@ -98,7 +90,7 @@ describe("registerCustomProviders with the local file store", () => {
 
   it("registers a custom provider that has no stored model ids, then the ids the user enables", async () => {
     const localId = `${CUSTOM_PROVIDER_ID_PREFIX}discover`
-    listLocalProviderInstancesMock.mockResolvedValue([
+    listLocalProviderInstancesWithApiKeyMock.mockResolvedValue([
       {
         id: localId,
         displayName: "Discover Later",
@@ -106,9 +98,9 @@ describe("registerCustomProviders with the local file store", () => {
         modelId: "",
         api: "anthropic-messages",
         modelIds: [],
+        apiKey: "sk-discover",
       },
     ])
-    loadLocalProviderInstanceApiKeyMock.mockResolvedValue("sk-discover")
 
     const services = await createAgentSessionServices({
       cwd: process.cwd(),
@@ -125,7 +117,7 @@ describe("registerCustomProviders with the local file store", () => {
 
   it("registers models the user enabled later, including ids that contain slashes", async () => {
     const localId = `${CUSTOM_PROVIDER_ID_PREFIX}command-code`
-    listLocalProviderInstancesMock.mockResolvedValue([
+    listLocalProviderInstancesWithApiKeyMock.mockResolvedValue([
       {
         id: localId,
         displayName: "Command Code",
@@ -133,9 +125,9 @@ describe("registerCustomProviders with the local file store", () => {
         modelId: "deepseek/deepseek-v4-flash",
         api: "openai-completions",
         modelIds: ["deepseek/deepseek-v4-flash"],
+        apiKey: "cmd-key",
       },
     ])
-    loadLocalProviderInstanceApiKeyMock.mockResolvedValue("cmd-key")
 
     const services = await createAgentSessionServices({
       cwd: process.cwd(),
@@ -161,7 +153,7 @@ describe("registerCustomProviders with the local file store", () => {
 
   it("registers a local named OCC instance in the occ namespace", async () => {
     const occId = `${OCC_INSTANCE_ID_PREFIX}local-occ`
-    listLocalProviderInstancesMock.mockResolvedValue([
+    listLocalProviderInstancesWithApiKeyMock.mockResolvedValue([
       {
         id: occId,
         displayName: "Local OCC",
@@ -169,9 +161,9 @@ describe("registerCustomProviders with the local file store", () => {
         modelId: "kimi-k2.6",
         api: "openai-completions",
         modelIds: ["kimi-k2.6"],
+        apiKey: "sk-occ",
       },
     ])
-    loadLocalProviderInstanceApiKeyMock.mockResolvedValue("sk-occ")
 
     const services = await createAgentSessionServices({
       cwd: process.cwd(),
@@ -186,7 +178,7 @@ describe("registerCustomProviders with the local file store", () => {
 
   it("applies the gateway 25k cap to a local provider on a gateway host", async () => {
     const localId = `${CUSTOM_PROVIDER_ID_PREFIX}gw`
-    listLocalProviderInstancesMock.mockResolvedValue([
+    listLocalProviderInstancesWithApiKeyMock.mockResolvedValue([
       {
         id: localId,
         displayName: "Local Gateway",
@@ -194,9 +186,9 @@ describe("registerCustomProviders with the local file store", () => {
         modelId: "qwen35-122b-a10b",
         api: "openai-completions",
         modelIds: ["qwen35-122b-a10b"],
+        apiKey: "gw-key",
       },
     ])
-    loadLocalProviderInstanceApiKeyMock.mockResolvedValue("gw-key")
 
     const services = await createAgentSessionServices({
       cwd: process.cwd(),
@@ -212,7 +204,7 @@ describe("registerCustomProviders with the local file store", () => {
 
   it("registers a local OCC-family provider with a loopback http base URL", async () => {
     const localId = `${OCC_INSTANCE_ID_PREFIX}ollama`
-    listLocalProviderInstancesMock.mockResolvedValue([
+    listLocalProviderInstancesWithApiKeyMock.mockResolvedValue([
       {
         id: localId,
         displayName: "Local Ollama",
@@ -220,9 +212,9 @@ describe("registerCustomProviders with the local file store", () => {
         modelId: "llama-3.2",
         api: "openai-completions",
         modelIds: ["llama-3.2"],
+        apiKey: "sk-local",
       },
     ])
-    loadLocalProviderInstanceApiKeyMock.mockResolvedValue("sk-local")
 
     const services = await createAgentSessionServices({
       cwd: process.cwd(),
@@ -236,7 +228,7 @@ describe("registerCustomProviders with the local file store", () => {
 
   it("emits a skip diagnostic when a local instance's apiKey cannot be read", async () => {
     const localId = `${CUSTOM_PROVIDER_ID_PREFIX}empty-key`
-    listLocalProviderInstancesMock.mockResolvedValue([
+    listLocalProviderInstancesWithApiKeyMock.mockResolvedValue([
       {
         id: localId,
         displayName: "Empty Key",
@@ -244,9 +236,9 @@ describe("registerCustomProviders with the local file store", () => {
         modelId: "gpt-compatible",
         api: "openai-completions",
         modelIds: ["gpt-compatible"],
+        apiKey: "",
       },
     ])
-    loadLocalProviderInstanceApiKeyMock.mockResolvedValue("")
 
     const services = await createAgentSessionServices({
       cwd: process.cwd(),
@@ -265,7 +257,7 @@ describe("registerCustomProviders with the local file store", () => {
   })
 
   it("degrades to a diagnostic instead of bricking chat when the store is unreadable", async () => {
-    listLocalProviderInstancesMock.mockRejectedValue(
+    listLocalProviderInstancesWithApiKeyMock.mockRejectedValue(
       new Error(
         "Malformed local provider store at /repo/.fleet/providers.anonymous.json"
       )
@@ -283,47 +275,11 @@ describe("registerCustomProviders with the local file store", () => {
     const newDiagnostics = services.diagnostics.slice(diagnosticsBefore)
     const messages = newDiagnostics.map((d) => d.message).join("\n")
     expect(messages).toContain("Local provider store is unreadable")
-    expect(loadLocalProviderInstanceApiKeyMock).not.toHaveBeenCalled()
-  })
-
-  it("degrades to a diagnostic when the apiKey read fails after discovery succeeded", async () => {
-    const localId = `${CUSTOM_PROVIDER_ID_PREFIX}key-read-fails`
-    listLocalProviderInstancesMock.mockResolvedValue([
-      {
-        id: localId,
-        displayName: "Key Read Fails",
-        baseUrl: "https://api.example.com/v1",
-        modelId: "gpt-compatible",
-        api: "openai-completions",
-        modelIds: ["gpt-compatible"],
-      },
-    ])
-    loadLocalProviderInstanceApiKeyMock.mockRejectedValue(
-      new Error(
-        "Malformed local provider store at /repo/.fleet/providers.anonymous.json"
-      )
-    )
-
-    const services = await createAgentSessionServices({
-      cwd: process.cwd(),
-      settingsManager: SettingsManager.inMemory(),
-    })
-    const diagnosticsBefore = services.diagnostics.length
-    await expect(
-      registerCustomProviders(services, undefined)
-    ).resolves.toBeUndefined()
-
-    const newDiagnostics = services.diagnostics.slice(diagnosticsBefore)
-    const messages = newDiagnostics.map((d) => d.message).join("\n")
-    expect(messages).toContain("Local provider store is unreadable")
-    expect(
-      services.modelRuntime.getModel(localId, "gpt-compatible")
-    ).toBeUndefined()
   })
 
   it("unregisters a stale local provider that is no longer configured", async () => {
     const localId = `${CUSTOM_PROVIDER_ID_PREFIX}stale`
-    listLocalProviderInstancesMock.mockResolvedValue([
+    listLocalProviderInstancesWithApiKeyMock.mockResolvedValue([
       {
         id: localId,
         displayName: "Stale",
@@ -331,9 +287,9 @@ describe("registerCustomProviders with the local file store", () => {
         modelId: "gpt-compatible",
         api: "openai-completions",
         modelIds: ["gpt-compatible"],
+        apiKey: "sk-stale",
       },
     ])
-    loadLocalProviderInstanceApiKeyMock.mockResolvedValue("sk-stale")
 
     const services = await createAgentSessionServices({
       cwd: process.cwd(),
@@ -345,7 +301,7 @@ describe("registerCustomProviders with the local file store", () => {
       services.modelRuntime.getModel(localId, "gpt-compatible")
     ).toBeDefined()
 
-    listLocalProviderInstancesMock.mockResolvedValue([])
+    listLocalProviderInstancesWithApiKeyMock.mockResolvedValue([])
     await registerCustomProviders(services, undefined)
 
     expect(

@@ -59,6 +59,63 @@ describe("slash commands", () => {
     ])
   })
 
+  it("preserves argumentHint and description on builtin, catalog, and resource commands", () => {
+    const builtins = buildSlashCommands(null, false)
+    const modelCmd = builtins.find((item) => item.id === "model")
+    expect(modelCmd).toEqual({
+      id: "model",
+      label: "/model",
+      value: "/model [provider/id] ",
+      description: "Open the model picker",
+      argumentHint: "[provider/id]",
+    })
+
+    const fromCatalog = buildSlashCommands(null, true, {
+      commands: [
+        {
+          name: "review",
+          description: "Review recent diff",
+          argumentHint: "[branch]",
+        },
+      ],
+    })
+    expect(fromCatalog).toEqual([
+      {
+        id: "review",
+        label: "/review",
+        value: "/review [branch] ",
+        description: "Review recent diff",
+        argumentHint: "[branch]",
+      },
+    ])
+
+    const fromResources = buildSlashCommands(
+      {
+        packages: [],
+        skills: [],
+        prompts: [
+          {
+            name: "audit",
+            description: "Run audit prompt",
+            argumentHint: "<path>",
+          },
+        ],
+        extensions: [],
+        themes: [],
+        agentsFiles: [],
+        diagnostics: [],
+      },
+      true
+    )
+    expect(fromResources.find((item) => item.id === "audit")).toEqual({
+      id: "audit",
+      label: "/audit",
+      value: "/audit <path> ",
+      description: "Run audit prompt",
+      argumentHint: "<path>",
+    })
+  })
+
   it("parses slash input with optional args", () => {
     expect(parseSlashInput("/model google/gemini-3.5-flash:high")).toEqual({
       command: "model",
