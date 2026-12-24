@@ -4,7 +4,6 @@ import { toast } from "sonner"
 
 import {
   AlertDialog,
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -109,7 +108,12 @@ export function AccountSection() {
         ) : null}
       </div>
 
-      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+      <AlertDialog
+        open={confirmOpen}
+        onOpenChange={(nextOpen) => {
+          if (!erasing) setConfirmOpen(nextOpen)
+        }}
+      >
         <AlertDialogContent>
           <div className="flex flex-col gap-2">
             <AlertDialogTitle>
@@ -123,7 +127,9 @@ export function AccountSection() {
           </div>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={erasing}>Cancel</AlertDialogCancel>
-            <AlertDialogAction
+            <Button
+              type="button"
+              variant="destructive"
               disabled={erasing}
               onClick={() => {
                 void handleConfirmErase()
@@ -131,7 +137,7 @@ export function AccountSection() {
             >
               {erasing ? <Spinner data-icon="inline-start" /> : null}
               Erase Pi transcripts &amp; BYOK keys
-            </AlertDialogAction>
+            </Button>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

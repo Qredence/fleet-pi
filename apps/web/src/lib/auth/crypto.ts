@@ -43,22 +43,30 @@ function hkdfSha256(
   return createHmac("sha256", prk).update(infoWithCounter).digest()
 }
 
+function setLruEntry<K, V>(cache: Map<K, V>, key: K, value: V, max: number) {
+  if (cache.size >= max) {
+    const oldest = cache.keys().next().value
+    if (oldest !== undefined) cache.delete(oldest)
+  }
+  cache.set(key, value)
+}
+
+function getLruEntry<K, V>(cache: Map<K, V>, key: K): V | undefined {
+  const cached = cache.get(key)
+  if (cached === undefined) return undefined
+  cache.delete(key)
+  cache.set(key, cached)
+  return cached
+}
+
 function getV2MasterKey(secret: string): Buffer {
   const cacheKey = createHmac("sha256", getCacheMacKey())
     .update(secret)
     .digest("hex")
-  const cached = v2MasterKeyCache.get(cacheKey)
-  if (cached) {
-    v2MasterKeyCache.delete(cacheKey)
-    v2MasterKeyCache.set(cacheKey, cached)
-    return cached
-  }
+  const cached = getLruEntry(v2MasterKeyCache, cacheKey)
+  if (cached) return cached
   const masterKey = hkdfSha256(secret, V2_MASTER_SALT, V2_MASTER_INFO)
-  if (v2MasterKeyCache.size >= MAX_MASTER_KEYS) {
-    const oldest = v2MasterKeyCache.keys().next().value
-    if (oldest !== undefined) v2MasterKeyCache.delete(oldest)
-  }
-  v2MasterKeyCache.set(cacheKey, masterKey)
+  setLruEntry(v2MasterKeyCache, cacheKey, masterKey, MAX_MASTER_KEYS)
   return masterKey
 }
 
@@ -72,18 +80,10 @@ function getV1DerivedKey(password: string, salt: Buffer): Buffer {
     .update(salt)
     .update(password)
     .digest("hex")
-  const cached = derivedKeyCache.get(cacheKey)
-  if (cached) {
-    derivedKeyCache.delete(cacheKey)
-    derivedKeyCache.set(cacheKey, cached)
-    return cached
-  }
+  const cached = getLruEntry(derivedKeyCache, cacheKey)
+  if (cached) return cached
   const derived = scryptSync(password, salt, KEY_LENGTH)
-  if (derivedKeyCache.size >= MAX_DERIVED_KEYS) {
-    const oldest = derivedKeyCache.keys().next().value
-    if (oldest !== undefined) derivedKeyCache.delete(oldest)
-  }
-  derivedKeyCache.set(cacheKey, derived)
+  setLruEntry(derivedKeyCache, cacheKey, derived, MAX_DERIVED_KEYS)
   return derived
 }
 
@@ -134,16 +134,17 @@ export function decryptString(
       const salt = parseHexBuffer(saltHex, SALT_LENGTH)
       const iv = parseHexBuffer(ivHex, V2_IV_LENGTH)
       const tag = parseHexBuffer(tagHex, TAG_LENGTH)
-      if (!salt || !iv || !tag || !parseHexBuffer(dataHex)) return null
+      const data = parseHexBuffer(dataHex)
+      if (!salt || !iv || !tag || !data) return null
 
       const key = deriveV2RecordKey(secret, salt)
       const decipher = createDecipheriv(ALGORITHM, key, iv)
       decipher.setAAD(V2_AAD)
       decipher.setAuthTag(tag)
 
-      let decrypted = decipher.update(dataHex, "hex", "utf8")
-      decrypted += decipher.final("utf8")
-      return decrypted
+      return Buffer.concat([decipher.update(data), decipher.final()]).toString(
+        "utf8"
+      )
     }
 
     // Legacy v1 format: salt:iv:tag:encryptedData (scryptSync per salt)
@@ -153,17 +154,17 @@ export function decryptString(
     const salt = parseHexBuffer(saltHex, SALT_LENGTH)
     const iv = parseHexBuffer(ivHex, V1_IV_LENGTH)
     const tag = parseHexBuffer(tagHex, TAG_LENGTH)
-    if (!salt || !iv || !tag || !parseHexBuffer(dataHex)) return null
+    const data = parseHexBuffer(dataHex)
+    if (!salt || !iv || !tag || !data) return null
 
     const key = getV1DerivedKey(secret, salt)
 
     const decipher = createDecipheriv(ALGORITHM, key, iv)
     decipher.setAuthTag(tag)
 
-    let decrypted = decipher.update(dataHex, "hex", "utf8")
-    decrypted += decipher.final("utf8")
-
-    return decrypted
+    return Buffer.concat([decipher.update(data), decipher.final()]).toString(
+      "utf8"
+    )
   } catch {
     // Return null if decryption fails (e.g., wrong secret or corrupted data)
     return null

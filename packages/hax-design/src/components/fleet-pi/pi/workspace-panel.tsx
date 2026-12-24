@@ -131,7 +131,15 @@ export function formatWorkspaceFileSize(bytes?: number): string | null {
 export function buildSafeSvgDataUrl(content: string): string | null {
   const trimmed = content.trim()
   if (!/<svg[\s>]/i.test(trimmed)) return null
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(trimmed)}`
+  const sanitized = trimmed
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, "")
+    .replace(/<foreignObject\b[^>]*>[\s\S]*?<\/foreignObject\s*>/gi, "")
+    .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+    .replace(
+      /\b(?:href|xlink:href)\s*=\s*(?:"\s*(?:javascript|vbscript|data:text\/html):[^"]*"|'\s*(?:javascript|vbscript|data:text\/html):[^']*')/gi,
+      ""
+    )
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(sanitized)}`
 }
 
 export function isAncestorDirectory(
@@ -323,7 +331,7 @@ export function WorkspacePanelContent({
     return () => {
       cancelled = true
     }
-  }, [loadWorkspaceFile, selectedPath])
+  }, [loadWorkspaceFile, selectedPath, workspace])
 
   useEffect(() => {
     if (!selectedPath || typeof window === "undefined") return

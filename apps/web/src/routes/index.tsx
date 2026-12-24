@@ -29,6 +29,7 @@ import {
   useWorkspaceTree,
 } from "@/lib/pi/chat-queries"
 import { isDurableSessionId } from "@/lib/pi/durable/durable-session"
+import { hostedWhenBusy } from "@/lib/pi/hosted-busy-delivery"
 import { assistantMessageHasPendingQuestion } from "@/lib/pi/question-pending"
 import { buildSlashCommands, isSettingsSlashTab } from "@/lib/pi/slash-commands"
 import { useChatShellState } from "@/lib/pi/use-chat-shell-state"
@@ -574,7 +575,10 @@ function ChatWorkspaceShell() {
       workspaceTree,
     })
 
-  const steeringMode = settingsData?.effective.steeringMode
+  const busyDeliveryMode = hostedWhenBusy({
+    hostedAgentOnly,
+    steeringMode: settingsData?.effective.steeringMode,
+  })
   const inputBar = useMemo(
     () => ({
       mode,
@@ -584,7 +588,7 @@ function ChatWorkspaceShell() {
       infoDescription,
       insertPrompt,
       slashCommands,
-      steeringMode,
+      steeringMode: busyDeliveryMode,
       questionBar: pendingQuestionBar,
       onModeChange: handleModeChange,
       onModelChange: setModelKey,
@@ -595,6 +599,7 @@ function ChatWorkspaceShell() {
       onModelPickerOpenChange: setModelPickerOpen,
     }),
     [
+      busyDeliveryMode,
       handleLocalSlashSubmit,
       handleModeChange,
       handleOpenProvidersSettings,
@@ -608,7 +613,6 @@ function ChatWorkspaceShell() {
       pendingQuestionBar,
       setModelKey,
       slashCommands,
-      steeringMode,
     ]
   )
 
@@ -654,6 +658,7 @@ function ChatWorkspaceShell() {
             isStreaming={status === "streaming"}
             themePreference={themePreference}
             agentOnly={hostedAgentOnly}
+            enableShortcut={false}
           />
         </Suspense>
       ) : null}

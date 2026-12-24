@@ -1,5 +1,5 @@
 import { Library } from "lucide-react"
-import { useEffect, useState } from "react"
+import { useSyncExternalStore } from "react"
 
 import { CHAT_PANEL_BREAKPOINT_PX } from "../../../lib/layout-constants"
 import { ResizableCanvas } from "../pi/resizable-canvas"
@@ -12,7 +12,19 @@ import type { PointerEvent as ReactPointerEvent } from "react"
 
 const DESKTOP_PANEL_MEDIA_QUERY = `(min-width: ${CHAT_PANEL_BREAKPOINT_PX}px)`
 
-function getInitialDesktopMatch() {
+function subscribeDesktopPanel(callback: () => void) {
+  if (
+    typeof window === "undefined" ||
+    typeof window.matchMedia !== "function"
+  ) {
+    return () => {}
+  }
+  const media = window.matchMedia(DESKTOP_PANEL_MEDIA_QUERY)
+  media.addEventListener("change", callback)
+  return () => media.removeEventListener("change", callback)
+}
+
+function getDesktopPanelSnapshot() {
   if (
     typeof window === "undefined" ||
     typeof window.matchMedia !== "function"
@@ -23,23 +35,11 @@ function getInitialDesktopMatch() {
 }
 
 function useIsDesktopPanel() {
-  const [isDesktop, setIsDesktop] = useState(getInitialDesktopMatch)
-
-  useEffect(() => {
-    if (
-      typeof window === "undefined" ||
-      typeof window.matchMedia !== "function"
-    ) {
-      return
-    }
-    const media = window.matchMedia(DESKTOP_PANEL_MEDIA_QUERY)
-    const update = () => setIsDesktop(media.matches)
-    update()
-    media.addEventListener("change", update)
-    return () => media.removeEventListener("change", update)
-  }, [])
-
-  return isDesktop
+  return useSyncExternalStore(
+    subscribeDesktopPanel,
+    getDesktopPanelSnapshot,
+    getDesktopPanelSnapshot
+  )
 }
 
 export type RightPanelShellProps = {

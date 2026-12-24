@@ -168,12 +168,14 @@ function SettingsDialogBody({
   }
 
   const initializedRef = useRef(false)
+  const appliedInitialTabRef = useRef<SettingsSectionId | undefined>(undefined)
   useEffect(() => {
     if (!initializedRef.current) {
       initializedRef.current = true
       form.resetCommittedModelBaseline()
     }
-    if (initialTab) {
+    if (initialTab && initialTab !== appliedInitialTabRef.current) {
+      appliedInitialTabRef.current = initialTab
       setHasSelectedTab(false)
       form.setActiveTab(initialTab)
     }

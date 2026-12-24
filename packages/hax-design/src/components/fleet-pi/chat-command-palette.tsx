@@ -55,6 +55,7 @@ export type CommandPaletteProps = {
   isStreaming: boolean
   themePreference: ThemePreference
   agentOnly?: boolean
+  enableShortcut?: boolean
 }
 
 export function ChatCommandPalette({
@@ -76,12 +77,18 @@ export function ChatCommandPalette({
   isStreaming,
   themePreference,
   agentOnly = false,
+  enableShortcut = true,
 }: CommandPaletteProps) {
   const [search, setSearch] = useState("")
 
   useEffect(() => {
+    if (!enableShortcut) return
     const handleKeyDown = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+      if (
+        !event.altKey &&
+        (event.metaKey || event.ctrlKey) &&
+        event.key.toLowerCase() === "k"
+      ) {
         event.preventDefault()
         onOpenChange(!open)
       }
@@ -89,7 +96,7 @@ export function ChatCommandPalette({
 
     window.addEventListener("keydown", handleKeyDown)
     return () => window.removeEventListener("keydown", handleKeyDown)
-  }, [open, onOpenChange])
+  }, [enableShortcut, open, onOpenChange])
 
   useEffect(() => {
     if (open) setSearch("")

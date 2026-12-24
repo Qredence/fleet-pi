@@ -38,12 +38,14 @@ function flushRequestScopeCleanups(store: Map<symbol, unknown>): void {
   const cleanups = store.get(cleanupFnsKey) as
     | Array<RequestScopeCleanup>
     | undefined
-  if (!cleanups || cleanups.length === 0) return
-  store.delete(cleanupFnsKey)
-
   const ctx = store.get(workerCtxKey) as
     | { waitUntil?: (promise: Promise<unknown>) => void }
     | undefined
+  // Clear scoped resources so late async tasks in the same ALS context cannot
+  // observe a closed pool or stale per-request cache.
+  store.clear()
+  if (!cleanups || cleanups.length === 0) return
+
   const runAll = Promise.allSettled(
     cleanups.map((cleanup) => Promise.resolve().then(() => cleanup()))
   ).then(() => undefined)
