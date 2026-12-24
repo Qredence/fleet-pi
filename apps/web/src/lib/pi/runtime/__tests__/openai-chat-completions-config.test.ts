@@ -11,6 +11,17 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("../user-provider-secrets", () => ({
   resolveUserProviderSecret: mocks.resolveUserProviderSecret,
+  resolveUserProviderSecrets: async (
+    userId: string | undefined,
+    providerIds: ReadonlyArray<string>
+  ) => {
+    const resolved = new Map<string, string>()
+    for (const providerId of providerIds) {
+      const value = await mocks.resolveUserProviderSecret(userId, providerId)
+      if (value) resolved.set(providerId, value)
+    }
+    return resolved
+  },
 }))
 
 describe("resolveOpenAiChatCompletionsConfig", () => {

@@ -5,7 +5,12 @@ import {
   isChatAuthRequired,
   withAuthenticatedChatRequest,
 } from "@/lib/auth/chat-api-auth"
+import { encryptString } from "@/lib/auth/crypto"
 import { refreshSandboxProviderCredentials } from "@/lib/daytona/refresh-sandbox-credentials"
+import {
+  requireChatDatabaseOnHost,
+  requireEncryptionSecret,
+} from "@/lib/db/chat-postgres-guards"
 import {
   createLocalProviderInstance,
   getLocalProviderInstance,
@@ -22,30 +27,38 @@ import {
   removeOccInstance,
   upsertOccInstance,
 } from "@/lib/db/occ-instances"
+import { withChatPostgresTransaction } from "@/lib/db/pi-session-mirror"
 import { storeUserProviderApiKey } from "@/lib/db/user-providers"
 import { isHostedDeployment } from "@/lib/deployment/environment"
 import {
   sanitizeProviderCredentialValue,
   updateEnvVars,
 } from "@/lib/env-manager"
+import { getErrorMessage } from "@/lib/pi/error-message"
 import {
   getProviderConfigStatus,
   hotReloadActiveRuntimesForUser,
   hotReloadProviderAuthForActiveRuntimes,
 } from "@/lib/pi/runtime"
+import { cleanupProjectSettingsForRemovedProvider } from "@/lib/pi/runtime/cleanup-project-settings-for-removed-provider"
+import { invalidateCustomProviderInstancesCache } from "@/lib/pi/runtime/custom-provider-registry"
+import { loadPersistedProjectSettingsOverrides } from "@/lib/pi/runtime/durable-project-settings"
 import { assertSafeOpenAiCompatibleBaseUrl } from "@/lib/pi/runtime/openai-chat-completions-provider"
 import { assertCustomProviderBaseUrl } from "@/lib/pi/runtime/openai-chat-completions-url"
+import { projectSettingsOverridesEqual } from "@/lib/pi/runtime/project-settings-persist"
 import {
   isRemovableCredentialProvider,
   resolveProviderCredentialBundle,
 } from "@/lib/pi/runtime/provider-credential-bundle"
 import { removeProviderBundle } from "@/lib/pi/runtime/remove-provider-bundle"
-import { getErrorMessage } from "@/lib/pi/server"
+import { saveProjectSettingsOverrides } from "@/lib/pi/runtime/settings-bridge"
+import { invalidateUserProviderSecretsCache } from "@/lib/pi/runtime/user-provider-secrets"
 import {
   ChatProviderRemoveRequestSchema,
   ChatProviderUpdateRequestSchema,
   ChatProviderUpdateResponseSchema,
 } from "@workspace/pi-protocol/chat-protocol.zod"
+import { stripThinkingLevel } from "@workspace/pi-protocol/model-patterns"
 import {
   KNOWN_PROVIDERS,
   OPENAI_CHAT_COMPLETIONS_BASE_URL_PROVIDER_ID,
@@ -263,6 +276,8 @@ async function handleCustomProviderUpsert(
     )
   }
 
+  invalidateProviderCaches(userId)
+
   const context = resolveAppRuntimeContext()
   await hotReloadActiveRuntimesForUserSafe(userId, context.projectRoot)
 
@@ -337,18 +352,20 @@ async function handleDefaultProviderUpsert(
   const context = resolveAppRuntimeContext()
 
   if (isHostedDeployment()) {
-    await storeUserProviderApiKey(userId!, provider.id, apiKey)
     if (baseUrl && modelId) {
-      await storeUserProviderApiKey(
-        userId!,
-        OPENAI_CHAT_COMPLETIONS_BASE_URL_PROVIDER_ID,
-        baseUrl
-      )
-      await storeUserProviderApiKey(
-        userId!,
-        OPENAI_CHAT_COMPLETIONS_MODEL_PROVIDER_ID,
-        modelId
-      )
+      await storeUserProviderApiKeyBatch(userId!, [
+        { providerId: provider.id, value: apiKey },
+        {
+          providerId: OPENAI_CHAT_COMPLETIONS_BASE_URL_PROVIDER_ID,
+          value: baseUrl,
+        },
+        {
+          providerId: OPENAI_CHAT_COMPLETIONS_MODEL_PROVIDER_ID,
+          value: modelId,
+        },
+      ])
+    } else {
+      await storeUserProviderApiKey(userId!, provider.id, apiKey)
     }
   } else {
     const envEntries: Record<string, string> = {
@@ -373,6 +390,7 @@ async function handleDefaultProviderUpsert(
     await updateEnvVars(context.projectRoot, envEntries)
   }
 
+  invalidateProviderCaches(userId)
   await hotReloadActiveRuntimesForUserSafe(userId, context.projectRoot)
 
   const updatedProviders = await getProviderRows(userId)
@@ -506,6 +524,12 @@ export const providersServerHandlers: {
             }
             await removeOccInstance(userId!, body.providerId)
           }
+
+          await cleanupSettingsForRemovedCustomProvider({
+            context,
+            providerId: body.providerId,
+            userId,
+          })
         } else {
           if (!isRemovableCredentialProvider(body.providerId)) {
             return Response.json(
@@ -532,6 +556,7 @@ export const providersServerHandlers: {
           })
         }
 
+        invalidateProviderCaches(userId)
         await hotReloadActiveRuntimesForUserSafe(userId, context.projectRoot)
 
         const updatedProviders = await getProviderRows(userId)
@@ -554,3 +579,98 @@ export const providersServerHandlers: {
 export const Route = createFileRoute("/api/chat/providers")({
   server: { handlers: providersServerHandlers },
 })
+
+function invalidateProviderCaches(userId: string | undefined) {
+  invalidateUserProviderSecretsCache(userId)
+  invalidateCustomProviderInstancesCache(userId)
+}
+
+async function storeUserProviderApiKeyBatch(
+  userId: string,
+  entries: ReadonlyArray<{ providerId: string; value: string }>
+) {
+  if (entries.length === 0) return
+  const secret = requireEncryptionSecret()
+  requireChatDatabaseOnHost()
+  const valuesSql: Array<string> = []
+  const params: Array<unknown> = [userId]
+  for (const entry of entries) {
+    const providerParam = params.push(entry.providerId)
+    const keyParam = params.push(encryptString(entry.value, secret))
+    valuesSql.push(
+      `($1, $${providerParam}, $${keyParam}, 'apiKey', NULL, now())`
+    )
+  }
+  await withChatPostgresTransaction(async (client) => {
+    await client.query(
+      `
+      INSERT INTO pi_user_providers (
+        user_id,
+        provider_id,
+        encrypted_key,
+        auth_type,
+        encrypted_payload,
+        updated_at
+      )
+      VALUES ${valuesSql.join(", ")}
+      ON CONFLICT (user_id, provider_id)
+      DO UPDATE SET
+        encrypted_key = EXCLUDED.encrypted_key,
+        auth_type = 'apiKey',
+        encrypted_payload = NULL,
+        updated_at = EXCLUDED.updated_at
+    `,
+      params
+    )
+  }, userId)
+}
+
+async function cleanupSettingsForRemovedCustomProvider(options: {
+  context: ReturnType<typeof resolveAppRuntimeContext>
+  providerId: string
+  userId?: string
+}) {
+  const { context, providerId, userId } = options
+  const currentOverrides = await loadPersistedProjectSettingsOverrides({
+    userId,
+    projectRoot: context.projectRoot,
+  })
+  const baseCleaned = cleanupProjectSettingsForRemovedProvider(
+    currentOverrides,
+    providerId
+  )
+  const cleanedOverrides = cleanupCustomProviderSettings(
+    baseCleaned,
+    providerId
+  )
+  if (!projectSettingsOverridesEqual(currentOverrides, cleanedOverrides)) {
+    await saveProjectSettingsOverrides(context, cleanedOverrides, { userId })
+  }
+}
+
+function cleanupCustomProviderSettings(
+  overrides: Record<string, unknown>,
+  providerId: string
+): Record<string, unknown> {
+  const next = { ...overrides }
+  if (next.defaultProvider === providerId) {
+    delete next.defaultProvider
+    delete next.defaultModel
+  }
+  if (Array.isArray(next.enabledModels)) {
+    const filtered = next.enabledModels.filter((pattern) => {
+      if (typeof pattern !== "string") return false
+      const normalized = stripThinkingLevel(pattern.trim())
+      if (normalized === "/*") return true
+      const providerPart = normalized.split("/")[0]
+      if (!providerPart) return true
+      return providerPart !== providerId
+    })
+    if (filtered.length === 0) {
+      next.enabledModels = []
+    } else if (filtered.length !== next.enabledModels.length) {
+      next.enabledModels = filtered
+    }
+  }
+  return next
+}

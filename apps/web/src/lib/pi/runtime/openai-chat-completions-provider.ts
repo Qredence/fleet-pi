@@ -15,7 +15,7 @@ import {
   assertSafeOpenAiCompatibleBaseUrl,
   isGatewayHost,
 } from "./openai-chat-completions-url"
-import { resolveUserProviderSecret } from "./user-provider-secrets"
+import { resolveUserProviderSecrets } from "./user-provider-secrets"
 
 import type { NeonAiGatewayConfig } from "./neon-ai-gateway"
 import type {
@@ -78,11 +78,15 @@ function buildModelEntry(
 async function resolveOccByokConfig(
   userId: string | undefined
 ): Promise<OpenAiChatCompletionsConfig | undefined> {
-  const apiKey = await resolveUserProviderSecret(userId, PROVIDER_ID)
+  const secrets = await resolveUserProviderSecrets(userId, [
+    PROVIDER_ID,
+    OPENAI_CHAT_COMPLETIONS_BASE_URL_PROVIDER_ID,
+    OPENAI_CHAT_COMPLETIONS_MODEL_PROVIDER_ID,
+  ])
+  const apiKey = secrets.get(PROVIDER_ID)
   if (!apiKey) return undefined
 
-  const fromUserStore = await resolveUserProviderSecret(
-    userId,
+  const fromUserStore = secrets.get(
     OPENAI_CHAT_COMPLETIONS_BASE_URL_PROVIDER_ID
   )
   const baseUrl =
@@ -93,10 +97,7 @@ async function resolveOccByokConfig(
 
   if (!baseUrl?.trim()) return undefined
 
-  const modelFromStore = await resolveUserProviderSecret(
-    userId,
-    OPENAI_CHAT_COMPLETIONS_MODEL_PROVIDER_ID
-  )
+  const modelFromStore = secrets.get(OPENAI_CHAT_COMPLETIONS_MODEL_PROVIDER_ID)
   const modelId =
     modelFromStore ??
     (isEnvVarConfigured(MODEL_ENV_VAR) ? process.env[MODEL_ENV_VAR] : undefined)

@@ -20,18 +20,29 @@ export async function listHostedSlashCommands(
     WEB_BUILTIN_SLASH_COMMANDS.map((command) => [command.name, command])
   )
   const files = await reader.list(PROMPTS_DIR)
+  const candidates: Array<{ fileName: string; name: string }> = []
+  const seen = new Set(commands.keys())
   for (const file of files) {
     if (file.isDirectory || !file.name.endsWith(".md")) continue
     const name = commandName(file.name)
-    if (!name || commands.has(name)) continue
-    const text = await reader.read(`${PROMPTS_DIR}/${file.name}`)
-    const description = text ? parseFrontmatter(text).description : undefined
-    commands.set(name, {
-      name,
-      description,
-      source: "prompt",
-      passThrough: true,
+    if (!name || seen.has(name)) continue
+    seen.add(name)
+    candidates.push({ fileName: file.name, name })
+  }
+  const resolved = await Promise.all(
+    candidates.map(async ({ fileName, name }) => {
+      const text = await reader.read(`${PROMPTS_DIR}/${fileName}`)
+      const description = text ? parseFrontmatter(text).description : undefined
+      return {
+        name,
+        description,
+        source: "prompt" as const,
+        passThrough: true,
+      }
     })
+  )
+  for (const command of resolved) {
+    commands.set(command.name, command)
   }
   return {
     commands: [...commands.values()].sort((left, right) =>

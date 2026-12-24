@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router"
 
 import { withAuthenticatedChatRequest } from "@/lib/auth/chat-api-auth"
-import { getErrorMessage } from "@/lib/pi/server"
+import { getErrorMessage } from "@/lib/pi/error-message"
 import { loadAgentWorkspaceHealth } from "@/lib/workspace/bootstrap-agent-workspace"
 import { resolveWorkspaceContext } from "@/lib/workspace/workspace-context"
 

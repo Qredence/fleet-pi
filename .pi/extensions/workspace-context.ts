@@ -8,10 +8,30 @@ import {
   readProjectMemoryIndex,
 } from "./lib/workspace-memory-index"
 
+import type { ProjectMemoryIndex } from "./lib/workspace-memory-index"
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent"
 
 const WORKSPACE_ROOT = "agent-workspace"
 const CUSTOM_TYPE = "workspace-context"
+
+type TurnWorkspaceCache = {
+  cwd: string
+  activePlan: string | undefined
+  memoryIndex: ProjectMemoryIndex
+}
+
+function isPotentiallyMutatingToolName(toolName: string): boolean {
+  const lower = toolName.toLowerCase()
+  return (
+    lower === "bash" ||
+    lower === "write" ||
+    lower === "edit" ||
+    lower === "workspace_write" ||
+    lower === "resource_install" ||
+    lower.includes("write") ||
+    lower.includes("edit")
+  )
+}
 
 function buildWorkspaceBoot(cwd: string): string {
   const policyPrefix = isInsideUserVolume(cwd) ? "" : `${WORKSPACE_ROOT}/`
@@ -23,6 +43,23 @@ function buildWorkspaceBoot(cwd: string): string {
 }
 
 export default function workspaceContextExtension(pi: ExtensionAPI) {
+  let turnCache: TurnWorkspaceCache | undefined
+
+  async function loadTurnWorkspaceState(
+    cwd: string,
+    options?: { forceRefresh?: boolean }
+  ): Promise<TurnWorkspaceCache> {
+    if (!options?.forceRefresh && turnCache && turnCache.cwd === cwd) {
+      return turnCache
+    }
+    const [activePlan, memoryIndex] = await Promise.all([
+      readActivePlan(cwd),
+      readProjectMemoryIndex(cwd),
+    ])
+    turnCache = { cwd, activePlan, memoryIndex }
+    return turnCache
+  }
+
   pi.on("before_agent_start", async (event, ctx) => {
     applyFleetPiIdentity(event)
     const cwd = ctx.sessionManager.getCwd()
@@ -30,12 +67,10 @@ export default function workspaceContextExtension(pi: ExtensionAPI) {
     omitProductRepoAgents(event, cwd)
     parts.push(buildWorkspaceBoot(cwd))
 
-    const activePlan = await readActivePlan(cwd)
-    if (activePlan) parts.push(`Active plan: ${activePlan}`)
+    const state = await loadTurnWorkspaceState(cwd, { forceRefresh: true })
+    if (state.activePlan) parts.push(`Active plan: ${state.activePlan}`)
 
-    parts.push(
-      formatProjectMemoryForStartupContext(await readProjectMemoryIndex(cwd))
-    )
+    parts.push(formatProjectMemoryForStartupContext(state.memoryIndex))
 
     return {
       message: {
@@ -44,6 +79,19 @@ export default function workspaceContextExtension(pi: ExtensionAPI) {
         display: false,
       },
     }
+  })
+
+  pi.on("tool_result", (event) => {
+    if (
+      typeof event.toolName === "string" &&
+      isPotentiallyMutatingToolName(event.toolName)
+    ) {
+      turnCache = undefined
+    }
+  })
+
+  pi.on("agent_end", () => {
+    turnCache = undefined
   })
 
   pi.on("context", async (event, ctx) => {
@@ -84,12 +132,11 @@ export default function workspaceContextExtension(pi: ExtensionAPI) {
       buildWorkspaceBoot(cwd),
     ]
 
-    const activePlan = await readActivePlan(cwd)
-    if (activePlan) parts.push(`Active plan: ${activePlan}`)
+    const state = await loadTurnWorkspaceState(cwd)
+    if (state.activePlan) parts.push(`Active plan: ${state.activePlan}`)
 
-    const memoryIndex = await readProjectMemoryIndex(cwd)
     parts.push(
-      formatProjectMemoryForStartupContext(memoryIndex, lastUserPrompt)
+      formatProjectMemoryForStartupContext(state.memoryIndex, lastUserPrompt)
     )
 
     const updatedMessages = [...messages]

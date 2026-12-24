@@ -9,8 +9,8 @@ import { getCachedUserSandbox } from "@/lib/daytona/user-sandbox"
 import { isHostedDeployment } from "@/lib/deployment/environment"
 import { isEnvVarConfigured, updateEnvVar } from "@/lib/env-manager"
 import { readHostedSandboxStatus } from "@/lib/pi/durable/durable-sandbox"
+import { getErrorMessage } from "@/lib/pi/error-message"
 import { resolveDaytonaRuntimeApiKey } from "@/lib/pi/runtime/user-provider-secrets"
-import { getErrorMessage } from "@/lib/pi/server"
 
 const SandboxSettingsUpdateSchema = z.object({
   daytonaApiKey: z.string().optional(),

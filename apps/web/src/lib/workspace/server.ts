@@ -2,6 +2,7 @@ import { open, realpath, stat } from "node:fs/promises"
 import { basename, extname, isAbsolute, join, relative } from "node:path"
 
 import { RequestContextError } from "../app-runtime"
+import { requestScoped } from "../runtime/request-scope"
 
 import { bootstrapAgentWorkspace } from "./bootstrap-agent-workspace"
 import {
@@ -21,13 +22,85 @@ import type {
 const WORKSPACE_PREVIEW_MAX_BYTES = 256 * 1024
 const BINARY_SAMPLE_BYTES = 8 * 1024
 const SANDBOX_BOOTSTRAP_TTL_MS = 30_000
-const sandboxBootstrapCache = new WeakMap<
+const SANDBOX_BOOTSTRAP_MAX_ENTRIES = 256
+const IN_FLIGHT_BOOTSTRAP_KEY = Symbol("fleet-pi.in-flight-workspace-bootstrap")
+
+type BootstrapHealth = Awaited<ReturnType<typeof bootstrapAgentWorkspace>>
+
+const workspaceFSBootstrapKeys = new WeakMap<WorkspaceFS, string>()
+const sandboxBootstrapCache = new Map<
+  string,
+  {
+    expiresAt: number
+    health: BootstrapHealth
+  }
+>()
+const untaggedSandboxBootstrapCache = new WeakMap<
   WorkspaceFS,
   {
     expiresAt: number
-    promise: Promise<Awaited<ReturnType<typeof bootstrapAgentWorkspace>>>
+    health: BootstrapHealth
   }
 >()
+
+/**
+ * Tags a freshly constructed remote `WorkspaceFS` wrapper with a stable cache
+ * identity (e.g. user + sandbox + workspaceRoot) so repeated requests share the
+ * bounded TTL bootstrap cache instead of missing on per-request wrapper objects.
+ */
+export function bindWorkspaceFSBootstrapKey(
+  fs: WorkspaceFS,
+  cacheKey: string
+): WorkspaceFS {
+  workspaceFSBootstrapKeys.set(fs, cacheKey)
+  return fs
+}
+
+export function clearSandboxBootstrapCacheForTests(): void {
+  sandboxBootstrapCache.clear()
+}
+
+function readCachedBootstrap(
+  cacheKey: string,
+  now: number
+): BootstrapHealth | undefined {
+  const cached = sandboxBootstrapCache.get(cacheKey)
+  if (!cached) return undefined
+  if (now >= cached.expiresAt) {
+    sandboxBootstrapCache.delete(cacheKey)
+    return undefined
+  }
+  // Refresh LRU recency.
+  sandboxBootstrapCache.delete(cacheKey)
+  sandboxBootstrapCache.set(cacheKey, cached)
+  return cached.health
+}
+
+function writeCachedBootstrap(
+  cacheKey: string,
+  health: BootstrapHealth,
+  now: number
+): void {
+  if (!health.workspace.available) {
+    sandboxBootstrapCache.delete(cacheKey)
+    return
+  }
+  sandboxBootstrapCache.delete(cacheKey)
+  if (sandboxBootstrapCache.size >= SANDBOX_BOOTSTRAP_MAX_ENTRIES) {
+    // Evict expired entries first, then the least-recently-used key.
+    for (const [key, entry] of sandboxBootstrapCache) {
+      if (now >= entry.expiresAt) sandboxBootstrapCache.delete(key)
+    }
+    if (sandboxBootstrapCache.size >= SANDBOX_BOOTSTRAP_MAX_ENTRIES) {
+      const oldest = sandboxBootstrapCache.keys().next().value
+      if (oldest !== undefined) sandboxBootstrapCache.delete(oldest)
+    }
+  }
+  sandboxBootstrapCache.set(cacheKey, {
+    expiresAt: now + SANDBOX_BOOTSTRAP_TTL_MS,
+    health,
+  })
+}
 
 export async function ensureAgentWorkspace(context: AppRuntimeContext) {
   const fs = context.workspaceFS
@@ -35,26 +108,48 @@ export async function ensureAgentWorkspace(context: AppRuntimeContext) {
     return bootstrapAgentWorkspace(context)
   }
   const now = Date.now()
-  const cached = sandboxBootstrapCache.get(fs)
-  if (cached && now < cached.expiresAt) {
-    return cached.promise
+  const cacheKey = workspaceFSBootstrapKeys.get(fs)
+  if (cacheKey) {
+    const cached = readCachedBootstrap(cacheKey, now)
+    if (cached) return cached
+
+    // Coalesce concurrent calls within the same Worker request scope without
+    // sharing pending I/O promises across separate Worker requests.
+    const inFlight = requestScoped(
+      IN_FLIGHT_BOOTSTRAP_KEY,
+      () => new Map<string, Promise<BootstrapHealth>>()
+    )
+    const pending = inFlight?.get(cacheKey)
+    if (pending) return pending
+
+    const work = bootstrapAgentWorkspace(context)
+      .then((health) => {
+        writeCachedBootstrap(cacheKey, health, Date.now())
+        return health
+      })
+      .finally(() => {
+        if (inFlight?.get(cacheKey) === work) {
+          inFlight.delete(cacheKey)
+        }
+      })
+    inFlight?.set(cacheKey, work)
+    return work
   }
-  const promise = bootstrapAgentWorkspace(context)
-    .then((health) => {
-      if (!health.workspace.available) {
-        sandboxBootstrapCache.delete(fs)
-      }
-      return health
+
+  const cached = untaggedSandboxBootstrapCache.get(fs)
+  if (cached && now < cached.expiresAt) {
+    return cached.health
+  }
+  const health = await bootstrapAgentWorkspace(context)
+  if (health.workspace.available) {
+    untaggedSandboxBootstrapCache.set(fs, {
+      expiresAt: Date.now() + SANDBOX_BOOTSTRAP_TTL_MS,
+      health,
     })
-    .catch((error: unknown) => {
-      sandboxBootstrapCache.delete(fs)
-      throw error
-    })
-  sandboxBootstrapCache.set(fs, {
-    expiresAt: now + SANDBOX_BOOTSTRAP_TTL_MS,
-    promise,
-  })
-  return promise
+  } else {
+    untaggedSandboxBootstrapCache.delete(fs)
+  }
+  return health
 }
 
 export async function loadAgentWorkspaceTree(

@@ -24,7 +24,9 @@ import {
   hostedWorkspaceReader,
 } from "./hosted-workspace-context"
 
+import type { PlanModeState } from "../plan-state"
 import type { HostedSandboxPort } from "./hosted-sandbox-env"
+import type { HostedWorkspaceContext } from "./hosted-workspace-context"
 import type { RemoteCodemodeSandbox } from "@earendil-works/pi-codemode/portable"
 import type {
   AgentChange,
@@ -45,13 +47,20 @@ export async function registerHostedTurn(
     sandbox?: RemoteCodemodeSandbox
     /** Servers admitted with this turn. Absent only for an in-flight record. */
     mcpServers?: Array<McpServerSetting>
+    /** Active conversation plan state (Plan mode or Plan execution). */
+    planState?: PlanModeState
+    /** Retained workspace context to reuse snapshot across turns. */
+    workspaceContext?: HostedWorkspaceContext
   }
 ) {
   const { port, mode, canExec, project, sandbox } = input
   const reader = hostedWorkspaceReader(port)
-  const workspace = createHostedWorkspaceContext(reader)
+  const workspace =
+    input.workspaceContext ?? createHostedWorkspaceContext(reader)
+  if (input.workspaceContext) {
+    workspace.setReader(reader)
+  }
   const expandedPrompt = await expandHostedPromptTemplate(input.prompt, reader)
-  workspace.beginTurn(expandedPrompt)
   const stock = await createHostedCodingTools()
   const mutations = createHostedMutationTools({
     write: stock.write,
@@ -159,6 +168,12 @@ export async function registerHostedTurn(
     }
   }
 
+  workspace.beginTurn(expandedPrompt, {
+    mode,
+    planState: input.planState,
+    allowedTools: offer.map((tool) => tool.name),
+  })
+
   return {
     agent: {
       extensions,
@@ -168,6 +183,7 @@ export async function registerHostedTurn(
     } satisfies AgentChange,
     environment: createHostedExecutionEnv("hosted-workspace", port),
     diagnostics,
+    workspace,
     expandPrompt: (prompt: string) =>
       prompt === input.prompt
         ? Promise.resolve(expandedPrompt)

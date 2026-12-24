@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import { bindWorkerCtx, runInRequestScope } from "../../runtime/request-scope"
 import {
+  assertChatRuntimeRole,
   getChatPostgresPool,
   isUserScopedEphemeralSessionFile,
   resetChatRuntimeRoleCheckForTests,
@@ -9,6 +11,7 @@ import {
 } from "../pi-session-ownership-db"
 
 const poolQuery = vi.hoisted(() => vi.fn())
+const poolEnd = vi.hoisted(() => vi.fn(() => Promise.resolve()))
 const clientRelease = vi.hoisted(() => vi.fn())
 const poolConnect = vi.hoisted(() =>
   vi.fn(async () => ({
@@ -32,6 +35,7 @@ vi.mock("@neondatabase/serverless", () => ({
     }
     connect = poolConnect
     query = poolQuery
+    end = poolEnd
     options: { max: number }
     idleCount = 0
   },
@@ -41,6 +45,7 @@ const originalHosted = process.env.FLEET_PI_DEPLOYMENT
 const originalChatUrl = process.env.FLEET_PI_CHAT_DATABASE_URL
 
 afterEach(() => {
+  vi.unstubAllGlobals()
   vi.clearAllMocks()
   if (originalHosted === undefined) {
     delete process.env.FLEET_PI_DEPLOYMENT
@@ -59,6 +64,8 @@ describe("pi-session-ownership-db", () => {
     process.env.FLEET_PI_CHAT_DATABASE_URL = "postgres://example"
     resetChatRuntimeRoleCheckForTests()
     poolQuery.mockReset()
+    poolEnd.mockReset()
+    poolEnd.mockResolvedValue(undefined)
     poolConnect.mockClear()
     clientRelease.mockClear()
     existsSync.mockReset()
@@ -215,5 +222,69 @@ describe("pi-session-ownership-db", () => {
     expect(poolA).toBeDefined()
     // Resident module-scope pool: no teardown scheduled, same instance reused.
     expect(poolB).toBe(poolA)
+  })
+
+  it("ends request-scoped pools via ctx.waitUntil when a Workers request finishes", async () => {
+    vi.stubGlobal("navigator", { userAgent: "Cloudflare-Workers" })
+    const waitUntilPromises: Array<Promise<unknown>> = []
+    const ctx = {
+      waitUntil: vi.fn((promise: Promise<unknown>) => {
+        waitUntilPromises.push(promise)
+      }),
+    }
+
+    await runInRequestScope(async () => {
+      bindWorkerCtx(ctx)
+      const p1 = getChatPostgresPool()
+      const p2 = getChatPostgresPool()
+      expect(p1).toBeDefined()
+      expect(p2).toBe(p1)
+      expect(poolEnd).not.toHaveBeenCalled()
+    })
+
+    expect(ctx.waitUntil).toHaveBeenCalledTimes(1)
+    await Promise.all(waitUntilPromises)
+    expect(poolEnd).toHaveBeenCalledTimes(1)
+  })
+
+  it("does not share an in-flight chatRuntimeRoleCheck promise across concurrent Workers requests", async () => {
+    vi.stubGlobal("navigator", { userAgent: "Cloudflare-Workers" })
+    process.env.FLEET_PI_DEPLOYMENT = "cloudflare"
+
+    const resolvers: Array<() => void> = []
+    const makePool = () => ({
+      query: vi.fn(
+        () =>
+          new Promise<{ rows: Array<Record<string, unknown>> }>((resolve) => {
+            resolvers.push(() =>
+              resolve({
+                rows: [
+                  {
+                    rolname: "fleet_pi_app",
+                    rolbypassrls: false,
+                    rolsuper: false,
+                  },
+                ],
+              })
+            )
+          })
+      ),
+    })
+
+    const poolA = makePool()
+    const poolB = makePool()
+    const reqA = runInRequestScope(() => assertChatRuntimeRole(poolA as never))
+    const reqB = runInRequestScope(() => assertChatRuntimeRole(poolB as never))
+
+    expect(poolA.query).toHaveBeenCalledTimes(1)
+    expect(poolB.query).toHaveBeenCalledTimes(1)
+
+    for (const resolve of resolvers) resolve()
+    await Promise.all([reqA, reqB])
+
+    // Subsequent requests in the same isolate reuse the verified marker with 0 queries.
+    const poolC = makePool()
+    await runInRequestScope(() => assertChatRuntimeRole(poolC as never))
+    expect(poolC.query).not.toHaveBeenCalled()
   })
 })

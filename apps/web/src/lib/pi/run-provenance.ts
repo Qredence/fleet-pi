@@ -96,6 +96,14 @@ const POTENTIALLY_MUTATING_TOOLS = new Set([
   "workspace_write",
 ])
 
+// High-volume per-token events cause unbounded SQLite bloat if persisted
+// verbatim; keep structural turn events (`start`, `tool`, `plan`, `state`,
+// `queue`, `compaction`, `retry`, `error`, `done`) for provenance inspection.
+const SKIPPED_PROVENANCE_EVENT_TYPES = new Set<ChatStreamEvent["type"]>([
+  "delta",
+  "thinking",
+])
+
 // Local provenance snapshots walk only these roots (plus per-tool claimed
 // paths) instead of the whole repository. Daytona sessions never snapshot.
 const BASE_SNAPSHOT_ROOTS: ReadonlyArray<string> = ["agent-workspace", ".pi"]
@@ -166,6 +174,10 @@ export function createRunProvenanceRecorder(
       }
 
       if (!activeRun) {
+        return
+      }
+
+      if (SKIPPED_PROVENANCE_EVENT_TYPES.has(event.type)) {
         return
       }
 

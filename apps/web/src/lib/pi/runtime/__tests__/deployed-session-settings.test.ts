@@ -68,6 +68,7 @@ vi.mock("../gateway-settings-migration", () => ({
 vi.mock("../user-provider-secrets", () => ({
   loadLlmProviderSecrets: vi.fn(() => Promise.resolve(new Map())),
   resolveUserProviderSecret: vi.fn(() => Promise.resolve(undefined)),
+  resolveUserProviderSecrets: vi.fn(() => Promise.resolve(new Map())),
   hasExplicitOccByok: vi.fn(() => Promise.resolve(false)),
 }))
 

@@ -23,11 +23,13 @@ import type {
 
 vi.mock("@/lib/db/occ-instances", () => ({
   listOccInstances: vi.fn(() => []),
+  listOccInstancesWithApiKey: vi.fn(() => []),
   loadOccInstanceApiKey: vi.fn(),
 }))
 
 vi.mock("@/lib/db/local-provider-instances", () => ({
   listLocalProviderInstances: vi.fn(() => []),
+  listLocalProviderInstancesWithApiKey: vi.fn(() => []),
   useLocalProviderStore: vi.fn(() => false),
 }))
 

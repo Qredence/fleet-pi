@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router"
 
 import { auth } from "@/lib/auth/server"
-import { getErrorMessage } from "@/lib/pi/server"
+import { getErrorMessage } from "@/lib/pi/error-message"
 
 export const Route = createFileRoute("/api/auth/session")({
   server: {

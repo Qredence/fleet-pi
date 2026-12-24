@@ -4,6 +4,7 @@ import {
   bindWorkerCtx,
   bindWorkerEnv,
   isInRequestScope,
+  onRequestScopeCleanup,
   readBoundWorkerCtx,
   readBoundWorkerEnv,
   requestScoped,
@@ -65,5 +66,31 @@ describe("request scope", () => {
 
     expect(readBoundWorkerEnv()).toBeUndefined()
     expect(readBoundWorkerCtx()).toBeUndefined()
+  })
+
+  it("runs onRequestScopeCleanup hooks on completion and schedules via ctx.waitUntil", async () => {
+    vi.stubGlobal("navigator", { userAgent: "Cloudflare-Workers" })
+    const waitUntilCalls: Array<Promise<unknown>> = []
+    const cleanup = vi.fn(async () => {
+      await Promise.resolve()
+    })
+    const ctx = {
+      waitUntil: vi.fn((promise: Promise<unknown>) => {
+        waitUntilCalls.push(promise)
+      }),
+    }
+
+    const result = await runInRequestScope(async () => {
+      bindWorkerCtx(ctx)
+      expect(onRequestScopeCleanup(cleanup)).toBe(true)
+      expect(cleanup).not.toHaveBeenCalled()
+      await Promise.resolve()
+      return "ok"
+    })
+
+    expect(result).toBe("ok")
+    expect(ctx.waitUntil).toHaveBeenCalledTimes(1)
+    await Promise.all(waitUntilCalls)
+    expect(cleanup).toHaveBeenCalledTimes(1)
   })
 })
