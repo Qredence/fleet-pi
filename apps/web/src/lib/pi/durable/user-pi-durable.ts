@@ -189,12 +189,14 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
   async alarm() {
     return this.#scoped(async () => {
       await this.#ready
-      const saved = await this.ctx.storage.get<TurnConfiguration>(turnKey)
       try {
         return await this.#lifecycle.alarm()
       } finally {
+        const saved = await this.ctx.storage.get<TurnConfiguration>(turnKey)
         if (saved?.conversationId) {
-          this.#summaryStore().markDirty(saved.conversationId)
+          await this.#markSummaryDirtyAfterAlarm(saved.conversationId).catch(
+            () => undefined
+          )
         }
       }
     })
@@ -328,6 +330,30 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
   #summaryStore(): HostedSessionSummaryStore {
     this.#summaries ??= createHostedSessionSummaryStore(this.ctx.storage.sql)
     return this.#summaries
+  }
+
+  async #markSummaryDirtyAfterAlarm(conversationId: string) {
+    if (await this.#isDeleted(conversationId)) return
+    const summaries = this.#summaryStore()
+    const existing = summaries.read(conversationId)
+    if (!existing) {
+      summaries.markDirty(conversationId)
+      return
+    }
+    if (existing.dirty) return
+    const conversation = await this.#conversation(conversationId)
+    if (!conversation) return
+    const latest = await conversation.entries(
+      { order: "descending" },
+      1,
+      undefined,
+      context
+    )
+    const latestId = Number(latest.items.at(0)?.id ?? 0)
+    const active = await this.#activeConversation(await this.#harness.pi())
+    if (active === conversation.id || latestId > existing.lastEntryId) {
+      summaries.markDirty(conversationId)
+    }
   }
 
   protected loadProjectSettings() {

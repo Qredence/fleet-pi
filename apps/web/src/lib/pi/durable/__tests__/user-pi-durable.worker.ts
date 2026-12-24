@@ -198,4 +198,8 @@ export class UserPiDurable extends HostedUserPiDurable {
       )
       .toArray()
   }
+
+  triggerAlarm() {
+    return this.alarm()
+  }
 }

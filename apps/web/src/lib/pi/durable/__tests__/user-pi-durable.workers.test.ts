@@ -31,6 +31,7 @@ type PlanFixtureStub = ReturnType<typeof env.USER_PI_DURABLE.getByName> & {
       dirty: number
     }>
   >
+  triggerAlarm: () => Promise<void>
 }
 
 function chat(user: string) {
@@ -814,6 +815,9 @@ describe("UserPiDurable lifecycle", () => {
     await events(
       await owner.submit(id, "hosted", crypto.randomUUID(), "summarize me")
     )
+    // A delayed housekeeping alarm firing after a completed turn must not mark
+    // an unchanged idle summary dirty.
+    await owner.stub.triggerAlarm()
     expect(await owner.stub.sessionSummaryRows()).toEqual([
       expect.objectContaining({
         conversation_id: id,
@@ -848,6 +852,8 @@ describe("UserPiDurable lifecycle", () => {
     expect((await owner.request("/session?id=" + id, "DELETE")).status).toBe(
       200
     )
+    // An alarm firing after session deletion must not resurrect the summary row.
+    await owner.stub.triggerAlarm()
     expect(await owner.stub.sessionSummaryRows()).toEqual([
       expect.objectContaining({
         conversation_id: forkedId,
