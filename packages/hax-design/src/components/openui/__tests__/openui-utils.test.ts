@@ -17,6 +17,83 @@ describe("OpenUI content utilities", () => {
     expect(isOpenUIProgram("plain markdown")).toBe(false)
   })
 
+  it("recognizes OpenUI programs with leading reactive $variable declarations", () => {
+    const bareProgram = `$query = "fleet"
+$showAdvanced = false
+
+root = Root([card])
+card = Card("Controls", Text("Ready"))`
+
+    const fencedProgram = `Intro\n\`\`\`openui\n${bareProgram}\n\`\`\`\nOutro`
+    const multilineReactive = `$filters = {
+  env: "prod",
+  status: "open"
+}
+$items = [
+  "a",
+  "b"
+]
+root = Root([Text("OK")])`
+
+    expect(isOpenUIProgram(bareProgram)).toBe(true)
+    expect(isOpenUIProgram(`\`\`\`openui-lang\n${bareProgram}\n\`\`\``)).toBe(
+      true
+    )
+    expect(isOpenUIProgram(multilineReactive)).toBe(true)
+    expect(segmentOpenUIContent(bareProgram)).toEqual([
+      { type: "openui", content: bareProgram },
+    ])
+    expect(segmentOpenUIContent(fencedProgram)).toEqual([
+      { type: "markdown", content: "Intro\n" },
+      { type: "openui", content: bareProgram },
+      { type: "markdown", content: "\nOutro" },
+    ])
+    expect(segmentOpenUIContent(multilineReactive)).toEqual([
+      { type: "openui", content: multilineReactive },
+    ])
+  })
+
+  it("supports unclosed multiline openui and openui-lang fences during streaming", () => {
+    const streamingOpenUI =
+      'Intro\n```openui\nroot = Root([card])\ncard = Card("Live"'
+    expect(
+      segmentOpenUIContent(streamingOpenUI, { isStreaming: true })
+    ).toEqual([
+      { type: "markdown", content: "Intro\n" },
+      {
+        type: "openui",
+        content: 'root = Root([card])\ncard = Card("Live"',
+      },
+    ])
+
+    const streamingWithReactive =
+      '```openui-lang\n$query = "fleet"\nroot = Root([Text("Hi")])\n``'
+    expect(
+      segmentOpenUIContent(streamingWithReactive, { isStreaming: true })
+    ).toEqual([
+      {
+        type: "openui",
+        content: '$query = "fleet"\nroot = Root([Text("Hi")])',
+      },
+    ])
+
+    const earlyReactiveOnly = 'Intro\n```openui\n$query = "fleet"'
+    expect(
+      segmentOpenUIContent(earlyReactiveOnly, { isStreaming: true })
+    ).toEqual([
+      { type: "markdown", content: "Intro\n" },
+      { type: "openui", content: '$query = "fleet"' },
+    ])
+    // Once finished (non-streaming), a fence with no root stays markdown.
+    expect(
+      segmentOpenUIContent('```openui\n$query = "fleet"\n```', {
+        isStreaming: false,
+      })
+    ).toEqual([
+      { type: "markdown", content: '```openui\n$query = "fleet"\n```' },
+    ])
+  })
+
   it("strips only OpenUI code fences", () => {
     expect(stripOpenUIWrapper("```openui\nroot = Root([])\n```")).toBe(
       "root = Root([])"

@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it } from "vitest"
 
-import { Markdown } from "../markdown"
+import { CODE_FENCE_LANGS, Markdown, codePlugin } from "../markdown"
 
 describe("Markdown", () => {
   it("renders fenced code blocks matching agent-ui.css streamdown selectors", () => {
@@ -67,5 +67,58 @@ First item
     expect(html).toContain('target="_blank"')
     expect(html).toContain('rel="noopener noreferrer"')
     expect(html).toContain("an-md-table")
+  })
+
+  it("supports expanded developer code fence languages and exports shared codePlugin", () => {
+    expect(codePlugin).toBeDefined()
+    for (const lang of [
+      "python",
+      "py",
+      "sql",
+      "rust",
+      "rs",
+      "go",
+      "css",
+      "scss",
+      "toml",
+      "java",
+      "c",
+      "cpp",
+      "csharp",
+      "cs",
+      "graphql",
+      "dockerfile",
+      "xml",
+      "php",
+      "ruby",
+      "swift",
+      "kotlin",
+      "zig",
+      "ini",
+      "env",
+    ]) {
+      expect(CODE_FENCE_LANGS.has(lang)).toBe(true)
+    }
+
+    const html = renderToStaticMarkup(
+      <Markdown
+        content={`\`\`\`python
+def greet():
+    return "hi"
+\`\`\`
+
+\`\`\`rust
+fn main() {}
+\`\`\`
+
+\`\`\`sql
+SELECT 1;
+\`\`\``}
+      />
+    )
+
+    expect(html).toContain('data-language="python"')
+    expect(html).toContain('data-language="rust"')
+    expect(html).toContain('data-language="sql"')
   })
 })

@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useLayoutEffect, useRef } from "react"
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react"
 
 const SCROLL_THRESHOLD = 80
 
@@ -16,13 +22,54 @@ export type UseChatAutoScrollOptions = {
   lastMessageRole: string | null
 }
 
+type ScrollMetrics = {
+  clientHeight: number
+  scrollHeight: number
+  scrollTop: number
+}
+
+export function isContainerAtBottom(container: ScrollMetrics): boolean {
+  return (
+    container.scrollHeight - container.scrollTop - container.clientHeight <
+    SCROLL_THRESHOLD
+  )
+}
+
+export function canContainerScroll(container: ScrollMetrics): boolean {
+  return container.scrollHeight - container.clientHeight > SCROLL_THRESHOLD
+}
+
+/**
+ * Applies scroll adjustment when transcript content grows or shrinks.
+ * - When pinned (`shouldAutoScroll === true`), keeps `scrollTop` pinned to bottom.
+ * - When scrolled up (`shouldAutoScroll === false`), never pushes the user's
+ *   viewport downward and reports whether the "Jump to bottom" pill should show.
+ */
+export function applyContentResizeScroll(
+  container: ScrollMetrics,
+  shouldAutoScroll: boolean
+): { nextScrollTop: number; showScrollToBottom: boolean } {
+  if (shouldAutoScroll) {
+    container.scrollTop = container.scrollHeight
+    return {
+      nextScrollTop: container.scrollTop,
+      showScrollToBottom: false,
+    }
+  }
+
+  return {
+    nextScrollTop: container.scrollTop,
+    showScrollToBottom:
+      !isContainerAtBottom(container) && canContainerScroll(container),
+  }
+}
+
 /**
  * Owns the chat transcript's scroll behavior: container/content refs, the two
- * ResizeObservers (container height CSS var + content growth delta
- * compensation), the auto-scroll pin/release logic, the rAF settle chain, and
- * the "new user message forces scroll to bottom" / planning-scroll effects.
- *
- * Extracted from message-list.tsx with semantics unchanged.
+ * ResizeObservers (container height CSS var + pinned content growth follow),
+ * the auto-scroll pin/release logic, the rAF settle chain, the "Jump to bottom"
+ * pill visibility/action, and the "new user message forces scroll to bottom" /
+ * planning-scroll effects.
  */
 export function useChatAutoScroll({
   initialScrollBehavior,
@@ -34,17 +81,15 @@ export function useChatAutoScroll({
 }: UseChatAutoScrollOptions) {
   const chatContainerRef = useRef<HTMLDivElement>(null)
   const contentWrapperRef = useRef<HTMLDivElement>(null)
-  const shouldAutoScrollRef = useRef(true)
+  const shouldAutoScrollRef = useRef(initialScrollBehavior !== "top")
+  const isProgrammaticScrollRef = useRef(false)
   const prevScrollTopRef = useRef(0)
   const lastMessageIdRef = useRef<string | null>(initialLastMessageId)
   const assistantSpaceActiveRef = useRef(false)
   const lastUserMessageIdRef = useRef(lastUserMessageId)
   const pendingPlanningScrollUserIdRef = useRef<string | null>(null)
-  // ResizeObserver cross-callback state. Refs rather than `let` because React
-  // Compiler's immutability rule flags a render-scope binding reassigned inside
-  // the observer callback.
   const lastContentHeightRef = useRef(0)
-  const prevScrollHeightRef = useRef(0)
+  const [showScrollToBottom, setShowScrollToBottom] = useState(false)
 
   const containerRefCallback = useCallback((el: HTMLDivElement | null) => {
     chatContainerRef.current = el
@@ -60,6 +105,10 @@ export function useChatAutoScroll({
     const observer = new ResizeObserver((entries) => {
       const height = entries[0]?.contentRect.height ?? 0
       container.style.setProperty("--chat-container-height", `${height}px`)
+      const { nextScrollTop, showScrollToBottom: shouldShow } =
+        applyContentResizeScroll(container, shouldAutoScrollRef.current)
+      prevScrollTopRef.current = nextScrollTop
+      setShowScrollToBottom(shouldShow)
     })
     observer.observe(container)
     return () => observer.disconnect()
@@ -68,8 +117,35 @@ export function useChatAutoScroll({
   const scrollToBottomInstant = useCallback(() => {
     const container = chatContainerRef.current
     if (!container) return
+    isProgrammaticScrollRef.current = false
     container.scrollTop = container.scrollHeight
+    prevScrollTopRef.current = container.scrollTop
+    setShowScrollToBottom(false)
   }, [])
+
+  const scrollToBottom = useCallback(() => {
+    const container = chatContainerRef.current
+    if (!container) return
+    shouldAutoScrollRef.current = true
+    setShowScrollToBottom(false)
+
+    const prefersReducedMotion =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+
+    if (prefersReducedMotion || typeof container.scrollTo !== "function") {
+      scrollToBottomInstant()
+      return
+    }
+
+    isProgrammaticScrollRef.current = true
+    prevScrollTopRef.current = container.scrollTop
+    container.scrollTo({
+      top: container.scrollHeight,
+      behavior: "smooth",
+    })
+  }, [scrollToBottomInstant])
 
   const scrollToBottomSettled = useCallback(() => {
     // Refs, not `let`: React Compiler's immutability rule flags a render-scope
@@ -89,15 +165,6 @@ export function useChatAutoScroll({
     }
   }, [scrollToBottomInstant])
 
-  const isAtBottom = useCallback(() => {
-    const container = chatContainerRef.current
-    if (!container) return true
-    return (
-      container.scrollHeight - container.scrollTop - container.clientHeight <
-      SCROLL_THRESHOLD
-    )
-  }, [])
-
   const handleScroll = useCallback(() => {
     const container = chatContainerRef.current
     if (!container) return
@@ -106,12 +173,27 @@ export function useChatAutoScroll({
     const prevScrollTop = prevScrollTopRef.current
     prevScrollTopRef.current = currentScrollTop
 
+    const atBottom = isContainerAtBottom(container)
+
     if (currentScrollTop < prevScrollTop) {
+      isProgrammaticScrollRef.current = false
       shouldAutoScrollRef.current = false
+      setShowScrollToBottom(!atBottom && canContainerScroll(container))
       return
     }
-    shouldAutoScrollRef.current = isAtBottom()
-  }, [isAtBottom])
+
+    if (isProgrammaticScrollRef.current) {
+      if (atBottom) {
+        isProgrammaticScrollRef.current = false
+        shouldAutoScrollRef.current = true
+        setShowScrollToBottom(false)
+      }
+      return
+    }
+
+    shouldAutoScrollRef.current = atBottom
+    setShowScrollToBottom(!atBottom && canContainerScroll(container))
+  }, [])
 
   useLayoutEffect(() => {
     const container = chatContainerRef.current
@@ -125,31 +207,23 @@ export function useChatAutoScroll({
       container.scrollTop = container.scrollHeight
       shouldAutoScrollRef.current = true
     }
-
+    prevScrollTopRef.current = container.scrollTop
     lastContentHeightRef.current = contentWrapper.getBoundingClientRect().height
-    prevScrollHeightRef.current = container.scrollHeight
 
     const resizeObserver = new ResizeObserver(() => {
       const newContentHeight = contentWrapper.getBoundingClientRect().height
       if (newContentHeight === lastContentHeightRef.current) return
       lastContentHeightRef.current = newContentHeight
 
-      if (!shouldAutoScrollRef.current) {
-        const newScrollHeight = container.scrollHeight
-        if (
-          newScrollHeight !== prevScrollHeightRef.current &&
-          prevScrollHeightRef.current > 0
-        ) {
-          const delta = newScrollHeight - prevScrollHeightRef.current
-          container.scrollTop = container.scrollTop + delta
-        }
-      }
-      prevScrollHeightRef.current = container.scrollHeight
+      const { nextScrollTop, showScrollToBottom: shouldShow } =
+        applyContentResizeScroll(container, shouldAutoScrollRef.current)
+      prevScrollTopRef.current = nextScrollTop
+      setShowScrollToBottom(shouldShow)
     })
 
     resizeObserver.observe(contentWrapper)
     return () => resizeObserver.disconnect()
-  }, [])
+  }, [initialScrollBehavior])
 
   useLayoutEffect(() => {
     if (
@@ -190,5 +264,7 @@ export function useChatAutoScroll({
     handleScroll,
     assistantSpaceActiveRef,
     lastMessageIdRef,
+    showScrollToBottom,
+    scrollToBottom,
   }
 }

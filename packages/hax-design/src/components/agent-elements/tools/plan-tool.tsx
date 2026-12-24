@@ -5,7 +5,7 @@ import {
 } from "@tabler/icons-react"
 import { memo, useState } from "react"
 
-import { IconSpinner } from "../icons"
+import { CheckIcon, IconSpinner } from "../icons"
 import { Markdown } from "../markdown"
 import { cn } from "../utils/cn"
 import { areToolPropsEqual, getToolStatus } from "../utils/format-tool"
@@ -71,8 +71,11 @@ export const PlanTool = memo(function PlanToolComponent({
   const fileName = getPlanFileName(plan)
   const summary = plan.summary?.trim() ?? ""
   const hasSummary = summary.length > 0
-  const completed = part.input?.completed ?? 0
-  const total = part.input?.total ?? plan.todos?.length ?? 0
+  const todos = plan.todos ?? []
+  const hasTodos = todos.length > 0
+  const derivedCompleted = todos.filter((todo) => todo.completed).length
+  const completed = part.input?.completed ?? derivedCompleted
+  const total = part.input?.total ?? todos.length
   const pendingDecision = Boolean(part.input?.pendingDecision)
   const canAct = pendingDecision && !isPending
   const isAlreadyApproved =
@@ -169,7 +172,7 @@ export const PlanTool = memo(function PlanToolComponent({
                     <button
                       type="button"
                       onClick={() => setIsExpanded(true)}
-                      className="-mx-2 h-5 rounded-[4px] px-1.5 text-xs text-muted-foreground hover:text-an-tool-color"
+                      className="-mx-2 h-5 rounded-[4px] px-1.5 text-xs text-muted-foreground hover:text-an-tool-color focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
                     >
                       Read detailed plan
                     </button>
@@ -177,11 +180,50 @@ export const PlanTool = memo(function PlanToolComponent({
                 </div>
               )}
             </div>
-          ) : (
-            <div className="text-xs text-an-tool-color-muted">
+          ) : !hasTodos ? (
+            <div className="px-3 pb-2 text-xs text-an-tool-color-muted">
               No plan summary provided.
             </div>
-          )}
+          ) : null}
+
+          {hasTodos ? (
+            <ol
+              aria-label="Plan steps"
+              className="flex flex-col gap-1.5 border-t border-border/60 px-3 py-2"
+            >
+              {todos.map((todo) => (
+                <li
+                  key={`${todo.step}-${todo.text}`}
+                  className="flex items-start gap-2 text-xs leading-relaxed"
+                >
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "mt-0.5 flex size-3.5 shrink-0 items-center justify-center rounded-full border",
+                      todo.completed
+                        ? "border-success/50 bg-success/10 text-success"
+                        : "border-an-foreground-muted/50 text-transparent"
+                    )}
+                  >
+                    {todo.completed ? <CheckIcon className="size-2" /> : null}
+                  </span>
+                  <span
+                    className={cn(
+                      "min-w-0 flex-1",
+                      todo.completed
+                        ? "text-an-tool-color-muted line-through"
+                        : "text-an-tool-color"
+                    )}
+                  >
+                    <span className="me-1 font-mono text-xs text-an-tool-color-muted tabular-nums">
+                      {todo.step}.
+                    </span>
+                    {todo.text}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          ) : null}
         </div>
 
         {(isExpanded || !hasSummary) && (

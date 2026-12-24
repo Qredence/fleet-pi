@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useRef, useState } from "react"
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { InputBar } from "./input-bar"
 import { Suggestions } from "./input/suggestions"
@@ -10,7 +10,70 @@ import { cn } from "./utils/cn"
 
 import type { SuggestionItem } from "./input/suggestions"
 import type { QuestionAnswer, QuestionConfig } from "./question/question-prompt"
-import type { AgentChatProps } from "./types"
+import type { AgentChatProps, ChatSlots } from "./types"
+import type { RefObject } from "react"
+
+type DraftSetterRef = RefObject<((value: string) => void) | null>
+
+type IsolatedComposerProps = {
+  InputBarComponent: ChatSlots["InputBar"]
+  onSend: AgentChatProps["onSend"]
+  status: AgentChatProps["status"]
+  onStop: AgentChatProps["onStop"]
+  attachments?: AgentChatProps["attachments"]
+  className?: string
+  suggestions: AgentChatProps["suggestions"]
+  setDraftRef: DraftSetterRef
+}
+
+/**
+ * Isolates composer `draft` state from `AgentChat` so typing in the textarea
+ * does not re-render `MessageList` on every keystroke, while still allowing
+ * suggestion clicks to populate the input via `setDraftRef`.
+ */
+const IsolatedComposer = memo(function IsolatedComposerComponent({
+  InputBarComponent,
+  onSend,
+  status,
+  onStop,
+  attachments,
+  className,
+  suggestions,
+  setDraftRef,
+}: IsolatedComposerProps) {
+  const [draft, setDraft] = useState("")
+
+  useEffect(() => {
+    setDraftRef.current = setDraft
+    return () => {
+      if (setDraftRef.current === setDraft) {
+        setDraftRef.current = null
+      }
+    }
+  }, [setDraftRef])
+
+  return (
+    <InputBarComponent
+      onSend={onSend}
+      status={status}
+      onStop={onStop}
+      value={draft}
+      onChange={setDraft}
+      placeholder="Send a message..."
+      className={className}
+      onAttach={attachments?.onAttach}
+      attachedImages={attachments?.images}
+      attachedFiles={attachments?.files}
+      onRemoveImage={attachments?.onRemoveImage}
+      onRemoveFile={attachments?.onRemoveFile}
+      onPaste={attachments?.onPaste}
+      isDragOver={attachments?.isDragOver}
+      suggestions={suggestions}
+    />
+  )
+})
+
+const EMPTY_SUGGESTIONS: Array<SuggestionItem> = []
 
 export function AgentChat({
   messages,
@@ -36,7 +99,7 @@ export function AgentChat({
   style,
 }: AgentChatProps) {
   const rootRef = useRef<HTMLDivElement>(null)
-  const [draft, setDraft] = useState("")
+  const setDraftRef = useRef<((value: string) => void) | null>(null)
 
   const ResolvedInputBar = slots?.InputBar ?? InputBar
   const isEmpty = !error && messages.length === 0
@@ -46,7 +109,27 @@ export function AgentChat({
     () => enhanceQuestionToolMessages(messages, questionTool),
     [messages, questionTool]
   )
-  const suggestionConfig = resolveSuggestions(suggestions)
+  const displayedMessages = useMemo(
+    () =>
+      error
+        ? [
+            ...messagesWithQuestionTool,
+            createAssistantMessage("agent-chat-error", [
+              {
+                type: "error",
+                title: "Request failed",
+                message: error.message,
+              },
+            ]),
+          ]
+        : messagesWithQuestionTool,
+    [error, messagesWithQuestionTool]
+  )
+
+  const suggestionConfig = useMemo(
+    () => resolveSuggestions(suggestions),
+    [suggestions]
+  )
   const showInputSuggestions =
     emptySuggestionsPlacement === "input" ||
     emptySuggestionsPlacement === "both"
@@ -56,61 +139,82 @@ export function AgentChat({
       emptySuggestionsPlacement === "both") &&
     suggestionConfig.items.length > 0
 
-  const handleEmptySuggestionSelect = (item: SuggestionItem) => {
-    setDraft(item.value ?? item.label)
-  }
+  const handleSuggestionSelect = useCallback((item: SuggestionItem) => {
+    setDraftRef.current?.(item.value ?? item.label)
+  }, [])
 
-  const emptySuggestionsNode = showEmptySuggestions ? (
-    <Suggestions
-      items={suggestionConfig.items}
-      onSelect={handleEmptySuggestionSelect}
-      disabled={status === "streaming" || status === "submitted"}
-      className={cn(
-        "w-full justify-center",
-        emptySuggestionsPosition === "top" ? "mb-3" : "mt-3",
-        suggestionConfig.className
-      )}
-      itemClassName={cn(
-        "h-8 rounded-full px-3",
-        suggestionConfig.itemClassName
-      )}
-    />
-  ) : null
+  const isInputDisabled = status === "streaming" || status === "submitted"
+
+  const emptySuggestionsNode = useMemo(
+    () =>
+      showEmptySuggestions ? (
+        <Suggestions
+          items={suggestionConfig.items}
+          onSelect={handleSuggestionSelect}
+          disabled={isInputDisabled}
+          className={cn(
+            "w-full justify-center",
+            emptySuggestionsPosition === "top" ? "mb-3" : "mt-3",
+            suggestionConfig.className
+          )}
+          itemClassName={cn(
+            "h-8 rounded-full px-3",
+            suggestionConfig.itemClassName
+          )}
+        />
+      ) : null,
+    [
+      emptySuggestionsPosition,
+      handleSuggestionSelect,
+      isInputDisabled,
+      showEmptySuggestions,
+      suggestionConfig,
+    ]
+  )
 
   // When there are messages (non-empty state), suggestions render as trailing
   // content inside the MessageList scroll area rather than above the InputBar.
-  const conversationSuggestionsNode =
-    !isCenteredEmptyState &&
-    showInputSuggestions &&
-    suggestionConfig.items.length > 0 ? (
-      <Suggestions
-        items={suggestionConfig.items}
-        onSelect={handleEmptySuggestionSelect}
-        disabled={status === "streaming" || status === "submitted"}
-        className={cn("mt-3 px-0", suggestionConfig.className)}
-        itemClassName={suggestionConfig.itemClassName}
-      />
-    ) : null
+  const conversationSuggestionsNode = useMemo(
+    () =>
+      !isCenteredEmptyState &&
+      showInputSuggestions &&
+      suggestionConfig.items.length > 0 ? (
+        <Suggestions
+          items={suggestionConfig.items}
+          onSelect={handleSuggestionSelect}
+          disabled={isInputDisabled}
+          className={cn("mt-3 px-0", suggestionConfig.className)}
+          itemClassName={suggestionConfig.itemClassName}
+        />
+      ) : null,
+    [
+      handleSuggestionSelect,
+      isCenteredEmptyState,
+      isInputDisabled,
+      showInputSuggestions,
+      suggestionConfig,
+    ]
+  )
+
+  const inputBarClassName = cn(
+    classNames?.inputBar,
+    isCenteredEmptyState && "px-0 pb-0"
+  )
+  const inputBarSuggestions =
+    isCenteredEmptyState && showInputSuggestions
+      ? suggestions
+      : EMPTY_SUGGESTIONS
 
   const inputBarNode = (
-    <ResolvedInputBar
+    <IsolatedComposer
+      InputBarComponent={ResolvedInputBar}
       onSend={onSend}
       status={status}
       onStop={onStop}
-      value={draft}
-      onChange={setDraft}
-      placeholder="Send a message..."
-      className={cn(classNames?.inputBar, isCenteredEmptyState && "px-0 pb-0")}
-      onAttach={attachments?.onAttach}
-      attachedImages={attachments?.images}
-      attachedFiles={attachments?.files}
-      onRemoveImage={attachments?.onRemoveImage}
-      onRemoveFile={attachments?.onRemoveFile}
-      onPaste={attachments?.onPaste}
-      isDragOver={attachments?.isDragOver}
-      suggestions={
-        isCenteredEmptyState && showInputSuggestions ? suggestions : []
-      }
+      attachments={attachments}
+      className={inputBarClassName}
+      suggestions={inputBarSuggestions}
+      setDraftRef={setDraftRef}
     />
   )
 
@@ -136,20 +240,7 @@ export function AgentChat({
         </div>
       ) : (
         <MessageList
-          messages={
-            error
-              ? [
-                  ...messagesWithQuestionTool,
-                  createAssistantMessage("agent-chat-error", [
-                    {
-                      type: "error",
-                      title: "Request failed",
-                      message: error.message,
-                    },
-                  ]),
-                ]
-              : messagesWithQuestionTool
-          }
+          messages={displayedMessages}
           status={status}
           classNames={classNames}
           slots={slots}
@@ -182,18 +273,19 @@ function resolveSuggestions(suggestions: AgentChatProps["suggestions"]) {
   }
 }
 
-function enhanceQuestionToolMessages(
+export function enhanceQuestionToolMessages(
   messages: AgentChatProps["messages"],
   questionTool: AgentChatProps["questionTool"]
 ) {
   if (!questionTool?.onAnswer) return messages
 
-  let changed = false
+  let anyChanged = false
   const nextMessages = messages.map((message) => {
     if (message?.role !== "assistant" || !Array.isArray(message.parts)) {
       return message
     }
 
+    let messageChanged = false
     const nextParts = message.parts.map((rawPart) => {
       const part = rawPart as {
         type?: string
@@ -223,7 +315,8 @@ function enhanceQuestionToolMessages(
 
       if (!activeQuestion) return rawPart
 
-      changed = true
+      messageChanged = true
+      anyChanged = true
       return {
         ...part,
         input: {
@@ -242,8 +335,8 @@ function enhanceQuestionToolMessages(
       } as typeof rawPart
     })
 
-    return changed ? { ...message, parts: nextParts } : message
+    return messageChanged ? { ...message, parts: nextParts } : message
   })
 
-  return changed ? nextMessages : messages
+  return anyChanged ? nextMessages : messages
 }

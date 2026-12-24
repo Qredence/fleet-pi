@@ -1,8 +1,8 @@
-import { createCodePlugin } from "@streamdown/code"
 import { IconCircleX } from "@tabler/icons-react"
 import { memo, useMemo } from "react"
 import { Streamdown } from "streamdown"
 
+import { codePlugin } from "../markdown"
 import { areToolPropsEqual, getToolStatus } from "../utils/format-tool"
 
 import { ToolRowBase } from "./tool-row-base"
@@ -170,9 +170,8 @@ function formatOutputForDisplay(output: any): string {
   return text.length > 3000 ? text.slice(0, 3000) + "\n..." : text
 }
 
-const code = createCodePlugin({
-  themes: ["github-light", "github-dark"],
-})
+const MCP_STREAMDOWN_PLUGINS = { code: codePlugin }
+const MCP_STREAMDOWN_CONTROLS = { code: false }
 
 export const McpTool = memo(function McpToolComponent({
   part,
@@ -237,7 +236,10 @@ export const McpTool = memo(function McpToolComponent({
       >
         {codeBlock && (
           <div className="an-markdown text-[12px]">
-            <Streamdown plugins={{ code }} controls={{ code: false }}>
+            <Streamdown
+              plugins={MCP_STREAMDOWN_PLUGINS}
+              controls={MCP_STREAMDOWN_CONTROLS}
+            >
               {codeBlock}
             </Streamdown>
           </div>

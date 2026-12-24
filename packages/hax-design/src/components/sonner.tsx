@@ -5,25 +5,28 @@ import {
   OctagonX,
   TriangleAlert,
 } from "lucide-react"
-import { useTheme } from "next-themes"
 import { Toaster as Sonner } from "sonner"
+
+import { useDocumentTheme } from "../lib/use-document-theme"
 
 import type { CSSProperties } from "react"
 import type { ToasterProps } from "sonner"
 
 const Toaster = ({ ...props }: ToasterProps) => {
-  const { theme = "system" } = useTheme()
+  const theme = useDocumentTheme()
 
   return (
     <Sonner
-      theme={theme as ToasterProps["theme"]}
+      theme={theme}
       className="toaster group"
       icons={{
         success: <CircleCheck className="size-4" />,
         info: <Info className="size-4" />,
         warning: <TriangleAlert className="size-4" />,
         error: <OctagonX className="size-4" />,
-        loading: <Loader2 className="size-4 animate-spin" />,
+        loading: (
+          <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
+        ),
       }}
       style={
         {

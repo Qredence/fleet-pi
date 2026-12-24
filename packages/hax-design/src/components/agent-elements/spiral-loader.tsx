@@ -1,26 +1,6 @@
 "use client"
 
-import { useTheme } from "next-themes"
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react"
-
-import { spiralFastData, spiralSlowData } from "./spiral-loader-data"
 import { cn } from "./utils/cn"
-
-import type { LottieComponentProps, LottieRefCurrentProps } from "lottie-react"
-import type { CSSProperties } from "react"
-
-const LottieLazy = lazy(() => import("./spiral-loader-lottie"))
-
-function Lottie(props: LottieComponentProps) {
-  return (
-    <Suspense fallback={null}>
-      <LottieLazy {...props} />
-    </Suspense>
-  )
-}
-
-const FAST_REPEATS = 4
-const SLOW_REPEATS = 2
 
 export type SpiralLoaderProps = {
   size?: number
@@ -28,89 +8,39 @@ export type SpiralLoaderProps = {
 }
 
 export function SpiralLoader({ size = 16, className }: SpiralLoaderProps) {
-  const [isMounted, setIsMounted] = useState(false)
-  const [phase, setPhase] = useState<"fast" | "slow">("fast")
-  const repeatCountRef = useRef(0)
-  const fastRef = useRef<LottieRefCurrentProps | null>(null)
-  const slowRef = useRef<LottieRefCurrentProps | null>(null)
-  const { resolvedTheme } = useTheme()
-
-  useEffect(() => {
-    setIsMounted(true)
-  }, [])
-
-  const startFastPhase = useCallback(() => {
-    repeatCountRef.current = 0
-    setPhase("fast")
-    slowRef.current?.stop()
-    fastRef.current?.goToAndPlay(0, true)
-  }, [])
-
-  const startSlowPhase = useCallback(() => {
-    repeatCountRef.current = 0
-    setPhase("slow")
-    fastRef.current?.stop()
-    slowRef.current?.goToAndPlay(0, true)
-  }, [])
-
-  const handleFastComplete = useCallback(() => {
-    repeatCountRef.current += 1
-    if (repeatCountRef.current < FAST_REPEATS) {
-      fastRef.current?.goToAndPlay(0, true)
-    } else {
-      startSlowPhase()
-    }
-  }, [startSlowPhase])
-
-  const handleSlowComplete = useCallback(() => {
-    repeatCountRef.current += 1
-    if (repeatCountRef.current < SLOW_REPEATS) {
-      slowRef.current?.goToAndPlay(0, true)
-    } else {
-      startFastPhase()
-    }
-  }, [startFastPhase])
-
-  if (!isMounted) return null
-  const needsInvert = resolvedTheme !== "dark"
-
   return (
-    <div
-      className={cn("relative size-(--spiral-size) shrink-0", className)}
-      style={{ "--spiral-size": `${size}px` } as CSSProperties}
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-hidden="true"
+      className={cn(
+        "shrink-0 animate-spin text-current motion-reduce:animate-none",
+        className
+      )}
     >
-      <div
-        className={cn(
-          "absolute inset-0 transition-opacity duration-75",
-          needsInvert && "invert",
-          phase === "fast" ? "opacity-100" : "opacity-0"
-        )}
-      >
-        <Lottie
-          lottieRef={fastRef}
-          animationData={spiralFastData}
-          loop={false}
-          autoplay={true}
-          onComplete={handleFastComplete}
-          className="size-full"
-        />
-      </div>
-      <div
-        className={cn(
-          "absolute inset-0 transition-opacity duration-75",
-          needsInvert && "invert",
-          phase === "slow" ? "opacity-100" : "opacity-0"
-        )}
-      >
-        <Lottie
-          lottieRef={slowRef}
-          animationData={spiralSlowData}
-          loop={false}
-          autoplay={false}
-          onComplete={handleSlowComplete}
-          className="size-full"
-        />
-      </div>
-    </div>
+      <circle
+        cx="12"
+        cy="12"
+        r="9"
+        stroke="currentColor"
+        strokeWidth="2.25"
+        opacity="0.18"
+      />
+      <path
+        d="M12 3a9 9 0 0 1 9 9"
+        stroke="currentColor"
+        strokeWidth="2.25"
+        strokeLinecap="round"
+      />
+      <path
+        d="M12 7a5 5 0 0 1 5 5"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        opacity="0.55"
+      />
+    </svg>
   )
 }
