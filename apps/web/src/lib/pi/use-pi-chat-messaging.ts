@@ -1,4 +1,4 @@
-import { useCallback } from "react"
+import { useCallback, useEffect, useRef } from "react"
 import { toast } from "sonner"
 
 import {
@@ -17,6 +17,10 @@ import { failChatRequest } from "./use-pi-chat-forbidden-session"
 
 import type { ChatClient } from "./chat-client"
 import type { QueueState } from "./chat-fetch"
+import type {
+  ChatStreamSnapshot,
+  ChatStreamTransition,
+} from "./chat-stream-state"
 import type { SendMessageInput } from "./use-pi-chat"
 import type { ChatStateSetters } from "./use-pi-chat-forbidden-session"
 import type {
@@ -29,6 +33,23 @@ import type {
 } from "@workspace/pi-protocol/chat-protocol"
 import type { ChatMessage, ChatStatus } from "@workspace/pi-protocol/chat-types"
 import type { MutableRefObject } from "react"
+
+type PendingStreamBuffer = {
+  assistantIdRef: { current: string | null } | null
+  delta: string
+  thinking: string | null
+}
+
+function getAnimationFrameApis() {
+  const host = globalThis as {
+    requestAnimationFrame?: typeof requestAnimationFrame
+    cancelAnimationFrame?: typeof cancelAnimationFrame
+  }
+  return {
+    requestFrame: host.requestAnimationFrame,
+    cancelFrame: host.cancelAnimationFrame,
+  }
+}
 
 type PiChatMessagingRefs = {
   abortRef: MutableRefObject<AbortController | null>
@@ -53,6 +74,262 @@ export type UsePiChatMessagingOptions = PiChatMessagingRefs &
     status: ChatStatus
     steeringMode?: string
   }
+
+type StreamDispatcherOptions = Pick<
+  UsePiChatMessagingOptions,
+  | "activityLabelRef"
+  | "messagesRef"
+  | "planLabelRef"
+  | "usageRef"
+  | "queueRef"
+  | "refreshSessions"
+  | "sessionMetadataRef"
+  | "setActivityLabelSynced"
+  | "setError"
+  | "setMessagesSynced"
+  | "setPlanLabelSynced"
+  | "setUsageSynced"
+  | "setQueueSynced"
+  | "setSessionMetadataSynced"
+  | "setStatus"
+>
+
+function useCoalescedStreamDispatcher({
+  activityLabelRef,
+  messagesRef,
+  planLabelRef,
+  usageRef,
+  queueRef,
+  refreshSessions,
+  sessionMetadataRef,
+  setActivityLabelSynced,
+  setError,
+  setMessagesSynced,
+  setPlanLabelSynced,
+  setUsageSynced,
+  setQueueSynced,
+  setSessionMetadataSynced,
+  setStatus,
+}: StreamDispatcherOptions) {
+  const rafIdRef = useRef<number | null>(null)
+  const pendingBufferRef = useRef<PendingStreamBuffer>({
+    assistantIdRef: null,
+    delta: "",
+    thinking: null,
+  })
+
+  const readSnapshot = useCallback(
+    (): ChatStreamSnapshot => ({
+      activityLabel: activityLabelRef.current,
+      messages: messagesRef.current,
+      planLabel: planLabelRef.current,
+      usage: usageRef.current,
+      queue: queueRef.current,
+      sessionMetadata: sessionMetadataRef.current,
+    }),
+    [
+      activityLabelRef,
+      messagesRef,
+      planLabelRef,
+      queueRef,
+      sessionMetadataRef,
+      usageRef,
+    ]
+  )
+
+  const commitSnapshotChanges = useCallback(
+    (prevSnapshot: ChatStreamSnapshot, nextSnapshot: ChatStreamSnapshot) => {
+      if (nextSnapshot.messages !== prevSnapshot.messages) {
+        setMessagesSynced(nextSnapshot.messages)
+      }
+      if (nextSnapshot.sessionMetadata !== prevSnapshot.sessionMetadata) {
+        setSessionMetadataSynced(nextSnapshot.sessionMetadata)
+      }
+      if (nextSnapshot.queue !== prevSnapshot.queue) {
+        setQueueSynced(nextSnapshot.queue)
+      }
+      if (nextSnapshot.activityLabel !== prevSnapshot.activityLabel) {
+        setActivityLabelSynced(nextSnapshot.activityLabel)
+      }
+      if (nextSnapshot.planLabel !== prevSnapshot.planLabel) {
+        setPlanLabelSynced(nextSnapshot.planLabel)
+      }
+      if (nextSnapshot.usage !== prevSnapshot.usage) {
+        setUsageSynced(nextSnapshot.usage)
+      }
+    },
+    [
+      setActivityLabelSynced,
+      setMessagesSynced,
+      setPlanLabelSynced,
+      setQueueSynced,
+      setSessionMetadataSynced,
+      setUsageSynced,
+    ]
+  )
+
+  const cancelPendingFrame = useCallback(() => {
+    if (rafIdRef.current !== null) {
+      const { cancelFrame } = getAnimationFrameApis()
+      cancelFrame?.(rafIdRef.current)
+      rafIdRef.current = null
+    }
+  }, [])
+
+  const clearPendingStreamEvents = useCallback(() => {
+    cancelPendingFrame()
+    pendingBufferRef.current.assistantIdRef = null
+    pendingBufferRef.current.delta = ""
+    pendingBufferRef.current.thinking = null
+  }, [cancelPendingFrame])
+
+  const drainPendingIntoTransition = useCallback(
+    (transition: ChatStreamTransition): ChatStreamTransition => {
+      const pending = pendingBufferRef.current
+      const pendingThinking = pending.thinking
+      const pendingDelta = pending.delta
+      pending.assistantIdRef = null
+      pending.delta = ""
+      pending.thinking = null
+
+      let next = transition
+      if (pendingThinking !== null) {
+        next = applyChatStreamEvent(next, {
+          type: "thinking",
+          text: pendingThinking,
+        })
+      }
+      if (pendingDelta.length > 0) {
+        next = applyChatStreamEvent(next, {
+          type: "delta",
+          text: pendingDelta,
+        })
+      }
+      return next
+    },
+    []
+  )
+
+  const flushPendingStreamEvents = useCallback(() => {
+    cancelPendingFrame()
+    const pending = pendingBufferRef.current
+    const targetRef = pending.assistantIdRef
+    if (
+      !targetRef ||
+      (pending.delta.length === 0 && pending.thinking === null)
+    ) {
+      pending.assistantIdRef = null
+      pending.delta = ""
+      pending.thinking = null
+      return
+    }
+
+    const prevSnapshot = readSnapshot()
+    const next = drainPendingIntoTransition({
+      assistantId: targetRef.current,
+      snapshot: prevSnapshot,
+    })
+    targetRef.current = next.assistantId
+    commitSnapshotChanges(prevSnapshot, next.snapshot)
+  }, [
+    cancelPendingFrame,
+    commitSnapshotChanges,
+    drainPendingIntoTransition,
+    readSnapshot,
+  ])
+
+  useEffect(() => clearPendingStreamEvents, [clearPendingStreamEvents])
+
+  const handleStreamEvent = useCallback(
+    (event: ChatStreamEvent, assistantIdRef: { current: string | null }) => {
+      if (event.type === "delta" || event.type === "thinking") {
+        if (!assistantIdRef.current) return
+        const pending = pendingBufferRef.current
+        if (
+          pending.assistantIdRef &&
+          pending.assistantIdRef !== assistantIdRef
+        ) {
+          flushPendingStreamEvents()
+        }
+        pending.assistantIdRef = assistantIdRef
+        if (event.type === "delta") {
+          pending.delta += event.text
+        } else {
+          pending.thinking = event.text
+        }
+
+        const { requestFrame } = getAnimationFrameApis()
+        if (requestFrame) {
+          if (rafIdRef.current === null) {
+            rafIdRef.current = requestFrame(() => {
+              rafIdRef.current = null
+              flushPendingStreamEvents()
+            })
+          }
+        } else {
+          flushPendingStreamEvents()
+        }
+        return
+      }
+
+      if (event.type === "error") {
+        flushPendingStreamEvents()
+        throw new Error(event.message)
+      }
+
+      cancelPendingFrame()
+      const pending = pendingBufferRef.current
+      if (pending.assistantIdRef && pending.assistantIdRef !== assistantIdRef) {
+        flushPendingStreamEvents()
+      }
+
+      const prevSnapshot = readSnapshot()
+      let transition: ChatStreamTransition = {
+        assistantId: assistantIdRef.current,
+        snapshot: prevSnapshot,
+      }
+      if (pending.assistantIdRef === assistantIdRef) {
+        transition = drainPendingIntoTransition(transition)
+      }
+
+      const next = applyChatStreamEvent(transition, event)
+      assistantIdRef.current = next.assistantId
+      commitSnapshotChanges(prevSnapshot, next.snapshot)
+
+      if (event.type === "start") {
+        setStatus("streaming")
+      }
+
+      if (event.type === "done") {
+        setStatus("ready")
+        void refreshSessions().catch(() => undefined)
+      }
+      if (event.type === "snapshot") {
+        setError(event.failure ? new Error(event.failure) : null)
+        setStatus(
+          event.isRunning ? "streaming" : event.failure ? "error" : "ready"
+        )
+        if (!event.isRunning) void refreshSessions().catch(() => undefined)
+      }
+    },
+    [
+      cancelPendingFrame,
+      commitSnapshotChanges,
+      drainPendingIntoTransition,
+      flushPendingStreamEvents,
+      readSnapshot,
+      refreshSessions,
+      setError,
+      setStatus,
+    ]
+  )
+
+  return {
+    clearPendingStreamEvents,
+    flushPendingStreamEvents,
+    handleStreamEvent,
+  }
+}
 
 export function usePiChatMessaging({
   abortRef,
@@ -80,69 +357,27 @@ export function usePiChatMessaging({
   status,
   steeringMode,
 }: UsePiChatMessagingOptions) {
-  const handleStreamEvent = useCallback(
-    (event: ChatStreamEvent, assistantIdRef: { current: string | null }) => {
-      if (event.type === "error") {
-        throw new Error(event.message)
-      }
-
-      const next = applyChatStreamEvent(
-        {
-          assistantId: assistantIdRef.current,
-          snapshot: {
-            activityLabel: activityLabelRef.current,
-            messages: messagesRef.current,
-            planLabel: planLabelRef.current,
-            usage: usageRef.current,
-            queue: queueRef.current,
-            sessionMetadata: sessionMetadataRef.current,
-          },
-        },
-        event
-      )
-
-      assistantIdRef.current = next.assistantId
-      setMessagesSynced(next.snapshot.messages)
-      setSessionMetadataSynced(next.snapshot.sessionMetadata)
-      setQueueSynced(next.snapshot.queue)
-      setActivityLabelSynced(next.snapshot.activityLabel)
-      setPlanLabelSynced(next.snapshot.planLabel)
-      setUsageSynced(next.snapshot.usage)
-
-      if (event.type === "start") {
-        setStatus("streaming")
-      }
-
-      if (event.type === "done") {
-        setStatus("ready")
-        void refreshSessions().catch(() => undefined)
-      }
-      if (event.type === "snapshot") {
-        setError(event.failure ? new Error(event.failure) : null)
-        setStatus(
-          event.isRunning ? "streaming" : event.failure ? "error" : "ready"
-        )
-        if (!event.isRunning) void refreshSessions().catch(() => undefined)
-      }
-    },
-    [
-      activityLabelRef,
-      messagesRef,
-      planLabelRef,
-      usageRef,
-      queueRef,
-      refreshSessions,
-      sessionMetadataRef,
-      setActivityLabelSynced,
-      setError,
-      setMessagesSynced,
-      setPlanLabelSynced,
-      setUsageSynced,
-      setQueueSynced,
-      setSessionMetadataSynced,
-      setStatus,
-    ]
-  )
+  const {
+    clearPendingStreamEvents,
+    flushPendingStreamEvents,
+    handleStreamEvent,
+  } = useCoalescedStreamDispatcher({
+    activityLabelRef,
+    messagesRef,
+    planLabelRef,
+    usageRef,
+    queueRef,
+    refreshSessions,
+    sessionMetadataRef,
+    setActivityLabelSynced,
+    setError,
+    setMessagesSynced,
+    setPlanLabelSynced,
+    setUsageSynced,
+    setQueueSynced,
+    setSessionMetadataSynced,
+    setStatus,
+  })
 
   const observeHostedSession = useCallback(
     async (sessionId: string, signal: AbortSignal, request?: ChatRequest) => {
@@ -169,6 +404,7 @@ export function usePiChatMessaging({
             await client.attachSession(sessionId, onEvent, signal)
           }
           sandboxRetryDeadline = undefined
+          if (!cancelled()) flushPendingStreamEvents()
           if (progress.settled || cancelled()) return
         } catch (error) {
           if (progress.settled || cancelled()) return
@@ -197,10 +433,20 @@ export function usePiChatMessaging({
         setActivityLabelSynced("Reconnecting to hosted chat…")
         await waitForReconnect(signal, 250 * reconnectAttempt)
       }
-      if (!cancelled())
+      if (cancelled()) {
+        clearPendingStreamEvents()
+      } else {
+        flushPendingStreamEvents()
         throw new Error("Chat disconnected. Reopen this chat to reconnect.")
+      }
     },
-    [client, handleStreamEvent, setActivityLabelSynced]
+    [
+      clearPendingStreamEvents,
+      client,
+      flushPendingStreamEvents,
+      handleStreamEvent,
+      setActivityLabelSynced,
+    ]
   )
 
   const queueFollowUp = useCallback(
@@ -294,6 +540,7 @@ export function usePiChatMessaging({
       }
 
       const controller = new AbortController()
+      clearPendingStreamEvents()
       followUpAbortRef.current?.abort()
       followUpAbortRef.current = null
       abortRef.current?.abort()
@@ -338,6 +585,7 @@ export function usePiChatMessaging({
             (event) => handleStreamEvent(event, assistantIdRef),
             controller.signal
           )
+          flushPendingStreamEvents()
           setStatus("ready")
         }
         captureConversationSaved({
@@ -358,7 +606,9 @@ export function usePiChatMessaging({
     },
     [
       abortRef,
+      clearPendingStreamEvents,
       client,
+      flushPendingStreamEvents,
       followUpAbortRef,
       handleStreamEvent,
       hostedAgentOnly,

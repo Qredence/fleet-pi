@@ -119,6 +119,7 @@ export type SlashCommandSuggestion = {
   label: string
   value: string
   description?: string
+  argumentHint?: string
 }
 
 function normalizeSlashCommandName(name: string) {
@@ -131,11 +132,14 @@ function toSuggestion(
   description?: string,
   argumentHint?: string
 ): SlashCommandSuggestion {
+  const trimmedDescription = description?.trim()
+  const trimmedHint = argumentHint?.trim()
   return {
     id: name,
     label: `/${name}`,
-    value: `/${name}${argumentHint ? ` ${argumentHint}` : ""} `,
-    description,
+    value: `/${name}${trimmedHint ? ` ${trimmedHint}` : ""} `,
+    ...(trimmedDescription ? { description: trimmedDescription } : {}),
+    ...(trimmedHint ? { argumentHint: trimmedHint } : {}),
   }
 }
 
@@ -174,7 +178,11 @@ export function buildSlashCommands(
     .map((resource) => {
       const commandName = normalizeSlashCommandName(resource.name)
       if (!commandName) return null
-      return toSuggestion(commandName, resource.description)
+      return toSuggestion(
+        commandName,
+        resource.description,
+        resource.argumentHint
+      )
     })
     .filter((item): item is NonNullable<typeof item> => Boolean(item))
 

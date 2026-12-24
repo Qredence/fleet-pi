@@ -1,3 +1,5 @@
+import { useCallback, useMemo } from "react"
+
 import { ToolApprovalProvider } from "@workspace/hax-design/components/agent-elements/tool-approval-context"
 import { FleetPiAgentChat } from "@workspace/hax-design/components/fleet-pi/chat/fleet-pi-agent-chat"
 import { UiErrorBoundary } from "@workspace/hax-design/components/fleet-pi/ui-error-boundary"
@@ -44,29 +46,44 @@ export function ChatPanel({
   onToolApproval,
 }: ChatPanelProps) {
   const archived = archivedSessionId !== undefined
+  const isEmpty = !archived && messages.length === 0
+
+  const handleSend = useCallback(
+    (msg: { content: string }) => {
+      onSend(msg.content)
+    },
+    [onSend]
+  )
+
+  const questionTool = useMemo<FleetPiAgentChatProps["questionTool"]>(
+    () =>
+      archived
+        ? undefined
+        : {
+            submitLabel: "Continue",
+            allowSkip: true,
+            onAnswer: ({ toolCallId, answer }) => {
+              onQuestionAnswer({ toolCallId, answer })
+            },
+          },
+    [archived, onQuestionAnswer]
+  )
+
   const chat = (
     <FleetPiAgentChat
       messages={messages}
       status={status}
-      onSend={(msg) => onSend(msg.content)}
+      onSend={handleSend}
       onOpenUIAction={archived ? undefined : onOpenUIAction}
       onStop={onStop}
-      questionTool={
-        archived
-          ? undefined
-          : {
-              submitLabel: "Continue",
-              allowSkip: true,
-              onAnswer: ({ toolCallId, answer }) => {
-                onQuestionAnswer({ toolCallId, answer })
-              },
-            }
-      }
+      questionTool={questionTool}
       suppressQuestionTool={archived || suppressQuestionTool}
       archivedSessionId={archivedSessionId}
       onDeleteArchived={onDeleteArchived}
       error={error ?? undefined}
-      emptyStatePosition="default"
+      emptyStatePosition={archived ? "default" : "center"}
+      emptySuggestionsPlacement={isEmpty ? "empty" : "input"}
+      emptySuggestionsPosition="bottom"
       suggestions={archived ? undefined : inputSuggestionItems}
       inputBar={inputBar}
     />

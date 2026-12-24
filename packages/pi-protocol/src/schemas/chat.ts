@@ -327,8 +327,18 @@ export const HostedChatSnapshotSchema = z
   })
   .openapi("HostedChatSnapshot")
 
+const ChatCompactionEventSchema = z.discriminatedUnion("phase", [
+  ChatCompactionStartEventSchema,
+  ChatCompactionEndEventSchema,
+])
+
+const ChatRetryEventSchema = z.discriminatedUnion("phase", [
+  ChatRetryStartEventSchema,
+  ChatRetryEndEventSchema,
+])
+
 export const ChatStreamEventSchema = z
-  .union([
+  .discriminatedUnion("type", [
     ChatStartEventSchema,
     HostedChatSnapshotSchema,
     ChatDeltaEventSchema,
@@ -337,10 +347,8 @@ export const ChatStreamEventSchema = z
     ChatStateStreamEventSchema,
     ChatQueueEventSchema,
     ChatThinkingEventSchema,
-    ChatCompactionStartEventSchema,
-    ChatCompactionEndEventSchema,
-    ChatRetryStartEventSchema,
-    ChatRetryEndEventSchema,
+    ChatCompactionEventSchema,
+    ChatRetryEventSchema,
     ChatDoneEventSchema,
     ChatErrorEventSchema,
   ])

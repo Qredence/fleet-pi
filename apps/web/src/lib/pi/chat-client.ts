@@ -46,6 +46,15 @@ import type {
   WorkspaceTreeResponse,
 } from "@workspace/pi-protocol/chat-protocol"
 
+export type ChatAccountEraseResponse = {
+  ok: boolean
+  scope?: "pi-mirror" | "pi-mirror+hosted"
+  message?: string
+  erasedSessions?: number
+  erasedProviders?: number
+  erasedHostedTranscripts?: boolean
+}
+
 export type ChatClient = {
   abortSession: (metadata: ChatSessionMetadata) => Promise<void>
   forkSession: (metadata: ChatSessionMetadata) => Promise<{ sessionId: string }>
@@ -59,6 +68,7 @@ export type ChatClient = {
   }) => Promise<{ ok: boolean; message?: string }>
   createSession: (signal?: AbortSignal) => Promise<ChatSessionResponse>
   deleteSession: (metadata: ChatSessionMetadata) => Promise<void>
+  eraseAccount: () => Promise<ChatAccountEraseResponse>
   getModels: (options?: {
     scope?: "enabled" | "all"
   }) => Promise<ChatModelsResponse>
@@ -143,6 +153,12 @@ export const chatClient: ChatClient = {
 
   async deleteSession(metadata) {
     await fetchJson("/api/chat/session?" + metadataUrl(metadata), {
+      method: "DELETE",
+    })
+  },
+
+  async eraseAccount() {
+    return fetchJson<ChatAccountEraseResponse>("/api/chat/account", {
       method: "DELETE",
     })
   },

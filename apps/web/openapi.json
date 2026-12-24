@@ -383,7 +383,7 @@
             "content": {
               "application/x-ndjson": {
                 "schema": {
-                  "anyOf": [
+                  "oneOf": [
                     {
                       "type": "object",
                       "properties": {
@@ -677,113 +677,121 @@
                       "description": "Stream thinking event"
                     },
                     {
-                      "type": "object",
-                      "properties": {
-                        "type": {
-                          "type": "string",
-                          "enum": ["compaction"]
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "enum": ["compaction"]
+                            },
+                            "phase": {
+                              "type": "string",
+                              "enum": ["start"]
+                            },
+                            "reason": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["type", "phase", "reason"],
+                          "description": "Compaction start event"
                         },
-                        "phase": {
-                          "type": "string",
-                          "enum": ["start"]
-                        },
-                        "reason": {
-                          "type": "string"
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "enum": ["compaction"]
+                            },
+                            "phase": {
+                              "type": "string",
+                              "enum": ["end"]
+                            },
+                            "reason": {
+                              "type": "string"
+                            },
+                            "aborted": {
+                              "type": "boolean"
+                            },
+                            "willRetry": {
+                              "type": "boolean"
+                            },
+                            "errorMessage": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "type",
+                            "phase",
+                            "reason",
+                            "aborted",
+                            "willRetry"
+                          ],
+                          "description": "Compaction end event"
                         }
-                      },
-                      "required": ["type", "phase", "reason"],
-                      "description": "Compaction start event"
+                      ]
                     },
                     {
-                      "type": "object",
-                      "properties": {
-                        "type": {
-                          "type": "string",
-                          "enum": ["compaction"]
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "enum": ["retry"]
+                            },
+                            "phase": {
+                              "type": "string",
+                              "enum": ["start"]
+                            },
+                            "attempt": {
+                              "type": "number"
+                            },
+                            "maxAttempts": {
+                              "type": "number"
+                            },
+                            "delayMs": {
+                              "type": "number"
+                            },
+                            "errorMessage": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "type",
+                            "phase",
+                            "attempt",
+                            "maxAttempts",
+                            "delayMs",
+                            "errorMessage"
+                          ],
+                          "description": "Retry start event"
                         },
-                        "phase": {
-                          "type": "string",
-                          "enum": ["end"]
-                        },
-                        "reason": {
-                          "type": "string"
-                        },
-                        "aborted": {
-                          "type": "boolean"
-                        },
-                        "willRetry": {
-                          "type": "boolean"
-                        },
-                        "errorMessage": {
-                          "type": "string"
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "enum": ["retry"]
+                            },
+                            "phase": {
+                              "type": "string",
+                              "enum": ["end"]
+                            },
+                            "success": {
+                              "type": "boolean"
+                            },
+                            "attempt": {
+                              "type": "number"
+                            },
+                            "finalError": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["type", "phase", "success", "attempt"],
+                          "description": "Retry end event"
                         }
-                      },
-                      "required": [
-                        "type",
-                        "phase",
-                        "reason",
-                        "aborted",
-                        "willRetry"
-                      ],
-                      "description": "Compaction end event"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "type": {
-                          "type": "string",
-                          "enum": ["retry"]
-                        },
-                        "phase": {
-                          "type": "string",
-                          "enum": ["start"]
-                        },
-                        "attempt": {
-                          "type": "number"
-                        },
-                        "maxAttempts": {
-                          "type": "number"
-                        },
-                        "delayMs": {
-                          "type": "number"
-                        },
-                        "errorMessage": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "type",
-                        "phase",
-                        "attempt",
-                        "maxAttempts",
-                        "delayMs",
-                        "errorMessage"
-                      ],
-                      "description": "Retry start event"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "type": {
-                          "type": "string",
-                          "enum": ["retry"]
-                        },
-                        "phase": {
-                          "type": "string",
-                          "enum": ["end"]
-                        },
-                        "success": {
-                          "type": "boolean"
-                        },
-                        "attempt": {
-                          "type": "number"
-                        },
-                        "finalError": {
-                          "type": "string"
-                        }
-                      },
-                      "required": ["type", "phase", "success", "attempt"],
-                      "description": "Retry end event"
+                      ]
                     },
                     {
                       "type": "object",

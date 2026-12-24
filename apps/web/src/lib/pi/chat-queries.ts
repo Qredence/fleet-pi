@@ -4,6 +4,7 @@ import { chatClient } from "./chat-client"
 
 import type { QueryClient } from "@tanstack/react-query"
 import type {
+  ChatPiSettingsUpdate,
   ChatProviderRemoveRequest,
   ChatProviderRemoveResponse,
   ChatProviderUpdateRequest,
@@ -20,6 +21,53 @@ const keys = {
   settings: ["chat", "settings"] as const,
   workspace: ["workspace", "tree"] as const,
 } as const
+
+const MODEL_SETTING_KEYS: ReadonlyArray<keyof ChatPiSettingsUpdate> = [
+  "defaultModel",
+  "defaultProvider",
+  "defaultThinkingLevel",
+  "enabledModels",
+]
+
+const RESOURCE_SETTING_KEYS: ReadonlyArray<keyof ChatPiSettingsUpdate> = [
+  "packages",
+  "extensions",
+  "skills",
+  "prompts",
+  "themes",
+  "mcpServers",
+]
+
+const COMMAND_SETTING_KEYS: ReadonlyArray<keyof ChatPiSettingsUpdate> = [
+  "enableSkillCommands",
+  "packages",
+  "extensions",
+  "skills",
+  "prompts",
+]
+
+function hasAnySettingKey(
+  settings: ChatPiSettingsUpdate,
+  targetKeys: ReadonlyArray<keyof ChatPiSettingsUpdate>
+) {
+  return targetKeys.some((key) => settings[key] !== undefined)
+}
+
+export function getSettingsInvalidationKeys(
+  settings: ChatPiSettingsUpdate
+): Array<readonly string[]> {
+  const invalidations: Array<readonly string[]> = []
+  if (hasAnySettingKey(settings, MODEL_SETTING_KEYS)) {
+    invalidations.push(keys.models, keys.modelCatalog)
+  }
+  if (hasAnySettingKey(settings, RESOURCE_SETTING_KEYS)) {
+    invalidations.push(keys.resources)
+  }
+  if (hasAnySettingKey(settings, COMMAND_SETTING_KEYS)) {
+    invalidations.push(keys.commands)
+  }
+  return invalidations
+}
 
 export function useChatModels() {
   return useQuery({
@@ -76,12 +124,11 @@ export function useUpdateChatSettings() {
   return useMutation({
     mutationFn: (request: ChatSettingsUpdateRequest) =>
       chatClient.updateSettings(request),
-    onSuccess: (settings) => {
+    onSuccess: (settings, request) => {
       queryClient.setQueryData(keys.settings, settings)
-      void queryClient.invalidateQueries({ queryKey: keys.models })
-      void queryClient.invalidateQueries({ queryKey: keys.modelCatalog })
-      void queryClient.invalidateQueries({ queryKey: keys.resources })
-      void queryClient.invalidateQueries({ queryKey: keys.commands })
+      for (const queryKey of getSettingsInvalidationKeys(request.settings)) {
+        void queryClient.invalidateQueries({ queryKey })
+      }
     },
   })
 }
@@ -104,10 +151,11 @@ function applyProviderMutation(
   void queryClient.invalidateQueries({ queryKey: keys.settings })
 }
 
-export function useChatProviders() {
+export function useChatProviders(options?: { enabled?: boolean }) {
   return useQuery({
     queryKey: keys.providers,
     queryFn: () => chatClient.getProviders(),
+    enabled: options?.enabled,
   })
 }
 

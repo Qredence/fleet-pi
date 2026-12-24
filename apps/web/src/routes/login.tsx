@@ -8,6 +8,10 @@ import {
   LoginPage,
   LoginPageLoading,
 } from "@workspace/hax-design/components/fleet-pi/auth/login-page"
+import {
+  applyThemePreference,
+  readStoredThemePreference,
+} from "@workspace/hax-design/lib/canvas-utils"
 
 export const Route = createFileRoute("/login")({ component: LoginRoute })
 
@@ -27,6 +31,17 @@ function LoginRoute() {
   const [name, setName] = useState("")
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    const preference = readStoredThemePreference()
+    applyThemePreference(preference)
+
+    if (preference !== "system") return undefined
+    const media = window.matchMedia("(prefers-color-scheme: dark)")
+    const handleChange = () => applyThemePreference("system")
+    media.addEventListener("change", handleChange)
+    return () => media.removeEventListener("change", handleChange)
+  }, [])
 
   useEffect(() => {
     if (session) {
