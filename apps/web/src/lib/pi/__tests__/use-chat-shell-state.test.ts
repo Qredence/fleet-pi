@@ -1,28 +1,8 @@
+// @vitest-environment happy-dom
+import { act, renderHook } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-const mockUseChatStorage = vi.fn()
-const mockUseState = vi.fn()
-const mockUseRef = vi.fn()
-const mockUseMemo = vi.fn()
-const mockUseCallback = vi.fn()
-const mockUseEffect = vi.fn()
-
-vi.mock("react", async () => {
-  const actual = await vi.importActual("react")
-
-  return {
-    ...actual,
-    useState: (...args: Array<unknown>) => mockUseState(...args),
-    useRef: (...args: Array<unknown>) => mockUseRef(...args),
-    useMemo: (...args: Array<unknown>) => mockUseMemo(...args),
-    useCallback: (...args: Array<unknown>) => mockUseCallback(...args),
-    useEffect: (...args: Array<unknown>) => mockUseEffect(...args),
-  }
-})
-
-vi.mock("../use-chat-storage", () => ({
-  useChatStorage: () => mockUseChatStorage(),
-}))
+import { useChatShellState } from "../use-chat-shell-state"
 
 vi.mock("@workspace/hax-design/lib/canvas-utils", () => ({
   applyThemePreference: vi.fn(),
@@ -36,87 +16,78 @@ vi.mock("@workspace/hax-design/lib/canvas-utils", () => ({
 
 describe("useChatShellState", () => {
   beforeEach(() => {
-    vi.resetModules()
-    vi.clearAllMocks()
+    window.localStorage.clear()
   })
 
-  it("persists a harness session using the synchronously selected scope", async () => {
-    const setMode = vi.fn()
-    const setStoredMode = vi.fn()
-    const setStoredSessionMetadata = vi.fn()
-    const modeRef = { current: "agent" }
+  it("persists a harness session using the synchronously selected scope", () => {
+    const { result } = renderHook(() => useChatShellState(undefined))
 
-    mockUseRef.mockReturnValue(modeRef)
-    mockUseMemo.mockImplementation((factory: () => unknown) => factory())
-    mockUseCallback.mockImplementation((callback: unknown) => callback)
-    mockUseEffect.mockImplementation((effect: () => void | (() => void)) => {
-      effect()
-    })
-    mockUseState
-      .mockImplementationOnce(() => [undefined, vi.fn()])
-      .mockImplementationOnce(() => ["agent", setMode])
-      .mockImplementationOnce(() => [null, vi.fn()])
-      .mockImplementationOnce(() => [null, vi.fn()])
-      .mockImplementationOnce(() => [false, vi.fn()])
-      .mockImplementationOnce(() => ["light", vi.fn()])
-      .mockImplementationOnce(() => [320, vi.fn()])
-
-    mockUseChatStorage.mockReturnValue({
-      mode: "agent",
-      setMode: setStoredMode,
-      sessionMetadata: {},
-      setSessionMetadata: setStoredSessionMetadata,
+    act(() => {
+      result.current.handleModeChange("harness")
+      result.current.persistSession({ sessionId: "harness-session" })
     })
 
-    const { useChatShellState } = await import("../use-chat-shell-state")
-    const shellState = useChatShellState(undefined)
-
-    shellState.handleModeChange("harness")
-    shellState.persistSession({ sessionId: "harness-session" })
-
-    expect(modeRef.current).toBe("harness")
-    expect(setStoredMode).toHaveBeenCalledWith("harness")
-    expect(setMode).toHaveBeenCalledWith("harness")
-    expect(setStoredSessionMetadata).toHaveBeenCalledWith(
-      { sessionId: "harness-session" },
-      "harness"
-    )
+    expect(result.current.mode).toBe("harness")
+    const stored = JSON.parse(
+      window.localStorage.getItem("fleet-pi-chat-sessions") ?? "{}"
+    ) as Partial<Record<string, { sessionId?: string }>>
+    expect(stored.harness?.sessionId).toBe("harness-session")
+    expect(stored.normal?.sessionId).toBeUndefined()
   })
 
-  it("still allows an explicit mode override when persisting", async () => {
-    const setStoredSessionMetadata = vi.fn()
-    const modeRef = { current: "harness" }
+  it("still allows an explicit mode override when persisting", () => {
+    window.localStorage.setItem("fleet-pi-chat-mode", "harness")
+    const { result } = renderHook(() => useChatShellState(undefined))
 
-    mockUseRef.mockReturnValue(modeRef)
-    mockUseMemo.mockImplementation((factory: () => unknown) => factory())
-    mockUseCallback.mockImplementation((callback: unknown) => callback)
-    mockUseEffect.mockImplementation((effect: () => void | (() => void)) => {
-      effect()
-    })
-    mockUseState
-      .mockImplementationOnce(() => [undefined, vi.fn()])
-      .mockImplementationOnce(() => ["harness", vi.fn()])
-      .mockImplementationOnce(() => [null, vi.fn()])
-      .mockImplementationOnce(() => [null, vi.fn()])
-      .mockImplementationOnce(() => [false, vi.fn()])
-      .mockImplementationOnce(() => ["light", vi.fn()])
-      .mockImplementationOnce(() => [320, vi.fn()])
-
-    mockUseChatStorage.mockReturnValue({
-      mode: "harness",
-      setMode: vi.fn(),
-      sessionMetadata: {},
-      setSessionMetadata: setStoredSessionMetadata,
+    act(() => {
+      result.current.persistSession({ sessionId: "agent-session" }, "agent")
     })
 
-    const { useChatShellState } = await import("../use-chat-shell-state")
-    const shellState = useChatShellState(undefined)
+    const stored = JSON.parse(
+      window.localStorage.getItem("fleet-pi-chat-sessions") ?? "{}"
+    ) as Partial<Record<string, { sessionId?: string }>>
+    expect(stored.normal?.sessionId).toBe("agent-session")
+  })
 
-    shellState.persistSession({ sessionId: "agent-session" }, "agent")
+  it("syncs mode with post-mount localStorage hydration", () => {
+    window.localStorage.setItem("fleet-pi-chat-mode", "plan")
 
-    expect(setStoredSessionMetadata).toHaveBeenCalledWith(
-      { sessionId: "agent-session" },
-      "agent"
-    )
+    const { result } = renderHook(() => useChatShellState(undefined))
+
+    expect(result.current.mode).toBe("plan")
+  })
+
+  it("opens and toggles the lazy command palette on Cmd+K / Ctrl+K", () => {
+    const { result } = renderHook(() => useChatShellState(undefined))
+
+    expect(result.current.commandPaletteOpen).toBe(false)
+    expect(result.current.hasOpenedCommandPalette).toBe(false)
+
+    act(() => {
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "K", metaKey: true })
+      )
+    })
+
+    expect(result.current.commandPaletteOpen).toBe(true)
+    expect(result.current.hasOpenedCommandPalette).toBe(true)
+
+    act(() => {
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "k", ctrlKey: true })
+      )
+    })
+
+    expect(result.current.commandPaletteOpen).toBe(false)
+    expect(result.current.hasOpenedCommandPalette).toBe(true)
+
+    // Alt+Cmd+K should not toggle the palette.
+    act(() => {
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "k", metaKey: true, altKey: true })
+      )
+    })
+
+    expect(result.current.commandPaletteOpen).toBe(false)
   })
 })

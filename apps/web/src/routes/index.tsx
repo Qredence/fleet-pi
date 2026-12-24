@@ -1,6 +1,13 @@
 import { createFileRoute } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
-import { useCallback, useEffect, useMemo, useState } from "react"
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react"
 
 import { identifyAnalyticsUser } from "@/lib/analytics/posthog"
 import { useOptionalUser } from "@/lib/auth/use-auth"
@@ -38,11 +45,9 @@ import {
   useSendWhenModelReady,
 } from "@/lib/pi/use-send-when-model-ready"
 import { loadWorkspaceFile } from "@/lib/workspace/client"
-import { ChatCommandPalette } from "@workspace/hax-design/components/fleet-pi/chat-command-palette"
 import { ChatWorkspaceLayout } from "@workspace/hax-design/components/fleet-pi/layout/chat-workspace-layout"
 import { RightPanelProvider } from "@workspace/hax-design/components/fleet-pi/layout/right-panel-context"
 import { RightPanelShell } from "@workspace/hax-design/components/fleet-pi/layout/right-panel-shell"
-import { SettingsDialog } from "@workspace/hax-design/components/fleet-pi/pi/settings-dialog"
 import { UiErrorBoundary } from "@workspace/hax-design/components/fleet-pi/ui-error-boundary"
 import {
   CHAT_MODES,
@@ -51,11 +56,26 @@ import {
 } from "@workspace/hax-design/lib/pi/chat-helpers"
 
 import type { SettingsSlashTab } from "@/lib/pi/slash-commands"
+import type { QuestionAnswer } from "@workspace/hax-design/components/agent-elements/question/question-prompt"
 import type { ChatModelOption } from "@workspace/hax-design/lib/pi/chat-helpers"
 import type {
   ChatPiSettingsUpdate,
+  ChatSessionInfo,
+  ChatSessionMetadata,
   ChatSettingsResponse,
 } from "@workspace/pi-protocol/chat-protocol"
+
+const LazyChatCommandPalette = lazy(() =>
+  import("@workspace/hax-design/components/fleet-pi/chat-command-palette").then(
+    (mod) => ({ default: mod.ChatCommandPalette })
+  )
+)
+
+const LazySettingsDialog = lazy(() =>
+  import("@workspace/hax-design/components/fleet-pi/pi/settings-dialog").then(
+    (mod) => ({ default: mod.SettingsDialog })
+  )
+)
 
 const loadChatDeployment = createServerFn().handler(() => ({
   hostedAgentOnly: isCloudflareDeployment(),
@@ -85,6 +105,7 @@ function resolveSavedModelKey(
 function ChatWorkspaceShell() {
   const user = useOptionalUser()
   const [settingsDialogOpen, setSettingsDialogOpen] = useState(false)
+  const [hasOpenedSettings, setHasOpenedSettings] = useState(false)
   const [settingsInitialTab, setSettingsInitialTab] = useState<
     SettingsSlashTab | undefined
   >(undefined)
@@ -94,7 +115,7 @@ function ChatWorkspaceShell() {
     if (user) identifyAnalyticsUser(user)
   }, [user])
   const { data: providersData, isLoading: isLoadingProviders } =
-    useChatProviders()
+    useChatProviders({ enabled: settingsDialogOpen })
   const { mutateAsync: onUpdateProvider, isPending: isUpdatingProvider } =
     useUpdateChatProvider()
   const { mutateAsync: onRemoveProvider, isPending: isRemovingProvider } =
@@ -109,6 +130,7 @@ function ChatWorkspaceShell() {
     handleModeChange,
     handleResourceCanvasResizeStart,
     handleThemePreferenceChange,
+    hasOpenedCommandPalette,
     initialSessionMetadata,
     mode,
     modelKey,
@@ -126,7 +148,6 @@ function ChatWorkspaceShell() {
     themePreference,
   } = useChatShellState(modelsData)
   const { hostedAgentOnly } = Route.useLoaderData()
-  const chatModes = CHAT_MODES
 
   const {
     data: resourcesData,
@@ -218,36 +239,44 @@ function ChatWorkspaceShell() {
   })
 
   const infoDescription = queueLabel(queue) ?? activityLabel ?? planLabel
-  const pendingQuestionBar = usePendingQuestionBar({
-    messages,
-    answerQuestion: ({ toolCallId, answer }) => {
+  const handleQuestionAnswer = useCallback(
+    ({
+      toolCallId,
+      answer,
+    }: {
+      toolCallId?: string
+      answer: QuestionAnswer
+    }) => {
       void answerQuestion({ toolCallId, answer }).catch(() => undefined)
     },
+    [answerQuestion]
+  )
+  const pendingQuestionBar = usePendingQuestionBar({
+    messages,
+    answerQuestion: handleQuestionAnswer,
   })
   const activeSessionLabel = useActiveSessionLabel({
     activeSessionId: sessionMetadata.sessionId,
     messages,
     sessions,
   })
-  const suggestions = useChatSuggestions({
-    messages,
-    mode,
-    resources,
-    workspaceTree,
-  })
   const shouldShowInputSuggestions = useMemo(() => {
-    if (messages.length === 0) return false
+    if (sessionMetadata.archived) return false
     if (status === "streaming" || status === "submitted") return false
+    if (messages.length === 0) return true
 
     const lastMessage = messages[messages.length - 1]
     if (lastMessage.role !== "assistant") return false
 
     return !assistantMessageHasPendingQuestion(lastMessage)
-  }, [messages, status])
-  const inputSuggestionItems = useMemo(
-    () => (shouldShowInputSuggestions ? suggestions : []),
-    [shouldShowInputSuggestions, suggestions]
-  )
+  }, [messages, sessionMetadata.archived, status])
+  const inputSuggestionItems = useChatSuggestions({
+    enabled: shouldShowInputSuggestions,
+    messages,
+    mode,
+    resources,
+    workspaceTree,
+  })
   const slashCommands = useMemo(
     () =>
       buildSlashCommands(
@@ -259,9 +288,62 @@ function ChatWorkspaceShell() {
   )
 
   const openSettings = useCallback((tab?: SettingsSlashTab) => {
+    setHasOpenedSettings(true)
     setSettingsInitialTab(tab)
     setSettingsDialogOpen(true)
   }, [])
+
+  const handleSettingsOpenChange = useCallback((open: boolean) => {
+    if (open) setHasOpenedSettings(true)
+    setSettingsDialogOpen(open)
+    if (!open) setSettingsInitialTab(undefined)
+  }, [])
+
+  const handleNewSession = useCallback(() => {
+    void startNewSession()
+  }, [startNewSession])
+
+  const handleResumeSession = useCallback(
+    (metadata: ChatSessionMetadata) => {
+      void resumeSession(metadata)
+    },
+    [resumeSession]
+  )
+
+  const handleResumeSessionInfo = useCallback(
+    (session: ChatSessionInfo) => {
+      void resumeSession({
+        sessionFile: session.path,
+        sessionId: session.id,
+      })
+    },
+    [resumeSession]
+  )
+
+  const handleForkSession = useCallback(() => {
+    void forkSession()
+  }, [forkSession])
+
+  const handleDeleteArchived = useCallback(
+    (id: string) => {
+      void deleteArchivedSession(id)
+    },
+    [deleteArchivedSession]
+  )
+
+  const handleSend = useCallback(
+    (text: string) => {
+      void sendWhenModelReady({ text })
+    },
+    [sendWhenModelReady]
+  )
+
+  const handleToolApproval = useCallback(
+    (decision: { callId: string; decision: "approve" | "reject" }) => {
+      void decideToolApproval(decision).catch(() => undefined)
+    },
+    [decideToolApproval]
+  )
 
   const { handleLocalSlashSubmit, handleSlashCommandSelect } =
     useLocalSlashActions({
@@ -271,7 +353,7 @@ function ChatWorkspaceShell() {
       sessionFile: sessionMetadata.sessionFile,
       setModelKey,
       setModelPickerOpen,
-      startNewSession,
+      startNewSession: handleNewSession,
     })
 
   const modelCatalog = useMemo(
@@ -325,9 +407,43 @@ function ChatWorkspaceShell() {
       workspaceTree,
     })
 
+  const inputBar = useMemo(
+    () => ({
+      mode,
+      modes: CHAT_MODES,
+      modelKey,
+      models,
+      infoDescription,
+      slashCommands,
+      questionBar: pendingQuestionBar,
+      onModeChange: handleModeChange,
+      onModelChange: setModelKey,
+      onSlashCommandSelect: handleSlashCommandSelect,
+      onLocalSlashSubmit: handleLocalSlashSubmit,
+      modelPickerOpen,
+      onModelPickerOpenChange: setModelPickerOpen,
+    }),
+    [
+      handleLocalSlashSubmit,
+      handleModeChange,
+      handleSlashCommandSelect,
+      infoDescription,
+      mode,
+      modelKey,
+      modelPickerOpen,
+      models,
+      pendingQuestionBar,
+      setModelKey,
+      slashCommands,
+    ]
+  )
+
   const contextWindow = models.find(
     (model) => model.id === modelKey
   )?.contextWindow
+  const handleOpenDefaultSettings = useCallback(() => {
+    openSettings()
+  }, [openSettings])
   const header = useChatWorkspaceHeader({
     activeSessionId: sessionMetadata.sessionId,
     activeSessionLabel,
@@ -336,34 +452,34 @@ function ChatWorkspaceShell() {
     contextWindow,
     forkDisabled: forking || status === "streaming" || status === "submitted",
     onForkSession: isDurableSessionId(sessionMetadata.sessionId)
-      ? () => void forkSession()
+      ? handleForkSession
       : undefined,
-    onNewSession: () => void startNewSession(),
-    onResumeSession: (metadata) => void resumeSession(metadata),
-    onOpenSettings: () => openSettings(),
+    onNewSession: handleNewSession,
+    onResumeSession: handleResumeSession,
+    onOpenSettings: handleOpenDefaultSettings,
   })
 
   return (
     <>
-      <ChatCommandPalette
-        open={commandPaletteOpen}
-        onOpenChange={setCommandPaletteOpen}
-        mode={mode}
-        onModeChange={handleModeChange}
-        onNewSession={() => void startNewSession()}
-        onStop={stop}
-        onResumeSession={(session) =>
-          void resumeSession({
-            sessionFile: session.path,
-            sessionId: session.id,
-          })
-        }
-        onSetRightPanel={setRightPanel}
-        onThemeChange={handleThemePreferenceChange}
-        sessions={sessions}
-        isStreaming={status === "streaming"}
-        themePreference={themePreference}
-      />
+      {hasOpenedCommandPalette || commandPaletteOpen ? (
+        <Suspense fallback={null}>
+          <LazyChatCommandPalette
+            open={commandPaletteOpen}
+            onOpenChange={setCommandPaletteOpen}
+            mode={mode}
+            onModeChange={handleModeChange}
+            onNewSession={handleNewSession}
+            onStop={stop}
+            onResumeSession={handleResumeSessionInfo}
+            onSetRightPanel={setRightPanel}
+            onThemeChange={handleThemePreferenceChange}
+            sessions={sessions}
+            isStreaming={status === "streaming"}
+            themePreference={themePreference}
+            agentOnly={hostedAgentOnly}
+          />
+        </Suspense>
+      ) : null}
       <RightPanelProvider
         chatPanelData={chatPanelData}
         settingsActions={settingsActions}
@@ -393,41 +509,24 @@ function ChatWorkspaceShell() {
             archivedSessionId={
               sessionMetadata.archived ? sessionMetadata.sessionId : undefined
             }
-            onDeleteArchived={(id) => void deleteArchivedSession(id)}
-            inputBar={{
-              mode,
-              modes: chatModes,
-              modelKey,
-              models,
-              infoDescription,
-              slashCommands,
-              questionBar: pendingQuestionBar,
-              onModeChange: handleModeChange,
-              onModelChange: setModelKey,
-              onSlashCommandSelect: handleSlashCommandSelect,
-              onLocalSlashSubmit: handleLocalSlashSubmit,
-              modelPickerOpen,
-              onModelPickerOpenChange: setModelPickerOpen,
-            }}
-            onSend={(text) => sendWhenModelReady({ text })}
-            onOpenUIAction={(message) => sendWhenModelReady({ text: message })}
+            onDeleteArchived={handleDeleteArchived}
+            inputBar={inputBar}
+            onSend={handleSend}
+            onOpenUIAction={handleSend}
             onStop={stop}
-            onQuestionAnswer={({ toolCallId, answer }) => {
-              void answerQuestion({ toolCallId, answer }).catch(() => undefined)
-            }}
-            onToolApproval={(decision) => {
-              void decideToolApproval(decision).catch(() => undefined)
-            }}
+            onQuestionAnswer={handleQuestionAnswer}
+            onToolApproval={handleToolApproval}
           />
         </ChatWorkspaceLayout>
-        <SettingsDialog
-          open={settingsDialogOpen}
-          onOpenChange={(open) => {
-            setSettingsDialogOpen(open)
-            if (!open) setSettingsInitialTab(undefined)
-          }}
-          initialTab={settingsInitialTab}
-        />
+        {hasOpenedSettings || settingsDialogOpen ? (
+          <Suspense fallback={null}>
+            <LazySettingsDialog
+              open={settingsDialogOpen}
+              onOpenChange={handleSettingsOpenChange}
+              initialTab={settingsInitialTab}
+            />
+          </Suspense>
+        ) : null}
       </RightPanelProvider>
     </>
   )
