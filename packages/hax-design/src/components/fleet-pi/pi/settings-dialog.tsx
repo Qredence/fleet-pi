@@ -226,7 +226,7 @@ function SettingsDialogBody({
             </SidebarContent>
           </Sidebar>
 
-          <main className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-background">
+          <main className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
             <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border/10 bg-background px-6">
               <div className="flex flex-1 items-center justify-between">
                 <Breadcrumb>

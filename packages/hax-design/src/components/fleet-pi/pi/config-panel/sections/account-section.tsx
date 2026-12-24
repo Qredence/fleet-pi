@@ -58,12 +58,16 @@ export function AccountSection() {
       title="Account"
       description="Manage your Fleet Pi identity and data privacy controls."
     >
-      <div className="flex flex-col gap-2">
+      <div className="flex min-w-0 flex-col gap-2">
         <ItemRow
           interactive={false}
           icon={<User className="size-4 text-foreground/80" />}
           title={identityTitle}
-          subtitle={identitySubtitle}
+          subtitle={
+            <span className="block text-pretty whitespace-normal">
+              {identitySubtitle}
+            </span>
+          }
         />
 
         <div className="mt-2 px-1 text-label font-medium text-muted-foreground">
@@ -74,7 +78,12 @@ export function AccountSection() {
           interactive={false}
           icon={<ShieldAlert className="size-4 text-destructive" />}
           title="Erase Pi transcripts & BYOK keys"
-          subtitle="Permanently remove hosted conversation transcripts, saved session projections, and encrypted provider credentials."
+          subtitle={
+            <span className="block text-pretty whitespace-normal">
+              Permanently remove hosted conversation transcripts, saved session
+              projections, and encrypted provider credentials.
+            </span>
+          }
           trailing={
             <Button
               type="button"
