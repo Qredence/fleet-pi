@@ -146,7 +146,7 @@ function isUnsafeSvgUri(value: string): boolean {
   return (
     lower.startsWith("javascript:") ||
     lower.startsWith("vbscript:") ||
-    lower.startsWith("data:text/html")
+    lower.startsWith("data:")
   )
 }
 
@@ -198,7 +198,7 @@ export function buildSafeSvgDataUrl(content: string): string | null {
     /\son[a-z]+\s*=/i.test(trimmed) ||
     lower.includes("javascript:") ||
     lower.includes("vbscript:") ||
-    lower.includes("data:text/html")
+    lower.includes("data:")
   ) {
     return null
   }
