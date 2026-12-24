@@ -128,18 +128,82 @@ export function formatWorkspaceFileSize(bytes?: number): string | null {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
+const BLOCKED_SVG_TAGS = new Set([
+  "script",
+  "foreignobject",
+  "iframe",
+  "object",
+  "embed",
+  "applet",
+])
+
+function isUnsafeSvgUri(value: string): boolean {
+  let normalized = ""
+  for (let i = 0; i < value.length; i += 1) {
+    if (value.charCodeAt(i) > 32) normalized += value[i]
+  }
+  const lower = normalized.toLowerCase()
+  return (
+    lower.startsWith("javascript:") ||
+    lower.startsWith("vbscript:") ||
+    lower.startsWith("data:text/html")
+  )
+}
+
 export function buildSafeSvgDataUrl(content: string): string | null {
   const trimmed = content.trim()
   if (!/<svg[\s>]/i.test(trimmed)) return null
-  const sanitized = trimmed
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, "")
-    .replace(/<foreignObject\b[^>]*>[\s\S]*?<\/foreignObject\s*>/gi, "")
-    .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
-    .replace(
-      /\b(?:href|xlink:href)\s*=\s*(?:"\s*(?:javascript|vbscript|data:text\/html):[^"]*"|'\s*(?:javascript|vbscript|data:text\/html):[^']*')/gi,
-      ""
-    )
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(sanitized)}`
+
+  if (
+    typeof DOMParser !== "undefined" &&
+    typeof XMLSerializer !== "undefined"
+  ) {
+    const doc = new DOMParser().parseFromString(trimmed, "image/svg+xml")
+    const root = doc.documentElement
+    if (
+      root.localName.toLowerCase() !== "svg" ||
+      doc.getElementsByTagName("parsererror").length > 0
+    ) {
+      return null
+    }
+
+    const elements = [root, ...Array.from(root.getElementsByTagName("*"))]
+    for (const el of elements) {
+      if (BLOCKED_SVG_TAGS.has(el.localName.toLowerCase())) {
+        el.remove()
+        continue
+      }
+      for (const attr of Array.from(el.attributes)) {
+        const name = attr.name.toLowerCase()
+        if (
+          name.startsWith("on") ||
+          ((name === "href" || name === "xlink:href" || name === "src") &&
+            isUnsafeSvgUri(attr.value))
+        ) {
+          el.removeAttribute(attr.name)
+        }
+      }
+    }
+
+    const serialized = new XMLSerializer().serializeToString(root)
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(serialized)}`
+  }
+
+  // Non-DOM (SSR/Node) fallback: fail closed instead of regex-rewriting markup.
+  const lower = trimmed.toLowerCase()
+  for (const tag of BLOCKED_SVG_TAGS) {
+    if (lower.includes(`<${tag}`)) return null
+  }
+  if (
+    /\son[a-z]+\s*=/i.test(trimmed) ||
+    lower.includes("javascript:") ||
+    lower.includes("vbscript:") ||
+    lower.includes("data:text/html")
+  ) {
+    return null
+  }
+
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(trimmed)}`
 }
 
 export function isAncestorDirectory(

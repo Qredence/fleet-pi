@@ -1,7 +1,6 @@
 import { mkdirSync, realpathSync } from "node:fs"
 import { resolve } from "node:path"
 
-import { getErrorMessage } from "./error-message"
 import { isDeployedChatRuntimeSurface } from "./runtime/deployed-chat-runtime"
 import {
   collectDiagnostics,
@@ -18,7 +17,6 @@ import type { AgentSessionServices } from "@earendil-works/pi-coding-agent"
 export {
   collectDiagnostics,
   createSessionServices,
-  getErrorMessage,
   resolveDefaultModelSelection,
 }
 

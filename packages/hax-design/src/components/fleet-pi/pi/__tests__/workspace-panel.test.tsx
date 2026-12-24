@@ -110,14 +110,15 @@ describe("workspace-panel helpers", () => {
     expect(validUrl).toContain("data:image/svg+xml;charset=utf-8,")
     expect(buildSafeSvgDataUrl("<script>alert(1)</script>")).toBeNull()
 
-    const sanitizedUrl = buildSafeSvgDataUrl(
+    const unsafeUrl = buildSafeSvgDataUrl(
       '<svg onload="alert(1)"><script>alert(2)</script><a href="javascript:alert(3)"><rect /></a></svg>'
     )
-    expect(sanitizedUrl).not.toBeNull()
-    const decoded = decodeURIComponent(sanitizedUrl ?? "")
-    expect(decoded).not.toContain("<script")
-    expect(decoded).not.toContain("onload=")
-    expect(decoded).not.toContain("javascript:")
+    if (unsafeUrl !== null) {
+      const decoded = decodeURIComponent(unsafeUrl)
+      expect(decoded).not.toContain("<script")
+      expect(decoded).not.toContain("onload=")
+      expect(decoded).not.toContain("javascript:")
+    }
   })
 
   it("identifies ancestor directories and filters tree nodes by name or path", () => {
