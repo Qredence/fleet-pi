@@ -32,7 +32,7 @@
   },
   "outtrue/logical-properties": {
     "packages/hax-design/src/components/agent-elements/image-lightbox.tsx": 3,
-    "packages/hax-design/src/components/agent-elements/input-bar.tsx": 4,
+    "packages/hax-design/src/components/agent-elements/input-bar.tsx": 3,
     "packages/hax-design/src/components/agent-elements/input/file-attachment.tsx": 3,
     "packages/hax-design/src/components/agent-elements/input/mode-selector.tsx": 1,
     "packages/hax-design/src/components/agent-elements/input/model-picker.tsx": 2,
@@ -80,11 +80,11 @@
   "outtrue/no-raw-values": {
     "packages/hax-design/src/components/agent-elements/error-message.tsx": 1,
     "packages/hax-design/src/components/agent-elements/icons/file-ext-icon.tsx": 5,
-    "packages/hax-design/src/components/agent-elements/input-bar.tsx": 7,
+    "packages/hax-design/src/components/agent-elements/input-bar.tsx": 5,
     "packages/hax-design/src/components/agent-elements/input/file-attachment.tsx": 3,
     "packages/hax-design/src/components/agent-elements/input/info-bar.tsx": 3,
     "packages/hax-design/src/components/agent-elements/input/mode-selector.tsx": 3,
-    "packages/hax-design/src/components/agent-elements/input/model-picker.tsx": 4,
+    "packages/hax-design/src/components/agent-elements/input/model-picker.tsx": 3,
     "packages/hax-design/src/components/agent-elements/input/popover.tsx": 2,
     "packages/hax-design/src/components/agent-elements/input/question-bar.tsx": 2,
     "packages/hax-design/src/components/agent-elements/message-turns.tsx": 1,
@@ -136,7 +136,6 @@
     "packages/hax-design/src/components/fleet-pi/layout/chat-header.tsx": 1,
     "packages/hax-design/src/components/fleet-pi/pi/resizable-canvas.tsx": 4,
     "packages/hax-design/src/components/fleet-pi/pi/right-panel-launcher.tsx": 3,
-    "packages/hax-design/src/components/fleet-pi/pi/shared.tsx": 1,
     "packages/hax-design/src/components/fleet-pi/pi/tool-renderers.tsx": 1,
     "packages/hax-design/src/components/fleet-pi/pi/workspace-panel.tsx": 3,
     "packages/hax-design/src/components/openui/openui-renderer.tsx": 1

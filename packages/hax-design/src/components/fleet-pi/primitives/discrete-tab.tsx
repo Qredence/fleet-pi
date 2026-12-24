@@ -43,6 +43,7 @@ export type DiscreteTabItem<T extends string = string> = {
   icon: ComponentType<SVGProps<SVGSVGElement>>
   ariaLabel?: string
   badge?: number
+  dirty?: boolean
 }
 
 export type DiscreteTabsProps<T extends string = string> = Omit<
@@ -61,6 +62,7 @@ export type DiscreteTabTriggerProps = {
   title: string
   ariaLabel?: string
   badge?: number
+  dirty?: boolean
   icon: ComponentType<SVGProps<SVGSVGElement>>
   isActive: boolean
   size: "default" | "compact"
@@ -143,6 +145,7 @@ function DiscreteTabs<T extends string = string>({
           title={tab.title}
           ariaLabel={tab.ariaLabel}
           badge={tab.badge}
+          dirty={tab.dirty}
           icon={tab.icon}
           isActive={activeTab === tab.id}
           size={size}
@@ -159,6 +162,7 @@ const DiscreteTabTrigger = React.memo(function DiscreteTabTriggerComponent({
   title,
   ariaLabel,
   badge,
+  dirty,
   icon: Icon,
   isActive,
   size,
@@ -180,8 +184,15 @@ const DiscreteTabTrigger = React.memo(function DiscreteTabTriggerComponent({
           state: isActive ? "active" : "inactive",
         })}
       >
-        <span className="flex shrink-0 items-center justify-center gap-1">
+        <span className="relative flex shrink-0 items-center justify-center gap-1">
           <Icon aria-hidden="true" />
+          {dirty ? (
+            <span
+              data-testid={`discrete-tab-dirty-${value}`}
+              aria-label="Unsaved changes"
+              className="size-1.5 shrink-0 rounded-full bg-warning"
+            />
+          ) : null}
           {badge !== undefined && <span className="tabular-nums">{badge}</span>}
         </span>
 

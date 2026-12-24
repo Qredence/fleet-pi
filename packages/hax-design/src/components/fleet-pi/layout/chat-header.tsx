@@ -5,9 +5,13 @@ import {
   LogIn,
   LogOut,
   Plus,
+  Search,
   Settings,
+  Trash2,
+  User,
+  X,
 } from "lucide-react"
-import { useState } from "react"
+import { useMemo, useState } from "react"
 
 import { Popover } from "../../agent-elements/input/popover"
 import { ChromePillButton } from "../primitives/chrome-pill"
@@ -18,6 +22,32 @@ import type {
 } from "@workspace/pi-protocol/chat-protocol"
 
 const DOCUMENTATION_URL = "https://docs.qredence.ai"
+const SESSION_SEARCH_THRESHOLD = 8
+
+export function formatRelativeSessionTime(
+  isoDate: string,
+  nowMs: number = Date.now()
+): string {
+  const parsed = Date.parse(isoDate)
+  if (Number.isNaN(parsed)) return ""
+
+  const diffSeconds = Math.max(0, Math.floor((nowMs - parsed) / 1000))
+  if (diffSeconds < 60) return "Just now"
+
+  const diffMinutes = Math.floor(diffSeconds / 60)
+  if (diffMinutes < 60) return `${diffMinutes}m ago`
+
+  const diffHours = Math.floor(diffMinutes / 60)
+  if (diffHours < 24) return `${diffHours}h ago`
+
+  const diffDays = Math.floor(diffHours / 24)
+  if (diffDays < 7) return `${diffDays}d ago`
+
+  return new Intl.DateTimeFormat("en", {
+    month: "short",
+    day: "numeric",
+  }).format(new Date(parsed))
+}
 
 function QredenceLogo({ className }: { className?: string }) {
   return (
@@ -87,11 +117,13 @@ export function AccountMenu({
   user,
   onSignOut,
   onSignIn,
+  onOpenAccount,
   onOpenSettings,
 }: {
   user: AccountMenuUser | null
   onSignOut: () => Promise<void> | void
   onSignIn: () => void
+  onOpenAccount?: () => void
   onOpenSettings?: () => void
 }) {
   const [open, setOpen] = useState(false)
@@ -139,8 +171,15 @@ export function AccountMenu({
             <div className="px-2 py-1.5 text-label leading-4 text-foreground/50">
               {user.name || user.email}
             </div>
-            <button type="button" className={menuItemClass} onClick={closeMenu}>
-              <QredenceLogo className="size-3.5 shrink-0 text-foreground/50" />
+            <button
+              type="button"
+              className={menuItemClass}
+              onClick={() => {
+                closeMenu()
+                ;(onOpenAccount ?? onOpenSettings)?.()
+              }}
+            >
+              <User className="size-3.5 shrink-0 text-foreground/50" />
               <span className="truncate">Account</span>
             </button>
             {sharedMenuItems}
@@ -181,6 +220,7 @@ export function SessionControls({
   activeSessionId,
   activeSessionLabel,
   forkDisabled = false,
+  onDeleteSession,
   onForkSession,
   onNewSession,
   onResumeSession,
@@ -189,18 +229,38 @@ export function SessionControls({
   activeSessionId?: string
   activeSessionLabel: string
   forkDisabled?: boolean
+  onDeleteSession?: (session: ChatSessionInfo) => void
   onForkSession?: () => void
   onNewSession: () => void
   onResumeSession: (metadata: ChatSessionMetadata) => void
   sessions: Array<ChatSessionInfo>
 }) {
   const [open, setOpen] = useState(false)
+  const [search, setSearch] = useState("")
+  const showSearch = sessions.length > SESSION_SEARCH_THRESHOLD
+  const normalizedSearch = search.trim().toLowerCase()
+
+  const filteredSessions = useMemo(() => {
+    if (!showSearch || !normalizedSearch) return sessions
+    return sessions.filter((session) =>
+      [session.name, session.firstMessage, session.id]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase()
+        .includes(normalizedSearch)
+    )
+  }, [normalizedSearch, sessions, showSearch])
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    setOpen(nextOpen)
+    if (!nextOpen) setSearch("")
+  }
 
   return (
     <>
       <Popover
         open={open}
-        onOpenChange={setOpen}
+        onOpenChange={handleOpenChange}
         side="bottom"
         align="center"
         className="w-[min(360px,calc(100vw-2rem))]"
@@ -220,38 +280,85 @@ export function SessionControls({
           </ChromePillButton>
         }
       >
+        {showSearch ? (
+          <div className="sticky top-0 z-10 mb-1 bg-background/95 p-1 backdrop-blur">
+            <div className="relative flex items-center">
+              <Search
+                className="pointer-events-none absolute inset-s-2 size-3.5 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Filter conversations…"
+                aria-label="Filter conversations"
+                className="h-7 w-full min-w-0 rounded-md border border-border/50 bg-background/70 ps-7 pe-7 text-label text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-foreground/10"
+              />
+              {search ? (
+                <button
+                  type="button"
+                  onClick={() => setSearch("")}
+                  aria-label="Clear conversation filter"
+                  className="absolute inset-e-1.5 inline-flex size-5 cursor-pointer items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-foreground/6 hover:text-foreground"
+                >
+                  <X className="size-3" />
+                </button>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
         {sessions.length === 0 ? (
-          <div className="px-2 py-2 text-label text-foreground/45">
+          <div className="px-2 py-2 text-label text-foreground/55">
             No saved conversations yet.
           </div>
+        ) : filteredSessions.length === 0 ? (
+          <div className="px-2 py-3 text-center text-label text-muted-foreground">
+            No matching conversations.
+          </div>
         ) : (
-          sessions.map((session) => {
+          filteredSessions.map((session) => {
             const label =
               session.name || session.firstMessage || session.id.slice(0, 8)
             const active = session.id === activeSessionId
+            const relativeTime = formatRelativeSessionTime(session.modified)
+            const messageCountLabel = `${session.messageCount} ${session.messageCount === 1 ? "msg" : "msgs"}`
             return (
               <div
                 key={session.id}
-                className={`flex w-full min-w-0 items-center gap-1 rounded-sm px-2 py-1.5 text-label leading-4 ${
+                className={`group/session flex w-full min-w-0 items-center gap-1 rounded-sm px-2 py-1.5 text-label leading-4 transition-colors hover:bg-foreground/5 ${
                   active ? "bg-foreground/6 text-foreground" : "text-foreground"
                 }`}
               >
                 <button
                   type="button"
                   onClick={() => {
-                    setOpen(false)
+                    handleOpenChange(false)
                     onResumeSession({
                       sessionFile: session.path,
                       sessionId: session.id,
                     })
                   }}
-                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left transition-colors hover:text-foreground"
+                  className="flex min-w-0 flex-1 cursor-pointer items-start gap-2 text-left transition-colors hover:text-foreground"
                 >
-                  <History className="size-3 shrink-0 text-foreground/45" />
-                  <span className="min-w-0 flex-1 truncate">{label}</span>
-                  {session.archived && (
-                    <span className="text-muted-foreground">Archived</span>
-                  )}
+                  <History className="mt-0.5 size-3 shrink-0 text-foreground/45" />
+                  <span className="min-w-0 flex-1">
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <span className="min-w-0 flex-1 truncate font-medium">
+                        {label}
+                      </span>
+                      {session.archived ? (
+                        <span className="shrink-0 text-xs text-muted-foreground">
+                          Archived
+                        </span>
+                      ) : null}
+                    </span>
+                    <span className="mt-0.5 flex items-center gap-1.5 text-xs leading-3.5 text-muted-foreground tabular-nums">
+                      {relativeTime ? <span>{relativeTime}</span> : null}
+                      {relativeTime ? <span aria-hidden="true">·</span> : null}
+                      <span>{messageCountLabel}</span>
+                    </span>
+                  </span>
                 </button>
                 {active && onForkSession ? (
                   <button
@@ -259,12 +366,25 @@ export function SessionControls({
                     aria-label="Fork conversation"
                     disabled={forkDisabled}
                     onClick={() => {
-                      setOpen(false)
+                      handleOpenChange(false)
                       onForkSession()
                     }}
                     className="shrink-0 cursor-pointer rounded-sm px-1.5 py-0.5 text-label text-foreground/70 transition-colors hover:bg-foreground/6 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     Fork
+                  </button>
+                ) : null}
+                {onDeleteSession ? (
+                  <button
+                    type="button"
+                    aria-label={`Delete conversation ${label}`}
+                    title={`Delete conversation ${label}`}
+                    onClick={() => {
+                      onDeleteSession(session)
+                    }}
+                    className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted-foreground opacity-0 transition-[opacity,background-color,color] group-focus-within/session:opacity-100 group-hover/session:opacity-100 hover:bg-destructive/10 hover:text-destructive focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none pointer-coarse:opacity-100"
+                  >
+                    <Trash2 className="size-3.5" />
                   </button>
                 ) : null}
               </div>

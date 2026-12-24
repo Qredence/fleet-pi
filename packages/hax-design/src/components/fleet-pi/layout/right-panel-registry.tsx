@@ -62,6 +62,9 @@ export type RightPanelContentProps = {
   workspaceLoading: boolean
   workspaceTree: WorkspaceTreeResponse | null
   loadWorkspaceFile: (path: string) => Promise<WorkspaceFileResponse>
+  onAskAboutFile?: (path: string) => void
+  onInsertCommand?: (command: string) => void
+  onOpenResourcePath?: (path: string) => void
   openWorkspacePath: (rawPath: string) => void
   selectedWorkspacePath: string | null
   setSelectedWorkspacePath: (path: string | null) => void
@@ -92,6 +95,8 @@ export const RIGHT_PANEL_REGISTRY: Record<
       <ResourcesPanelContent
         error={props.resourcesError}
         loading={props.resourcesLoading}
+        onInsertCommand={props.onInsertCommand}
+        onOpenResourcePath={props.onOpenResourcePath ?? props.openWorkspacePath}
         resources={props.resources}
         workspace={props.workspaceTree}
       />
@@ -109,6 +114,7 @@ export const RIGHT_PANEL_REGISTRY: Record<
         error={props.workspaceError}
         loadWorkspaceFile={props.loadWorkspaceFile}
         loading={props.workspaceLoading}
+        onAskAboutFile={props.onAskAboutFile}
         onSelectedPathChange={props.setSelectedWorkspacePath}
         selectedPath={props.selectedWorkspacePath}
         workspace={props.workspaceTree}
@@ -127,6 +133,7 @@ export const RIGHT_PANEL_REGISTRY: Record<
         error={props.workspaceError}
         loadWorkspaceFile={props.loadWorkspaceFile}
         loading={props.workspaceLoading}
+        onAskAboutFile={props.onAskAboutFile}
         onSelectedPathChange={props.setSelectedWorkspacePath}
         selectedPath={props.selectedWorkspacePath}
         workspace={props.workspaceTree}

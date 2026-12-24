@@ -10,6 +10,8 @@ export type SuggestionItem = {
   id: string
   label: string
   value?: string
+  description?: string
+  argumentHint?: string
   icon?: ReactNode
   className?: string
 }
@@ -77,10 +79,24 @@ export function Suggestions({
               item.className
             )}
           >
-            {item.icon && (
-              <span className="inline-flex shrink-0">{item.icon}</span>
+            <span className="inline-flex min-w-0 shrink-0 items-center gap-1.5">
+              {item.icon && (
+                <span className="inline-flex shrink-0">{item.icon}</span>
+              )}
+              <span className="truncate">{item.label}</span>
+            </span>
+            {(item.argumentHint || item.description) && (
+              <span className="ms-auto flex min-w-0 items-center justify-end gap-2 ps-3 text-end font-sans text-xs font-normal text-an-foreground-muted">
+                {item.argumentHint && (
+                  <span className="shrink-0 font-mono text-xs text-an-foreground-muted/80">
+                    {item.argumentHint}
+                  </span>
+                )}
+                {item.description && (
+                  <span className="min-w-0 truncate">{item.description}</span>
+                )}
+              </span>
             )}
-            {item.label}
           </button>
         )
       })}
