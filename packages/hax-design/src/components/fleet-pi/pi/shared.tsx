@@ -1,11 +1,18 @@
 import {
+  ArrowUpRight,
   BookOpen,
   ClipboardList,
+  CornerDownLeft,
   FileText,
   Package,
   Palette,
   Plug,
 } from "lucide-react"
+
+import { cn } from "../../../lib/utils"
+import { normalizeWorkspaceFilePath } from "../../../lib/workspace-path-nav"
+import { RowSurface } from "../primitives/surface"
+import { fleetPiRowSurface } from "../styles/tokens"
 
 import type {
   ChatResourceInfo,
@@ -23,15 +30,17 @@ export type ResourceGroupId =
   | "themes"
   | "agentsFiles"
 
-export function getResourceGroups(
-  resources: ChatResourcesResponse | null,
-  workspace: WorkspaceTreeResponse | null
-): Array<{
+export type ResourceGroup = {
   id: ResourceGroupId
   label: string
   icon: LucideIcon
   items: Array<ChatResourceInfo>
-}> {
+}
+
+export function getResourceGroups(
+  resources: ChatResourcesResponse | null,
+  workspace: WorkspaceTreeResponse | null
+): Array<ResourceGroup> {
   return [
     {
       id: "skills",
@@ -73,6 +82,34 @@ export function getResourceGroups(
       items: resources?.agentsFiles ?? [],
     },
   ]
+}
+
+export function filterResourceGroups(
+  groups: Array<ResourceGroup>,
+  query: string
+): Array<ResourceGroup> {
+  const normalized = query.trim().toLowerCase()
+  if (!normalized) return groups
+
+  return groups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) =>
+        [
+          item.name,
+          item.description,
+          item.source,
+          item.activationStatus,
+          item.workspacePath,
+          item.path,
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase()
+          .includes(normalized)
+      ),
+    }))
+    .filter((group) => group.items.length > 0)
 }
 
 export function countWorkspaceFiles(nodes: Array<WorkspaceTreeNode>): number {
@@ -129,10 +166,43 @@ export function getWorkspaceSkillResources(
     .sort((left, right) => left.name.localeCompare(right.name))
 }
 
+const REPO_ANCHOR_MARKERS = [
+  "agent-workspace/",
+  "/.pi/",
+  "/packages/",
+  "/apps/",
+] as const
+
 export function displayResourcePath(path: string) {
-  const marker = "/fleet-pi/"
-  const index = path.indexOf(marker)
-  return index >= 0 ? path.slice(index + marker.length) : path
+  const normalized = path.replace(/\\/g, "/")
+
+  for (const marker of REPO_ANCHOR_MARKERS) {
+    const index = normalized.indexOf(marker)
+    if (index >= 0) {
+      return marker.startsWith("/")
+        ? normalized.slice(index + 1)
+        : normalized.slice(index)
+    }
+  }
+
+  const homeMatch = normalized.match(/^\/(?:Users|home)\/[^/]+\/(.+)$/)
+  if (homeMatch?.[1]) {
+    return `~/${homeMatch[1]}`
+  }
+
+  return normalized
+}
+
+export function resolveResourceWorkspacePath(
+  item: ChatResourceInfo
+): string | null {
+  const candidates = [item.workspacePath, item.path]
+  for (const candidate of candidates) {
+    if (!candidate) continue
+    const normalized = normalizeWorkspaceFilePath(candidate)
+    if (normalized) return normalized
+  }
+  return null
 }
 
 export function getResourceChipTitle(item: ChatResourceInfo) {
@@ -152,6 +222,19 @@ export function resourceKey(item: ChatResourceInfo) {
   return `${item.source ?? "resource"}:${item.path ?? item.name}`
 }
 
+function getActivationBadgeClass(
+  status: NonNullable<ChatResourceInfo["activationStatus"]>
+) {
+  switch (status) {
+    case "active":
+      return "border-success/30 bg-success/10 text-success-foreground dark:text-success"
+    case "staged":
+      return "border-warning/30 bg-warning/10 text-warning-foreground dark:text-warning"
+    case "reload-required":
+      return "border-info/30 bg-info/10 text-info-foreground dark:text-info"
+  }
+}
+
 export function ResourceNotice({
   description,
   icon: Icon,
@@ -167,7 +250,7 @@ export function ResourceNotice({
         <Icon className="size-3.5" />
         <span>{title}</span>
       </div>
-      <p className="mt-1 text-[11px] leading-4 text-foreground/40">
+      <p className="mt-1 text-[11px] leading-4 text-foreground/55">
         {description}
       </p>
     </div>
@@ -175,15 +258,21 @@ export function ResourceNotice({
 }
 
 export function ResourceChipSection({
+  canInsertCommand = false,
   id,
   icon: Icon,
   items,
   label,
+  onInsertCommand,
+  onOpenResourcePath,
 }: {
+  canInsertCommand?: boolean
   id: string
   icon: LucideIcon
   items: Array<ChatResourceInfo>
   label: string
+  onInsertCommand?: (command: string) => void
+  onOpenResourcePath?: (path: string) => void
 }) {
   return (
     <section
@@ -191,11 +280,9 @@ export function ResourceChipSection({
       className="flex min-w-0 flex-col gap-2 py-2.5"
       aria-label={`${label} resources`}
     >
-      <div className="flex min-w-0 items-center text-body leading-5 text-foreground/45">
-        <span className="truncate underline decoration-foreground/25 underline-offset-2">
-          {label}
-        </span>
-        <span className="ml-1 shrink-0 text-[11px] leading-4 text-foreground/30 tabular-nums no-underline">
+      <div className="flex min-w-0 items-center text-body leading-5 text-foreground/55">
+        <span className="truncate font-medium">{label}</span>
+        <span className="ml-1.5 shrink-0 text-[11px] leading-4 text-muted-foreground tabular-nums">
           {items.length}
         </span>
       </div>
@@ -205,16 +292,18 @@ export function ResourceChipSection({
         data-testid={`resource-chip-section-${label.toLowerCase()}`}
       >
         {items.length === 0 ? (
-          <span className="inline-flex h-7.5 items-center rounded-lg border border-border/60 bg-background px-3 text-body leading-5 text-foreground/35 shadow-[0_1px_4px_-1px_rgba(0,0,0,0.06)]">
-            Empty
-          </span>
+          <RowSurface tone="dashed" padding="md" className="items-center">
+            <span className="text-label text-muted-foreground">Empty</span>
+          </RowSurface>
         ) : (
           items.map((item) => (
             <ResourceChip
               key={resourceKey(item)}
+              canInsertCommand={canInsertCommand}
               icon={Icon}
               item={item}
-              stacked
+              onInsertCommand={onInsertCommand}
+              onOpenResourcePath={onOpenResourcePath}
             />
           ))
         )}
@@ -224,49 +313,118 @@ export function ResourceChipSection({
 }
 
 function ResourceChip({
+  canInsertCommand = false,
   icon,
   item,
-  stacked = false,
+  onInsertCommand,
+  onOpenResourcePath,
 }: {
+  canInsertCommand?: boolean
   icon: LucideIcon
   item: ChatResourceInfo
-  stacked?: boolean
+  onInsertCommand?: (command: string) => void
+  onOpenResourcePath?: (path: string) => void
 }) {
   const title = getResourceChipTitle(item)
+  const workspacePath = resolveResourceWorkspacePath(item)
+  const isClickable = Boolean(workspacePath && onOpenResourcePath)
+  const rawPath = workspacePath ?? item.workspacePath ?? item.path
+  const displayPath = rawPath ? displayResourcePath(rawPath) : null
+  const showInsertButton = Boolean(canInsertCommand && onInsertCommand)
+
+  const content = (
+    <>
+      <ResourceChipIcon icon={icon} />
+      <div className="min-w-0 flex-1">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span className="min-w-0 truncate text-label font-medium text-foreground">
+            {item.name}
+          </span>
+          {isClickable ? (
+            <ArrowUpRight
+              className="size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/resource:opacity-100 group-focus-visible/resource:opacity-100"
+              aria-hidden="true"
+            />
+          ) : null}
+        </div>
+        {item.description ? (
+          <p className="mt-0.5 line-clamp-2 text-[11px] leading-4 text-pretty text-muted-foreground">
+            {item.description}
+          </p>
+        ) : displayPath ? (
+          <p className="mt-0.5 truncate font-mono text-[11px] leading-4 text-pretty text-muted-foreground">
+            {displayPath}
+          </p>
+        ) : null}
+        {item.source || item.activationStatus ? (
+          <div className="mt-1.5 flex flex-wrap items-center gap-1">
+            {item.source ? (
+              <span className="max-w-24 truncate rounded-[5px] bg-foreground/5 px-1.5 py-0.5 text-[10px] leading-3 text-muted-foreground">
+                {item.source}
+              </span>
+            ) : null}
+            {item.activationStatus ? (
+              <span
+                className={cn(
+                  "max-w-28 truncate rounded-[5px] border px-1.5 py-0.5 text-[10px] leading-3 font-medium",
+                  getActivationBadgeClass(item.activationStatus)
+                )}
+              >
+                {item.activationStatus}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+    </>
+  )
 
   return (
     <div
       role="listitem"
-      className={`max-w-full rounded-lg border border-border/70 bg-background px-2.5 text-body leading-5 text-foreground/80 shadow-[0_1px_4px_-1px_rgba(0,0,0,0.06)] ${
-        stacked
-          ? "flex min-h-9 w-full min-w-0 items-center gap-2 py-1.5"
-          : "inline-flex h-7.5 items-center gap-1"
-      }`}
+      className={cn(
+        fleetPiRowSurface({
+          tone: "default",
+          padding: "md",
+          interactive: isClickable,
+        }),
+        "w-full items-start gap-2.5"
+      )}
       aria-label={title}
       data-testid="resource-chip"
       title={title}
     >
-      <div className="flex min-w-0 flex-1 items-center gap-2">
-        <ResourceChipIcon icon={icon} />
-        <span className="min-w-0 truncate">{item.name}</span>
-      </div>
-      {item.source && (
-        <span className="max-w-20 shrink-0 truncate rounded-[5px] bg-foreground/5 px-1.5 py-0.5 text-[10px] leading-3 text-foreground/35">
-          {item.source}
-        </span>
+      {isClickable && workspacePath ? (
+        <button
+          type="button"
+          onClick={() => onOpenResourcePath?.(workspacePath)}
+          className="group/resource flex min-w-0 flex-1 cursor-pointer items-start gap-2.5 rounded-sm text-start outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+          title={`Open ${displayResourcePath(workspacePath)}`}
+        >
+          {content}
+        </button>
+      ) : (
+        <div className="flex min-w-0 flex-1 items-start gap-2.5">{content}</div>
       )}
-      {item.activationStatus && (
-        <span className="max-w-24 shrink-0 truncate rounded-[5px] bg-foreground/5 px-1.5 py-0.5 text-[10px] leading-3 text-foreground/35">
-          {item.activationStatus}
-        </span>
-      )}
+      {showInsertButton ? (
+        <button
+          type="button"
+          onClick={() => onInsertCommand?.(`/${item.name}`)}
+          aria-label={`Insert /${item.name}`}
+          title={`Insert /${item.name} into composer`}
+          className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-sm border border-border/50 bg-background/80 px-1.5 font-mono text-label text-foreground/70 transition-colors hover:bg-foreground/6 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+        >
+          <CornerDownLeft className="size-3 shrink-0" />
+          <span>/{item.name}</span>
+        </button>
+      ) : null}
     </div>
   )
 }
 
 function ResourceChipIcon({ icon: Icon }: { icon: LucideIcon }) {
   return (
-    <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-foreground/4 text-foreground/45">
+    <span className="mt-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-md border border-border/40 bg-background/60 text-foreground/65">
       <Icon className="size-3.5" />
     </span>
   )

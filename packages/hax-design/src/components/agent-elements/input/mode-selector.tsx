@@ -54,7 +54,7 @@ export const ModeSelector = memo(function ModeSelectorComponent({
     <button
       type="button"
       className={cn(
-        "relative inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full px-2 text-[12px] leading-4 text-foreground/40 transition-[background-color,transform] duration-150 after:absolute after:inset-x-0 after:-top-1.5 after:-bottom-1.5 hover:bg-foreground/6 active:scale-[0.96]",
+        "relative inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full px-2 text-[12px] leading-4 text-foreground/60 transition-[background-color,color,transform] duration-150 after:absolute after:inset-x-0 after:-top-1.5 after:-bottom-1.5 hover:bg-foreground/6 hover:text-foreground/80 active:scale-[0.96]",
         !hasMultiple && "pointer-events-none",
         className
       )}
@@ -62,7 +62,7 @@ export const ModeSelector = memo(function ModeSelectorComponent({
     >
       {ActiveIcon && <ActiveIcon className="size-3.5 shrink-0" />}
       <span className="font-medium">{activeMode?.label}</span>
-      {hasMultiple && <IconChevronDown className="size-3 text-foreground/40" />}
+      {hasMultiple && <IconChevronDown className="size-3 text-foreground/60" />}
     </button>
   )
 
@@ -93,7 +93,7 @@ export const ModeSelector = memo(function ModeSelectorComponent({
             <span className="min-w-0 flex-1">
               <span className="block truncate font-medium">{mode.label}</span>
               {mode.description && (
-                <span className="block truncate text-foreground/40">
+                <span className="block truncate text-foreground/60">
                   {mode.description}
                 </span>
               )}

@@ -222,6 +222,51 @@ describe("right-panel context narrowing", () => {
       "must be used within RightPanelProvider"
     )
   })
+
+  it("passes optional shared-contract callbacks and accountUser through their slices", () => {
+    function OptionalFieldsProbe() {
+      const chat = useChatPanelDataContext()
+      const tree = useWorkspaceTreeContext()
+      const settings = useSettingsActionsContext()
+      return (
+        <div>
+          {[
+            typeof chat.onInsertCommand,
+            typeof chat.onOpenResourcePath,
+            typeof tree.onAskAboutFile,
+            settings.accountUser?.email ?? "",
+            typeof settings.onEraseAccount,
+          ].join("|")}
+        </div>
+      )
+    }
+
+    const html = renderToStaticMarkup(
+      <RightPanelProvider
+        chatPanelData={{
+          ...CHAT_PANEL_DATA,
+          onInsertCommand: () => {},
+          onOpenResourcePath: () => {},
+        }}
+        settingsActions={{
+          ...SETTINGS_ACTIONS,
+          accountUser: { id: "u1", name: "Ada", email: "ada@example.com" },
+          onEraseAccount: () => Promise.resolve({ ok: true }),
+        }}
+        workspaceTree={{
+          ...WORKSPACE_TREE_CONTEXT,
+          onAskAboutFile: () => {},
+        }}
+      >
+        <OptionalFieldsProbe />
+      </RightPanelProvider>
+    )
+      .replace("<div>", "")
+      .replace("</div>", "")
+      .replace(/<!-- -->/g, "")
+
+    expect(html).toBe("function|function|function|ada@example.com|function")
+  })
 })
 
 function renderStaticValueProbe(Probe: () => ReactElement) {

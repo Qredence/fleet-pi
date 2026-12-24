@@ -7,11 +7,19 @@ import type { ReactNode } from "react"
 
 export type { SandboxRuntimeStatus }
 
+export type SettingsAccountUser = {
+  id?: string
+  name?: string | null
+  email?: string | null
+}
+
 export type ChatPanelDataContextValue = Pick<
   RightPanelContentProps,
   | "activityLabel"
   | "mode"
   | "models"
+  | "onInsertCommand"
+  | "onOpenResourcePath"
   | "planLabel"
   | "queue"
   | "refreshResources"
@@ -28,6 +36,7 @@ export type ChatPanelDataContextValue = Pick<
 export type WorkspaceTreeContextValue = Pick<
   RightPanelContentProps,
   | "loadWorkspaceFile"
+  | "onAskAboutFile"
   | "openWorkspacePath"
   | "refreshWorkspace"
   | "selectedWorkspacePath"
@@ -53,7 +62,9 @@ export type SettingsActionsContextValue = Pick<
   | "settingsLoading"
   | "themePreference"
 > & {
+  accountUser?: SettingsAccountUser | null
   loadSandboxStatus: () => Promise<SandboxRuntimeStatus | null>
+  onEraseAccount?: () => Promise<{ ok: boolean; message?: string }>
 }
 
 export type RightPanelContextValue = ChatPanelDataContextValue &

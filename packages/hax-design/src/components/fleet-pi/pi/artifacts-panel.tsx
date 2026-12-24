@@ -7,6 +7,7 @@ export function ArtifactsPanelContent({
   error,
   loadWorkspaceFile,
   loading,
+  onAskAboutFile,
   onSelectedPathChange,
   selectedPath,
   workspace,
@@ -15,6 +16,7 @@ export function ArtifactsPanelContent({
   | "error"
   | "loadWorkspaceFile"
   | "loading"
+  | "onAskAboutFile"
   | "onSelectedPathChange"
   | "selectedPath"
   | "workspace"
@@ -30,6 +32,7 @@ export function ArtifactsPanelContent({
       error={error}
       loadWorkspaceFile={loadWorkspaceFile}
       loading={loading}
+      onAskAboutFile={onAskAboutFile}
       onSelectedPathChange={onSelectedPathChange}
       previewEmptyDescription="Choose a report, dataset, trace, or diagram to preview."
       previewEmptyTitle="Select an artifact"

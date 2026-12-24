@@ -1,5 +1,7 @@
+import { cn } from "../../../lib/utils"
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "../../hover-card"
 import { Progress, ProgressLabel, ProgressValue } from "../../progress"
+import { CHROME_PILL_CLASS, CHROME_PILL_INACTIVE_CLASS } from "../styles/tokens"
 
 import type { ChatUsageSnapshot } from "@workspace/pi-protocol/chat-protocol"
 
@@ -24,18 +26,22 @@ export function UsageHoverCard({
         render={
           <button
             type="button"
-            className="rounded-full bg-sidebar px-3 py-1 text-sm text-muted-foreground"
+            className={cn(
+              CHROME_PILL_CLASS,
+              CHROME_PILL_INACTIVE_CLASS,
+              "cursor-pointer tabular-nums"
+            )}
           />
         }
       >
         {formatCount(usage.totalTokens)} tokens
       </HoverCardTrigger>
       <HoverCardContent className="flex w-64 flex-col gap-2">
-        <p className="text-sm text-foreground">
+        <p className="text-body text-foreground tabular-nums">
           {formatCount(usage.input)} in · {formatCount(usage.output)} out
         </p>
         {usage.cost !== undefined ? (
-          <p className="text-sm text-muted-foreground">
+          <p className="text-label text-muted-foreground tabular-nums">
             ${usage.cost.toFixed(4)}
           </p>
         ) : null}

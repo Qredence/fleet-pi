@@ -6,6 +6,7 @@ import {
   Settings,
   SlidersHorizontal,
   Sparkles,
+  User,
 } from "lucide-react"
 
 import type { LucideIcon } from "lucide-react"
@@ -18,6 +19,7 @@ export type SettingsSectionId =
   | "skills"
   | "agent-loop"
   | "pi-harness"
+  | "account"
 
 type SettingsSection = {
   id: SettingsSectionId
@@ -33,6 +35,7 @@ export const SETTINGS_SECTIONS: Array<SettingsSection> = [
   { id: "skills", title: "Skills", icon: Sparkles },
   { id: "agent-loop", title: "Agent loop", icon: SlidersHorizontal },
   { id: "pi-harness", title: "Pi Harness", icon: Settings },
+  { id: "account", title: "Account", icon: User },
 ]
 
 export function isSettingsSectionId(value: string): value is SettingsSectionId {
