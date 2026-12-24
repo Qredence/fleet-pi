@@ -1,7 +1,7 @@
 /**
  * Daytona client wrapper for Fleet Pi.
  *
- * Uses the Daytona SDK 2.10 v2 client. The API key selects the project;
+ * Uses the Daytona SDK 2.x v2 client. The API key selects the project;
  * the SDK's default host is api.daytona.com.
  */
 
@@ -18,10 +18,12 @@ import type {
   VolumeMount,
 } from "@daytona/sdk/v2"
 
+const MIB_PER_GIB = 1024
+
 const DEFAULT_RESOURCES = {
   cpu: 1,
-  memory: 1, // GiB
-  disk: 3, // GiB
+  memoryMib: 1 * MIB_PER_GIB, // 1 GiB
+  diskMib: 3 * MIB_PER_GIB, // 3 GiB
 }
 
 const DEFAULT_IMAGE = "node:22-bookworm"
@@ -114,8 +116,14 @@ export async function createSandbox(
       ...options,
       resources: {
         cpu: config.cpu ?? DEFAULT_RESOURCES.cpu,
-        memory: config.memory ?? DEFAULT_RESOURCES.memory,
-        disk: config.disk ?? DEFAULT_RESOURCES.disk,
+        memoryMib:
+          config.memory !== undefined
+            ? config.memory * MIB_PER_GIB
+            : DEFAULT_RESOURCES.memoryMib,
+        diskMib:
+          config.disk !== undefined
+            ? config.disk * MIB_PER_GIB
+            : DEFAULT_RESOURCES.diskMib,
       },
       ...(config.volumes ? { volumes: config.volumes } : {}),
       ...(config.envVars ? { env: config.envVars } : {}),

@@ -28,7 +28,7 @@
   },
   "dependencies": {
     "@asteasolutions/zod-to-openapi": "^9.1.0",
-    "@daytona/sdk": "2.10.0",
+    "@daytona/sdk": "2.17.0",
     "@earendil-works/chord": "1.9.1",
     "@earendil-works/pi-agent-core": "1.9.1",
     "@earendil-works/pi-ai": "1.9.1",
