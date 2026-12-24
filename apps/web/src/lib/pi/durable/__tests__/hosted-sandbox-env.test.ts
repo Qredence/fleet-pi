@@ -95,4 +95,97 @@ describe("hosted execution env", () => {
     const escaped = await env.absolutePath("../secrets.txt", BACKGROUND_CONTEXT)
     expect(escaped.ok).toBe(false)
   })
+
+  it("uses port.stat without downloading file bodies for exists() and fileInfo()", async () => {
+    let reads = 0
+    let stats = 0
+    const port: HostedSandboxPort = {
+      read: () => {
+        reads += 1
+        return Promise.resolve("large-body")
+      },
+      write: () => Promise.resolve(),
+      exec: () => Promise.resolve({ exitCode: 0, output: "" }),
+      stat: (path) => {
+        stats += 1
+        if (path === "scratch/note.txt") return { kind: "file", size: 42 }
+        if (path === "scratch") return { kind: "dir" }
+        throw Object.assign(new Error(`No such file: ${path}`), {
+          code: "ENOENT",
+        })
+      },
+    }
+    const env = createHostedExecutionEnv("hosted-workspace", port)
+
+    await expect(
+      env.exists("scratch/note.txt", BACKGROUND_CONTEXT)
+    ).resolves.toEqual({ ok: true, value: true })
+    await expect(
+      env.exists("scratch/missing.txt", BACKGROUND_CONTEXT)
+    ).resolves.toEqual({ ok: true, value: false })
+    await expect(
+      env.fileInfo("scratch/note.txt", BACKGROUND_CONTEXT)
+    ).resolves.toMatchObject({
+      ok: true,
+      value: { kind: "file", size: 42, name: "note.txt" },
+    })
+    await expect(
+      env.fileInfo("scratch", BACKGROUND_CONTEXT)
+    ).resolves.toMatchObject({
+      ok: true,
+      value: { kind: "directory", size: 0, name: "scratch" },
+    })
+
+    expect(stats).toBe(4)
+    expect(reads).toBe(0)
+  })
+
+  it("uses port.list to avoid reading file bodies on exists() and missing/dir fileInfo()", async () => {
+    let reads = 0
+    const port: HostedSandboxPort = {
+      read: () => {
+        reads += 1
+        return Promise.resolve("content")
+      },
+      write: () => Promise.resolve(),
+      exec: () => Promise.resolve({ exitCode: 0, output: "" }),
+      list: (dir) =>
+        Promise.resolve(
+          dir === "scratch"
+            ? [
+                { name: "note.txt", isDirectory: false, size: 12 },
+                { name: "sub", isDirectory: true },
+              ]
+            : []
+        ),
+    }
+    const env = createHostedExecutionEnv("hosted-workspace", port)
+
+    await expect(
+      env.exists("scratch/note.txt", BACKGROUND_CONTEXT)
+    ).resolves.toEqual({ ok: true, value: true })
+    await expect(
+      env.exists("scratch/absent.txt", BACKGROUND_CONTEXT)
+    ).resolves.toEqual({ ok: true, value: false })
+    await expect(
+      env.fileInfo("scratch/absent.txt", BACKGROUND_CONTEXT)
+    ).resolves.toMatchObject({
+      ok: false,
+      error: { code: "not_found" },
+    })
+    await expect(
+      env.fileInfo("scratch/note.txt", BACKGROUND_CONTEXT)
+    ).resolves.toMatchObject({
+      ok: true,
+      value: { kind: "file", size: 12 },
+    })
+    await expect(
+      env.fileInfo("scratch/sub", BACKGROUND_CONTEXT)
+    ).resolves.toMatchObject({
+      ok: true,
+      value: { kind: "directory" },
+    })
+
+    expect(reads).toBe(0)
+  })
 })

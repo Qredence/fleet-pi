@@ -1,5 +1,4 @@
 import { wrapApiHandler } from "@/lib/api-utils"
-import { resolveAppRuntimeContext } from "@/lib/app-runtime"
 import {
   enforceChatSessionOwnership,
   withAuthenticatedChatRequest,
@@ -39,7 +38,6 @@ export async function questionChatHandler(request: Request) {
   return wrapApiHandler(
     async () =>
       withAuthenticatedChatRequest(request, async ({ userId }) => {
-        resolveAppRuntimeContext()
         const body = ChatQuestionAnswerRequestSchema.parse(await request.json())
         if (
           process.env.FLEET_PI_DEPLOYMENT === "cloudflare" &&

@@ -73,8 +73,38 @@ vi.mock("@/lib/auth/chat-api-auth", () => ({
   getChatAuthSession: getChatAuthSessionMock,
 }))
 
+const {
+  isHostedDeploymentMock,
+  withChatPostgresTransactionMock,
+  loadPersistedProjectSettingsOverridesMock,
+  saveProjectSettingsOverridesMock,
+} = vi.hoisted(() => ({
+  isHostedDeploymentMock: vi.fn(() => false),
+  withChatPostgresTransactionMock: vi.fn(),
+  loadPersistedProjectSettingsOverridesMock: vi.fn(() => Promise.resolve({})),
+  saveProjectSettingsOverridesMock: vi.fn(() => Promise.resolve()),
+}))
+
 vi.mock("@/lib/deployment/environment", () => ({
-  isHostedDeployment: () => false,
+  isHostedDeployment: isHostedDeploymentMock,
+}))
+
+vi.mock("@/lib/db/pi-session-mirror", () => ({
+  withChatPostgresTransaction: withChatPostgresTransactionMock,
+}))
+
+vi.mock("@/lib/db/chat-postgres-guards", () => ({
+  requireChatDatabaseOnHost: vi.fn(),
+  requireEncryptionSecret: vi.fn(() => "test-encryption-secret-32-chars!!"),
+}))
+
+vi.mock("@/lib/pi/runtime/durable-project-settings", () => ({
+  loadPersistedProjectSettingsOverrides:
+    loadPersistedProjectSettingsOverridesMock,
+}))
+
+vi.mock("@/lib/pi/runtime/settings-bridge", () => ({
+  saveProjectSettingsOverrides: saveProjectSettingsOverridesMock,
 }))
 
 // The loopback http policy and instance-usable checks branch on the deployed
@@ -123,7 +153,10 @@ vi.mock("@/lib/pi/runtime/remove-provider-bundle", () => ({
 
 vi.mock("@/lib/pi/runtime/provider-credential-bundle", () => ({
   isRemovableCredentialProvider: vi.fn(),
-  resolveProviderCredentialBundle: vi.fn(),
+  resolveProviderCredentialBundle: vi.fn(() => ({
+    providerIds: [],
+    envVarNames: [],
+  })),
 }))
 
 vi.mock("@/lib/pi/server", () => ({
@@ -160,6 +193,16 @@ beforeEach(() => {
     ) => handler({ userId: currentUserId })
   )
   useLocalProviderStoreMock.mockReturnValue(true)
+  isHostedDeploymentMock.mockReturnValue(false)
+  loadPersistedProjectSettingsOverridesMock.mockResolvedValue({})
+  saveProjectSettingsOverridesMock.mockResolvedValue(undefined)
+  withChatPostgresTransactionMock.mockImplementation(
+    async (
+      callback: (client: { query: ReturnType<typeof vi.fn> }) => Promise<void>
+    ) => {
+      await callback({ query: vi.fn().mockResolvedValue({ rows: [] }) })
+    }
+  )
 })
 
 afterEach(() => {
@@ -379,6 +422,69 @@ describe("DELETE /api/chat/providers for a local custom instance", () => {
       `${CUSTOM_PROVIDER_ID_PREFIX}my-endpoint`
     )
     expect(removeOccInstanceMock).not.toHaveBeenCalled()
+  })
+
+  it("cleans up defaultProvider, defaultModel, and enabledModels when deleting a custom or named OCC provider", async () => {
+    const customId = `${CUSTOM_PROVIDER_ID_PREFIX}my-endpoint`
+    getLocalProviderInstanceMock.mockResolvedValue({
+      id: customId,
+      displayName: "My Endpoint",
+      baseUrl: "https://api.example.com/v1",
+      modelId: "gpt-compatible",
+    })
+    loadPersistedProjectSettingsOverridesMock.mockResolvedValue({
+      defaultProvider: customId,
+      defaultModel: "gpt-compatible",
+      enabledModels: [`${customId}/gpt-compatible`, "google/gemini-2.5-flash"],
+    })
+
+    const response = await handlers.DELETE({
+      request: deleteRequest(customId),
+    })
+
+    expect(response.status).toBe(200)
+    expect(saveProjectSettingsOverridesMock).toHaveBeenCalledWith(
+      { projectRoot: "/repo", workspaceRoot: "/repo/agent-workspace" },
+      { enabledModels: ["google/gemini-2.5-flash"] },
+      { userId: undefined }
+    )
+  })
+
+  it("batches hosted default OCC 3-row upsert into a single Postgres transaction", async () => {
+    currentUserId = "user-1"
+    isHostedDeploymentMock.mockReturnValue(true)
+    useLocalProviderStoreMock.mockReturnValue(false)
+    const queryMock = vi.fn().mockResolvedValue({ rows: [] })
+    withChatPostgresTransactionMock.mockImplementation(
+      async (
+        callback: (client: { query: typeof queryMock }) => Promise<void>
+      ) => {
+        await callback({ query: queryMock })
+      }
+    )
+
+    const response = await handlers.POST({
+      request: new Request("http://localhost/api/chat/providers", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          providerId: "openai-chat-completions",
+          apiKey: "sk-occ",
+          baseUrl: "https://api.example.com/v1",
+          modelId: "my-model",
+        }),
+      }),
+    })
+
+    expect(response.status).toBe(200)
+    expect(storeUserProviderApiKeyMock).not.toHaveBeenCalled()
+    expect(withChatPostgresTransactionMock).toHaveBeenCalledTimes(1)
+    expect(queryMock).toHaveBeenCalledTimes(1)
+    const [sql, params] = queryMock.mock.calls[0] as [string, Array<unknown>]
+    expect(sql).toContain("INSERT INTO pi_user_providers")
+    expect(params).toContain("openai-chat-completions")
+    expect(params).toContain("openai-chat-completions-base-url")
+    expect(params).toContain("openai-chat-completions-model")
   })
 
   it("returns 400 for an unknown local instance", async () => {

@@ -12,6 +12,7 @@ import {
   isOccProviderId,
 } from "@workspace/pi-protocol/provider-catalog"
 
+import { getCachedCustomProviderInstances } from "./custom-provider-registry"
 import {
   NoChatModelAvailableError,
   resolveDefaultChatModel,
@@ -423,10 +424,13 @@ async function resolveAppAddedModelKeys(
   }
   // Mirror the custom-provider-registry store selection: DB-backed accounts
   // (and deployed surfaces) read `pi_user_providers`; anonymous/local dev
-  // accounts read the gitignored file store.
-  const instances = useLocalProviderStore(userId)
+  // accounts read the gitignored file store. Reuse any request-scoped snapshot
+  // already loaded during session/auth registration to avoid duplicate queries.
+  const useLocal = useLocalProviderStore(userId)
+  const instances = useLocal
     ? await listLocalProviderInstances(userId)
-    : await listOccInstances(userId)
+    : await (getCachedCustomProviderInstances(userId) ??
+        listOccInstances(userId))
   for (const instance of instances) {
     for (const model of services.modelRuntime.getModels(instance.id)) {
       addedKeys.add(modelKey(model))

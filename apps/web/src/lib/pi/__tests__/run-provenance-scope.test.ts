@@ -413,4 +413,66 @@ describe("run status from the terminal frame", () => {
     void recorder.close()
     expect(createRunDetailResponse(context, "run-e").run.status).toBe("errored")
   })
+
+  it("does not persist high-volume delta or thinking token events while preserving structural events", () => {
+    const projectRoot = createProjectRoot()
+    const context = createDaytonaContext(projectRoot)
+    const sessionFile = createSessionFile(projectRoot, "session-events.jsonl")
+    const recorder = createRunProvenanceRecorder(context, { mode: "agent" })
+
+    recorder.record({
+      type: "start",
+      id: "run-ev",
+      runId: "run-ev",
+      sessionFile,
+      sessionId: "session-events",
+    })
+    recorder.record({ type: "thinking", text: "analyzing token 1" })
+    recorder.record({ type: "thinking", text: "analyzing token 2" })
+    recorder.record({ type: "delta", text: "hello " })
+    recorder.record({ type: "delta", text: "world" })
+    recorder.record({
+      type: "plan",
+      mode: "agent",
+      executing: false,
+      completed: 1,
+      total: 2,
+      message: "1/2 steps",
+      state: {
+        mode: "agent",
+        executing: false,
+        pendingDecision: false,
+        completed: 1,
+        total: 2,
+        todos: [
+          { step: 1, text: "Step 1", completed: true },
+          { step: 2, text: "Step 2", completed: false },
+        ],
+      },
+    })
+    recorder.record({
+      type: "retry",
+      phase: "start",
+      attempt: 1,
+      maxAttempts: 3,
+      delayMs: 500,
+      errorMessage: "rate limited",
+    })
+    recorder.record({
+      type: "compaction",
+      phase: "start",
+      reason: "threshold",
+    })
+    recorder.record(assistantDone("run-ev", sessionFile, "session-events"))
+    void recorder.close()
+
+    const detail = createRunDetailResponse(context, "run-ev")
+    expect(detail.events.map((event) => event.eventType)).toEqual([
+      "start",
+      "plan",
+      "retry",
+      "compaction",
+      "done",
+    ])
+  })
 })

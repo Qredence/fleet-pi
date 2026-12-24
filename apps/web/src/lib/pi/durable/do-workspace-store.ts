@@ -165,8 +165,16 @@ export type TemplateBundle = {
   directories: Array<string>
 }
 
-export function createDoWorkspaceStore(sql: WorkspaceSql): DoWorkspaceStore {
+export function createDoWorkspaceStore(
+  sql: WorkspaceSql,
+  options?: {
+    /** Wraps multi-statement batches (e.g. `ctx.storage.transactionSync` on DO SQLite). */
+    transactionSync?: <T>(fn: () => T) => T
+  }
+): DoWorkspaceStore {
   ensureSchema(sql)
+  const runInTransaction =
+    options?.transactionSync ?? (<T>(fn: () => T) => fn())
 
   const getRow = (path: string) =>
     sql
@@ -205,7 +213,12 @@ export function createDoWorkspaceStore(sql: WorkspaceSql): DoWorkspaceStore {
     return { files: Number(row?.files ?? 0), bytes: Number(row?.bytes ?? 0) }
   }
 
-  const put = (path: string, content: string, origin: Origin) => {
+  const put = (
+    path: string,
+    content: string,
+    origin: Origin,
+    runningTotals?: { files: number; bytes: number }
+  ) => {
     if (!path) throw new DoWorkspaceError("EINVAL", "A file path is required.")
     if (utf8Length(path) > DO_WORKSPACE_LIMITS.pathBytes) {
       throw new DoWorkspaceError(
@@ -221,7 +234,7 @@ export function createDoWorkspaceStore(sql: WorkspaceSql): DoWorkspaceStore {
       )
     }
     const existing = getRow(path)
-    const current = totals()
+    const current = runningTotals ?? totals()
     const previousBytes =
       typeof existing?.content === "string" ? utf8Length(existing.content) : 0
     if (!existing && current.files >= DO_WORKSPACE_LIMITS.files) {
@@ -250,6 +263,10 @@ export function createDoWorkspaceStore(sql: WorkspaceSql): DoWorkspaceStore {
       origin === "user" ? 0 : 1,
       Date.now()
     )
+    if (runningTotals) {
+      if (!existing) runningTotals.files += 1
+      runningTotals.bytes += bytes - previousBytes
+    }
   }
 
   const childrenOf = (dir: string) => {
@@ -263,14 +280,26 @@ export function createDoWorkspaceStore(sql: WorkspaceSql): DoWorkspaceStore {
       const isDirectory = more.length > 0 || !isFile
       children.set(name, children.get(name) === true || isDirectory)
     }
-    for (const row of sql
-      .exec("SELECT path FROM fleet_workspace_files")
-      .toArray()) {
+    const fileRows = prefix
+      ? sql
+          .exec(
+            "SELECT path FROM fleet_workspace_files WHERE path LIKE ? ESCAPE '\\'",
+            escapeLikePrefix(prefix)
+          )
+          .toArray()
+      : sql.exec("SELECT path FROM fleet_workspace_files").toArray()
+    for (const row of fileRows) {
       add(sqlText(row.path), true)
     }
-    for (const row of sql
-      .exec("SELECT path FROM fleet_workspace_dirs")
-      .toArray()) {
+    const dirRows = prefix
+      ? sql
+          .exec(
+            "SELECT path FROM fleet_workspace_dirs WHERE path LIKE ? ESCAPE '\\'",
+            escapeLikePrefix(prefix)
+          )
+          .toArray()
+      : sql.exec("SELECT path FROM fleet_workspace_dirs").toArray()
+    for (const row of dirRows) {
       add(sqlText(row.path), false)
     }
     return children
@@ -294,7 +323,8 @@ export function createDoWorkspaceStore(sql: WorkspaceSql): DoWorkspaceStore {
     return (
       sql
         .exec(
-          "SELECT 1 AS hit FROM fleet_workspace_files WHERE substr(path, 1, ?) = ? LIMIT 1",
+          "SELECT 1 AS hit FROM fleet_workspace_files WHERE path LIKE ? ESCAPE '\\' AND substr(path, 1, ?) = ? LIMIT 1",
+          escapeLikePrefix(prefix),
           prefix.length,
           prefix
         )
@@ -358,41 +388,81 @@ export function createDoWorkspaceStore(sql: WorkspaceSql): DoWorkspaceStore {
       if (recorded !== undefined && recorded >= template.version) {
         return { version: recorded }
       }
-      for (const dir of template.directories) store.mkdir(dir)
-      for (const [rawPath, content] of Object.entries(template.files)) {
-        const path = normalizeStorePath(rawPath)
-        if (!path || path === "template.json") continue
-        const existing = getRow(path)
-        const pristine = sql
-          .exec(
-            "SELECT content FROM fleet_workspace_template WHERE path = ?",
-            path
+      return runInTransaction(() => {
+        const runningTotals = totals()
+        let dirCount = countDirectories()
+        const existingDirs = new Set(
+          sql
+            .exec("SELECT path FROM fleet_workspace_dirs")
+            .toArray()
+            .map((row) => sqlText(row.path))
+        )
+        for (const dir of template.directories) {
+          const normalized = normalizeStorePath(dir)
+          if (!normalized || existingDirs.has(normalized)) continue
+          if (utf8Length(normalized) > DO_WORKSPACE_LIMITS.pathBytes) {
+            throw new DoWorkspaceError(
+              "EINVAL",
+              `Paths in the built-in workspace are limited to ${DO_WORKSPACE_LIMITS.pathBytes} bytes.`
+            )
+          }
+          if (
+            !isDirectory(normalized) &&
+            dirCount >= DO_WORKSPACE_LIMITS.directories
+          ) {
+            throw new DoWorkspaceError(
+              "EFBIG",
+              `The built-in workspace holds at most ${DO_WORKSPACE_LIMITS.directories} directories.`
+            )
+          }
+          sql.exec(
+            "INSERT INTO fleet_workspace_dirs (path) VALUES (?) ON CONFLICT(path) DO NOTHING",
+            normalized
           )
-          .toArray()
-          .at(0)
-        if (!existing) {
-          put(path, content, "template")
-        } else if (
-          existing.content !== content &&
-          pristine?.content !== content
-        ) {
-          // The template changed and the user's copy differs: stage it for review.
-          put(
-            `${TEMPLATE_UPDATES_PREFIX}/${template.version}/${path}`,
-            content,
-            "fleet"
+          existingDirs.add(normalized)
+          dirCount += 1
+        }
+        for (const [rawPath, content] of Object.entries(template.files)) {
+          const path = normalizeStorePath(rawPath)
+          if (!path || path === "template.json") continue
+          const existing = getRow(path)
+          const pristine = sql
+            .exec(
+              "SELECT content FROM fleet_workspace_template WHERE path = ?",
+              path
+            )
+            .toArray()
+            .at(0)
+          if (!existing) {
+            put(path, content, "template", runningTotals)
+          } else if (
+            existing.content !== content &&
+            pristine?.content !== content
+          ) {
+            // The template changed and the user's copy differs: stage it for review.
+            put(
+              `${TEMPLATE_UPDATES_PREFIX}/${template.version}/${path}`,
+              content,
+              "fleet",
+              runningTotals
+            )
+          }
+          sql.exec(
+            "INSERT INTO fleet_workspace_template (path, content) VALUES (?, ?) ON CONFLICT(path) DO UPDATE SET content = excluded.content",
+            path,
+            content
           )
         }
-        sql.exec(
-          "INSERT INTO fleet_workspace_template (path, content) VALUES (?, ?) ON CONFLICT(path) DO UPDATE SET content = excluded.content",
-          path,
-          content
+        setMeta("template-version", String(template.version))
+        // Same bookkeeping file a volume has, so workspace health reads both alike.
+        put(
+          TEMPLATE_VERSION_RELATIVE_PATH,
+          `${template.version}\n`,
+          "fleet",
+          runningTotals
         )
-      }
-      setMeta("template-version", String(template.version))
-      // Same bookkeeping file a volume has, so workspace health reads both alike.
-      put(TEMPLATE_VERSION_RELATIVE_PATH, `${template.version}\n`, "fleet")
-      return { version: template.version }
+        return { version: template.version }
+      })
     },
     templateVersion() {
       const value = getMeta("template-version")
@@ -589,6 +659,10 @@ function parseOrigin(value: unknown): Origin {
 
 function utf8Length(value: string) {
   return new TextEncoder().encode(value).length
+}
+
+function escapeLikePrefix(prefix: string): string {
+  return `${prefix.replace(/[\\%_]/g, "\\$&")}%`
 }
 
 /** Body of the Durable Object's `POST /workspace/fs`. */

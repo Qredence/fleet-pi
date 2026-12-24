@@ -182,6 +182,59 @@ describe("DO workspace store", () => {
     })
   })
 
+  it("uses SQL LIKE prefix queries with escaped metacharacters for childrenOf", async () => {
+    const baseSql = nodeSql()
+    const queries: Array<string> = []
+    const instrumentedSql = {
+      exec: (
+        query: string,
+        ...bindings: Array<ArrayBuffer | string | number | null>
+      ) => {
+        queries.push(query)
+        return baseSql.exec(query, ...bindings)
+      },
+    }
+    const store = createDoWorkspaceStore(instrumentedSql)
+    await store.write("scratch/dir_one/a.md", "a")
+    await store.write("scratch/dirXone/b.md", "b")
+    await store.write("scratch/100%/c.md", "c")
+    queries.length = 0
+
+    await expect(store.list("scratch/dir_one")).resolves.toEqual([
+      { name: "a.md", isDirectory: false },
+    ])
+    await expect(store.list("scratch/100%")).resolves.toEqual([
+      { name: "c.md", isDirectory: false },
+    ])
+    expect(
+      queries.some((query) => query.includes("WHERE path LIKE ? ESCAPE"))
+    ).toBe(true)
+  })
+
+  it("wraps seed() in transactionSync and avoids per-file SUM(LENGTH(...)) scans", () => {
+    const baseSql = nodeSql()
+    let sumScans = 0
+    let transactionCalls = 0
+    const instrumentedSql = {
+      exec: (
+        query: string,
+        ...bindings: Array<ArrayBuffer | string | number | null>
+      ) => {
+        if (query.includes("SUM(LENGTH(")) sumScans += 1
+        return baseSql.exec(query, ...bindings)
+      },
+    }
+    const store = createDoWorkspaceStore(instrumentedSql, {
+      transactionSync: (fn) => {
+        transactionCalls += 1
+        return fn()
+      },
+    })
+    store.seed(bundledSeedTemplate())
+    expect(transactionCalls).toBe(1)
+    expect(sumScans).toBe(1)
+  })
+
   it("caps file path bytes for both agent and panel writes", async () => {
     const store = createDoWorkspaceStore(nodeSql())
     const path = `scratch/${"é".repeat(DO_WORKSPACE_LIMITS.pathBytes / 2)}.md`

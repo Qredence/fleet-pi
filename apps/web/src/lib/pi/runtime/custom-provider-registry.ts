@@ -1,9 +1,9 @@
 import {
-  listLocalProviderInstances,
-  loadLocalProviderInstanceApiKey,
+  listLocalProviderInstancesWithApiKey,
   useLocalProviderStore,
 } from "@/lib/db/local-provider-instances"
-import { listOccInstances, loadOccInstanceApiKey } from "@/lib/db/occ-instances"
+import { listOccInstancesWithApiKey } from "@/lib/db/occ-instances"
+import { requestScoped } from "@/lib/runtime/request-scope"
 import {
   OCC_INSTANCE_ID_PREFIX,
   OPENAI_CHAT_COMPLETIONS_PROVIDER_ID,
@@ -19,7 +19,7 @@ import {
   isGatewayHost,
 } from "./openai-chat-completions-url"
 
-import type { OccInstance } from "@/lib/db/occ-instances"
+import type { OccInstanceWithApiKey } from "@/lib/db/occ-instances"
 import type { Api } from "@earendil-works/pi-ai"
 import type {
   AgentSessionServices,
@@ -31,6 +31,59 @@ type RegisteredModels = NonNullable<ProviderConfig["models"]>
 
 /** Sentinel id used to dedupe the unreadable-store diagnostic. */
 const STORE_ERROR_DIAGNOSTIC_ID = "<local-provider-store-error>"
+const CUSTOM_INSTANCES_CACHE_KEY = Symbol(
+  "fleet-pi.custom-provider-instances-cache"
+)
+
+function getRequestCustomInstancesCache():
+  | Map<string, Promise<Array<OccInstanceWithApiKey>>>
+  | undefined {
+  return requestScoped(
+    CUSTOM_INSTANCES_CACHE_KEY,
+    () => new Map<string, Promise<Array<OccInstanceWithApiKey>>>()
+  )
+}
+
+function loadOccInstancesWithApiKeyCached(
+  userId: string | undefined
+): Promise<Array<OccInstanceWithApiKey>> {
+  if (!userId) return Promise.resolve([])
+  const cache = getRequestCustomInstancesCache()
+  if (cache) {
+    const existing = cache.get(userId)
+    if (existing) return existing
+    const pending = listOccInstancesWithApiKey(userId).catch(
+      (error: unknown) => {
+        if (cache.get(userId) === pending) {
+          cache.delete(userId)
+        }
+        throw error
+      }
+    )
+    cache.set(userId, pending)
+    return pending
+  }
+  return listOccInstancesWithApiKey(userId)
+}
+
+/** Returns already-loaded custom instances from the current request scope, if any. */
+export function getCachedCustomProviderInstances(
+  userId: string | undefined
+): Promise<Array<OccInstanceWithApiKey>> | undefined {
+  if (!userId) return undefined
+  return getRequestCustomInstancesCache()?.get(userId)
+}
+
+/** Drops cached custom provider instances for the current request scope after mutations. */
+export function invalidateCustomProviderInstancesCache(userId?: string): void {
+  const cache = getRequestCustomInstancesCache()
+  if (!cache) return
+  if (userId === undefined) {
+    cache.clear()
+    return
+  }
+  cache.delete(userId)
+}
 
 /**
  * Tracks which custom provider skip diagnostics have already been emitted on a
@@ -141,13 +194,12 @@ export async function listCustomProviderRegistrations(
 
   // Local anonymous/dev instances come from the gitignored file store;
   // deployed and DB-backed accounts read the encrypted `pi_user_providers`
-  // rows. Both paths list metadata then load each key on demand, so an
-  // unreadable key surfaces as a skip diagnostic instead of being dropped.
+  // rows in a single batched query (eliminating per-instance N+1 key loads).
   const useLocalStore = useLocalProviderStore(userId)
-  let instances: Array<OccInstance>
+  let instances: Array<OccInstanceWithApiKey>
   if (useLocalStore) {
     try {
-      instances = await listLocalProviderInstances(userId)
+      instances = await listLocalProviderInstancesWithApiKey(userId)
     } catch (error) {
       // A malformed or future-version store must not brick chat session
       // creation; surface it as a diagnostic and register nothing.
@@ -158,7 +210,7 @@ export async function listCustomProviderRegistrations(
       }
     }
   } else {
-    instances = await listOccInstances(userId)
+    instances = await loadOccInstancesWithApiKeyCached(userId)
   }
 
   for (const instance of instances) {
@@ -174,23 +226,7 @@ export async function listCustomProviderRegistrations(
           ? [instance.modelId]
           : []
     ).filter((id) => id.trim())
-    let apiKey: string | undefined
-    if (useLocalStore) {
-      try {
-        apiKey = await loadLocalProviderInstanceApiKey(userId, instance.id)
-      } catch (error) {
-        // The store re-read for the key can fail even after discovery
-        // succeeded (e.g. the file was corrupted in between). Same degrade
-        // as an unreadable store on discovery: diagnostic, register nothing.
-        return {
-          registrations: [],
-          skipped: [],
-          storeError: error instanceof Error ? error.message : String(error),
-        }
-      }
-    } else {
-      apiKey = await loadOccInstanceApiKey(userId, instance.id)
-    }
+    const apiKey = instance.apiKey
     if (!apiKey) {
       skipped.push({
         id: instance.id,

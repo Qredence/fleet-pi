@@ -29,6 +29,11 @@ import type {
   ChatStreamEvent,
   ChatUsageSnapshot,
 } from "@workspace/pi-protocol/chat-protocol"
+import type {
+  ChatMessage,
+  ChatMessagePart,
+  ChatToolPart,
+} from "@workspace/pi-protocol/chat-types"
 import type { PiSession } from "agents/harness/pi"
 
 export async function readHostedEntries(
@@ -93,7 +98,8 @@ export async function hostedChatStream(
       state: PlanModeState,
       assistantId: string
     ) => Promise<PlanModeState | void> | PlanModeState | void
-  }
+  },
+  onComplete?: (entries: ReadonlyArray<EntryRecord>) => void | Promise<void>
 ) {
   const context = withAbortSignal(signal, BACKGROUND_CONTEXT)
   const watch = await session.watch(undefined, context)
@@ -102,11 +108,124 @@ export async function hostedChatStream(
   const encoder = new TextEncoder()
   let lastEntry: EntryId | undefined
   let entries: Array<EntryRecord> = []
+  let processedEntryCount = 0
+  let committedMessages: Array<ChatMessage> = []
+  const entryMessageStart: Array<number> = []
+  const openToolCalls = new Map<
+    string,
+    { entryIndex: number; messageIndex: number }
+  >()
   const sentMessages = new Map<string, string>()
+  const dirtyMessageIds = new Set<string>()
   let sentSlots = ""
-  let latestMessages: ReturnType<typeof messagesFromEntries> = []
+  let previousSlotTargetIds = new Set<string>()
+  let lastPlanAttachedKey = ""
+  let lastPlanHostId: string | undefined
+  let latestMessages: Array<ChatMessage> = []
   let lastEvent: string | undefined
   let finished = false
+
+  const registerOpenToolCalls = (
+    message: ChatMessage,
+    entryIndex: number,
+    messageIndex: number
+  ) => {
+    for (const part of message.parts) {
+      if (
+        isToolPart(part) &&
+        part.toolCallId &&
+        part.state === "input-available"
+      ) {
+        openToolCalls.set(part.toolCallId, { entryIndex, messageIndex })
+      }
+    }
+  }
+
+  const syncCommittedMessages = () => {
+    if (entries.length <= processedEntryCount) return false
+    const newStart = processedEntryCount
+    let earliestToolEntryIndex: number | undefined
+    let hasToolResult = false
+
+    for (let i = newStart; i < entries.length; i += 1) {
+      const model = entries[i]?.model
+      if (!Array.isArray(model)) continue
+      for (const item of model) {
+        if (item.role !== "toolResult") continue
+        hasToolResult = true
+        const callId =
+          typeof item.toolCallId === "string" ? item.toolCallId : undefined
+        const open = callId ? openToolCalls.get(callId) : undefined
+        if (!open) {
+          earliestToolEntryIndex = 0
+          break
+        }
+        if (
+          earliestToolEntryIndex === undefined ||
+          open.entryIndex < earliestToolEntryIndex
+        ) {
+          earliestToolEntryIndex = open.entryIndex
+        }
+      }
+      if (earliestToolEntryIndex === 0) break
+    }
+
+    if (!hasToolResult) {
+      for (let i = newStart; i < entries.length; i += 1) {
+        entryMessageStart[i] = committedMessages.length
+        const produced = messagesFromEntries([entries[i]])
+        for (const msg of produced) {
+          const msgIndex = committedMessages.length
+          committedMessages.push(msg)
+          dirtyMessageIds.add(msg.id)
+          registerOpenToolCalls(msg, i, msgIndex)
+        }
+      }
+      processedEntryCount = entries.length
+      return true
+    }
+
+    const rebuildEntryStart = earliestToolEntryIndex ?? 0
+    const rebuildMessageStart =
+      rebuildEntryStart === 0 ? 0 : (entryMessageStart[rebuildEntryStart] ?? 0)
+
+    for (const [callId, ref] of openToolCalls) {
+      if (ref.entryIndex >= rebuildEntryStart) {
+        openToolCalls.delete(callId)
+      }
+    }
+
+    committedMessages = committedMessages.slice(0, rebuildMessageStart)
+    entryMessageStart.length = rebuildEntryStart
+
+    const rebuilt = messagesFromEntries(entries.slice(rebuildEntryStart))
+    const entryIndexById = new Map<string, number>()
+    for (let i = rebuildEntryStart; i < entries.length; i += 1) {
+      entryIndexById.set(String(entries[i].id), i)
+    }
+
+    let cursor = 0
+    for (let i = rebuildEntryStart; i < entries.length; i += 1) {
+      const suffix = `-${String(entries[i].id)}`
+      entryMessageStart[i] = rebuildMessageStart + cursor
+      while (cursor < rebuilt.length && rebuilt[cursor].id.endsWith(suffix)) {
+        cursor += 1
+      }
+    }
+
+    for (const msg of rebuilt) {
+      const msgIndex = committedMessages.length
+      committedMessages.push(msg)
+      dirtyMessageIds.add(msg.id)
+      const dash = msg.id.indexOf("-")
+      const entryId = dash >= 0 ? msg.id.slice(dash + 1) : ""
+      const entryIndex = entryIndexById.get(entryId) ?? rebuildEntryStart
+      registerOpenToolCalls(msg, entryIndex, msgIndex)
+    }
+
+    processedEntryCount = entries.length
+    return true
+  }
 
   const finish = async () => {
     if (finished) return
@@ -163,10 +282,31 @@ export async function hostedChatStream(
       })
     )
     const slotKey = JSON.stringify(slots)
-    if (replace || entries.length !== sentEntryCount || slotKey !== sentSlots) {
-      latestMessages = applyLiveToolSlots(messagesFromEntries(entries), slots)
-      sentEntryCount = entries.length
+    const entriesChanged = syncCommittedMessages()
+    if (replace || entriesChanged || slotKey !== sentSlots) {
+      if (slots.length === 0) {
+        latestMessages = committedMessages
+        for (const id of previousSlotTargetIds) dirtyMessageIds.add(id)
+        previousSlotTargetIds.clear()
+      } else {
+        const tailStart = findSlotTailStart(committedMessages, slots)
+        const updatedTail = applyLiveToolSlots(
+          committedMessages.slice(tailStart),
+          slots
+        )
+        latestMessages =
+          tailStart === 0
+            ? updatedTail
+            : committedMessages.slice(0, tailStart).concat(updatedTail)
+        for (const id of previousSlotTargetIds) dirtyMessageIds.add(id)
+        previousSlotTargetIds = new Set(updatedTail.map((msg) => msg.id))
+        for (const id of previousSlotTargetIds) dirtyMessageIds.add(id)
+      }
       sentSlots = slotKey
+      lastPlanAttachedKey = ""
+      if (lastPlanHostId) {
+        dirtyMessageIds.add(lastPlanHostId)
+      }
     }
     const partial = live?.generation?.message
     let draft = partial
@@ -192,15 +332,43 @@ export async function hostedChatStream(
       }
     }
     if (plan?.state.todos.length) {
-      if (draft) draft = attachPersistedPlanPart([draft], plan.state)[0]
-      else latestMessages = attachPersistedPlanPart(latestMessages, plan.state)
+      if (draft) {
+        draft = attachPersistedPlanPart([draft], plan.state)[0]
+      } else {
+        const nextPlanKey = JSON.stringify(plan.state)
+        if (nextPlanKey !== lastPlanAttachedKey) {
+          latestMessages = attachPersistedPlanPart(latestMessages, plan.state)
+          const host = findLastAssistantMessage(latestMessages)
+          if (lastPlanHostId && lastPlanHostId !== host?.id) {
+            dirtyMessageIds.add(lastPlanHostId)
+          }
+          if (host) {
+            dirtyMessageIds.add(host.id)
+            lastPlanHostId = host.id
+          }
+          lastPlanAttachedKey = nextPlanKey
+        }
+      }
     }
-    const messages = latestMessages.filter((message) => {
-      const encoded = JSON.stringify(message)
-      if (sentMessages.get(message.id) === encoded) return false
-      sentMessages.set(message.id, encoded)
-      return true
-    })
+    const messages: Array<ChatMessage> = []
+    if (replace) {
+      for (const message of latestMessages) {
+        const encoded = JSON.stringify(message)
+        if (sentMessages.get(message.id) === encoded) continue
+        sentMessages.set(message.id, encoded)
+        messages.push(message)
+      }
+      dirtyMessageIds.clear()
+    } else if (dirtyMessageIds.size > 0) {
+      for (const message of latestMessages) {
+        if (!dirtyMessageIds.has(message.id)) continue
+        const encoded = JSON.stringify(message)
+        if (sentMessages.get(message.id) === encoded) continue
+        sentMessages.set(message.id, encoded)
+        messages.push(message)
+      }
+      dirtyMessageIds.clear()
+    }
     const usage = usageFromLedger(view.docs["pi.usage"])
     const failure = live?.runFailure
     const activityLabel = live?.generation?.retry
@@ -234,9 +402,13 @@ export async function hostedChatStream(
       lastEvent = encoded
       await writer.write(encoder.encode(encoded + "\n"))
     }
-    if (!event.isRunning) await finish()
+    if (!event.isRunning) {
+      if (onComplete) {
+        await Promise.resolve(onComplete(entries)).catch(() => undefined)
+      }
+      await finish()
+    }
   }
-  let sentEntryCount = 0
 
   const observe = async () => {
     try {
@@ -344,4 +516,56 @@ function assistantMessageText(
   return message.parts
     .flatMap((part) => (part.type === "text" ? [part.text] : []))
     .join("\n\n")
+}
+
+function isToolPart(part: ChatMessagePart): part is ChatToolPart {
+  return (
+    part.type !== "text" &&
+    part.type !== "error" &&
+    part.type !== "compaction" &&
+    "toolCallId" in part
+  )
+}
+
+function findLastAssistantMessage(
+  messages: ReadonlyArray<ChatMessage>
+): ChatMessage | undefined {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    if (messages[index].role === "assistant") return messages[index]
+  }
+  return undefined
+}
+
+function findSlotTailStart(
+  messages: ReadonlyArray<ChatMessage>,
+  slots: ReadonlyArray<{ callId: string }>
+): number {
+  if (messages.length === 0) return 0
+  let tailStart = messages.length
+  let lastAssistantIndex = -1
+  const remainingCallIds = new Set(slots.map((slot) => slot.callId))
+
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index]
+    if (lastAssistantIndex === -1 && message.role === "assistant") {
+      lastAssistantIndex = index
+    }
+    for (const part of message.parts) {
+      if (
+        isToolPart(part) &&
+        part.toolCallId &&
+        remainingCallIds.has(part.toolCallId)
+      ) {
+        remainingCallIds.delete(part.toolCallId)
+        if (index < tailStart) tailStart = index
+      }
+    }
+    if (remainingCallIds.size === 0) break
+  }
+
+  if (remainingCallIds.size > 0 && lastAssistantIndex !== -1) {
+    tailStart = Math.min(tailStart, lastAssistantIndex)
+  }
+
+  return tailStart
 }

@@ -1,6 +1,14 @@
 import { constants } from "node:fs"
 import { lstat, mkdir, open, realpath, unlink } from "node:fs/promises"
-import { basename, dirname, join, relative, resolve, sep } from "node:path"
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+  sep,
+} from "node:path"
 
 export async function assertSafePath(
   root: string,
@@ -58,12 +66,32 @@ export async function assertSafePath(
 }
 
 export async function ensureSafeDirectory(root: string, target: string) {
-  const absoluteRoot = await realpath(root)
+  const resolvedRoot = resolve(root)
+  const absoluteRoot = await realpath(resolvedRoot)
+  const rootInfo = await lstat(absoluteRoot)
+  if (rootInfo.isSymbolicLink() || !rootInfo.isDirectory()) {
+    throw new Error("Symlinked paths are not allowed.")
+  }
   const targetPath = resolve(target)
-  const absoluteTarget = await realpath(targetPath)
-  const rel = relative(absoluteRoot, absoluteTarget)
-  if (!rel || rel === ".." || rel.startsWith(`..${sep}`)) {
+
+  const relFromReal = relative(absoluteRoot, targetPath)
+  const relFromResolved = relative(resolvedRoot, targetPath)
+  const rel =
+    !isAbsolute(relFromReal) &&
+    relFromReal !== ".." &&
+    !relFromReal.startsWith(`..${sep}`)
+      ? relFromReal
+      : !isAbsolute(relFromResolved) &&
+          relFromResolved !== ".." &&
+          !relFromResolved.startsWith(`..${sep}`)
+        ? relFromResolved
+        : undefined
+
+  if (rel === undefined) {
     throw new Error("Path escapes the approved root.")
+  }
+  if (!rel) {
+    return absoluteRoot
   }
 
   let current = absoluteRoot
@@ -78,6 +106,16 @@ export async function ensureSafeDirectory(root: string, target: string) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
       await mkdir(current)
     }
+  }
+
+  const absoluteTarget = await realpath(current)
+  const finalRel = relative(absoluteRoot, absoluteTarget)
+  if (
+    isAbsolute(finalRel) ||
+    finalRel === ".." ||
+    finalRel.startsWith(`..${sep}`)
+  ) {
+    throw new Error("Path escapes the approved root.")
   }
   return absoluteTarget
 }

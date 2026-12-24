@@ -1,13 +1,17 @@
 import { defineExtension, section } from "@earendil-works/pi-durable"
 
+import { buildModeContextMessage } from "../mode-context-prompts"
+import { applyPlanModeSelection, createEmptyPlanState } from "../plan-state"
 import {
   formatProjectMemoryForStartupContext,
   readProjectMemoryIndexWith,
 } from "../workspace-memory-core"
 
+import type { PlanModeState } from "../plan-state"
 import type { ProjectMemoryIndex } from "../workspace-memory-core"
 import type { HostedSandboxPort } from "./hosted-sandbox-env"
 import type { Extension } from "@earendil-works/pi-durable"
+import type { ChatMode } from "@workspace/pi-protocol/chat-protocol"
 
 /** Name of the bundled hosted extension that renders workspace context. */
 export const HOSTED_WORKSPACE_CONTEXT_EXTENSION = "workspace-context"
@@ -73,10 +77,32 @@ type WorkspaceSnapshot = {
   skills: Array<SkillSummary>
 }
 
+/** Default TTL for retaining a loaded workspace snapshot across turns. */
+export const DEFAULT_HOSTED_SNAPSHOT_TTL_MS = 60_000
+
+export type HostedModeContext = {
+  mode: ChatMode
+  planState?: PlanModeState
+  allowedTools?: ReadonlyArray<string>
+}
+
+export type HostedWorkspaceContextOptions = {
+  snapshotTtlMs?: number
+  now?: () => number
+  modeContext?: HostedModeContext
+}
+
 export type HostedWorkspaceContext = {
   extension: Extension
-  /** Start a turn: remember the prompt for memory scoring, drop the cache. */
-  beginTurn: (prompt: string) => void
+  /** Start a turn: update prompt and mode context while retaining a valid snapshot. */
+  beginTurn: (prompt: string, modeContext?: HostedModeContext) => void
+  /** Swap the backing workspace reader (e.g. fresh Daytona port on the next turn). */
+  setReader: (
+    nextReader: HostedWorkspaceReader,
+    options?: { invalidate?: boolean }
+  ) => void
+  /** Explicitly drop the cached workspace snapshot. */
+  invalidate: () => void
   /** Drop the cache when a tool changed a file the sections render. */
   noteWrite: (path: string) => void
   /** Refresh after shell commands, except simple read-only inspections. */
@@ -85,15 +111,43 @@ export type HostedWorkspaceContext = {
 
 /**
  * Bundled hosted extension: renders the user's workspace policy, prompt-aware
- * project memory, and a skill index from their workspace. Only Markdown is
- * read; workspace code is never evaluated.
+ * project memory, a skill index, and active mode + OpenUI instructions from
+ * their workspace. Only Markdown is read; workspace code is never evaluated.
  */
 export function createHostedWorkspaceContext(
-  reader: HostedWorkspaceReader
+  initialReader: HostedWorkspaceReader,
+  options: HostedWorkspaceContextOptions = {}
 ): HostedWorkspaceContext {
+  const snapshotTtlMs = options.snapshotTtlMs ?? DEFAULT_HOSTED_SNAPSHOT_TTL_MS
+  const now = options.now ?? Date.now
+  let reader = initialReader
   let prompt = ""
+  let modeContext: HostedModeContext = options.modeContext ?? { mode: "agent" }
   let snapshot: Promise<WorkspaceSnapshot> | undefined
-  const load = () => (snapshot ??= loadWorkspaceSnapshot(reader))
+  let snapshotLoadedAt = 0
+
+  const invalidate = () => {
+    snapshot = undefined
+    snapshotLoadedAt = 0
+  }
+
+  const load = () => {
+    const currentTime = now()
+    if (
+      snapshot === undefined ||
+      currentTime - snapshotLoadedAt >= snapshotTtlMs
+    ) {
+      snapshotLoadedAt = currentTime
+      const pending = loadWorkspaceSnapshot(reader).catch((error: unknown) => {
+        if (snapshot === pending) {
+          invalidate()
+        }
+        throw error
+      })
+      snapshot = pending
+    }
+    return snapshot
+  }
 
   const extension = defineExtension({
     name: HOSTED_WORKSPACE_CONTEXT_EXTENSION,
@@ -109,17 +163,25 @@ export function createHostedWorkspaceContext(
       section("workspace-skills", async () =>
         renderSkillsSection((await load()).skills)
       ),
+      section("mode-context", () => renderModeContextSection(modeContext)),
     ],
   })
 
   return {
     extension,
-    beginTurn(nextPrompt) {
+    beginTurn(nextPrompt, nextModeContext) {
       prompt = nextPrompt
-      snapshot = undefined
+      if (nextModeContext) {
+        modeContext = nextModeContext
+      }
     },
+    setReader(nextReader, readerOptions) {
+      reader = nextReader
+      if (readerOptions?.invalidate) invalidate()
+    },
+    invalidate,
     noteWrite(path) {
-      if (affectsWorkspaceContext(path)) snapshot = undefined
+      if (affectsWorkspaceContext(path)) invalidate()
     },
     noteShell(command) {
       // Only skip plain inspection commands. Shell operators, substitutions,
@@ -132,9 +194,21 @@ export function createHostedWorkspaceContext(
       ) {
         return
       }
-      snapshot = undefined
+      invalidate()
     },
   }
+}
+
+function renderModeContextSection(
+  modeContext: HostedModeContext
+): string | undefined {
+  const effectivePlanState =
+    modeContext.planState ??
+    applyPlanModeSelection(createEmptyPlanState(), modeContext.mode)
+  return buildModeContextMessage(effectivePlanState, modeContext.mode, {
+    hosted: true,
+    allowedTools: modeContext.allowedTools,
+  })?.content
 }
 
 export function affectsWorkspaceContext(path: string): boolean {

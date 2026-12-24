@@ -16,6 +16,8 @@ import { hostedSandboxWorkspaceFS } from "@/lib/pi/durable/hosted-sandbox"
 import { readStoredHostedSandboxId } from "@/lib/pi/durable/hosted-sandbox-record"
 import { resolveDaytonaRuntimeApiKey } from "@/lib/pi/runtime/user-provider-secrets"
 
+import { bindWorkspaceFSBootstrapKey } from "./server"
+
 import type { AppRuntimeContext } from "@/lib/app-runtime"
 
 export async function resolveWorkspaceContext(
@@ -54,7 +56,10 @@ export async function resolveWorkspaceContext(
     const storedSandboxId = await readStoredHostedSandboxId(userId)
     const lookup = await lookupHostedSandbox(userId, { storedSandboxId })
     if (lookup.kind === "started") {
-      context.workspaceFS = hostedSandboxWorkspaceFS(lookup.sandbox)
+      context.workspaceFS = bindWorkspaceFSBootstrapKey(
+        hostedSandboxWorkspaceFS(lookup.sandbox),
+        `hosted-sandbox:${userId}:${lookup.sandboxId}:${SANDBOX_WORKSPACE_ROOT}`
+      )
       context.workspaceRoot = SANDBOX_WORKSPACE_ROOT
       return context
     }
@@ -65,7 +70,10 @@ export async function resolveWorkspaceContext(
 
     const durableFS = durableWorkspaceFSForUser(userId)
     if (!durableFS) throw new DaytonaCredentialRequiredError()
-    context.workspaceFS = durableFS
+    context.workspaceFS = bindWorkspaceFSBootstrapKey(
+      durableFS,
+      `hosted-durable:${userId}:${DURABLE_WORKSPACE_ROOT}`
+    )
     context.workspaceRoot = DURABLE_WORKSPACE_ROOT
     return context
   }
@@ -84,7 +92,10 @@ export async function resolveWorkspaceContext(
     surface: "workspace",
   })
 
-  context.workspaceFS = sandboxContext.workspaceFS
+  context.workspaceFS = bindWorkspaceFSBootstrapKey(
+    sandboxContext.workspaceFS,
+    `local-daytona:${userId}:${sandboxContext.workspaceRoot}`
+  )
   context.workspaceRoot = sandboxContext.workspaceRoot
   return context
 }

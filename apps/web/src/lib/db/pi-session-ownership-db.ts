@@ -10,7 +10,11 @@ import {
 import { logger } from "../logger"
 import { isDeployedChatRuntimeSurface } from "../pi/runtime/deployed-chat-runtime"
 import { resolveHostedUserSessionDir } from "../pi/session-paths"
-import { requestScoped } from "../runtime/request-scope"
+import {
+  isInRequestScope,
+  onRequestScopeCleanup,
+  requestScoped,
+} from "../runtime/request-scope"
 
 import { resolveChatDatabaseUrl } from "./chat-database-url"
 import {
@@ -33,9 +37,34 @@ export type PostgresQueryClient = {
 
 let sharedPool: InstanceType<typeof Pool> | undefined
 let chatRuntimeRoleCheck: Promise<void> | undefined
+let verifiedRoleConnectionString: string | undefined
+
+const REQUEST_ROLE_CHECK_KEY = Symbol("fleet-pi.chat-runtime-role-check")
 
 export function resetChatRuntimeRoleCheckForTests() {
   chatRuntimeRoleCheck = undefined
+  verifiedRoleConnectionString = undefined
+}
+
+async function runChatRuntimeRoleCheck(
+  pool: Pick<InstanceType<typeof Pool>, "query">,
+  connectionString: string | undefined
+): Promise<void> {
+  const result = await pool.query<{
+    rolname: string
+    rolbypassrls: boolean
+    rolsuper: boolean
+  }>(CHAT_RUNTIME_ROLE_SQL)
+  const row = result.rows[0]
+  if (chatRuntimeRoleBypassesRls(row)) {
+    const roleName = chatRuntimeRoleLabel(row)
+    throw new Error(
+      `Chat runtime role "${roleName}" bypasses row-level security. Set FLEET_PI_CHAT_DATABASE_URL to the non-owner fleet_pi_app role.`
+    )
+  }
+  if (connectionString) {
+    verifiedRoleConnectionString = connectionString
+  }
 }
 
 export async function assertChatRuntimeRole(
@@ -43,26 +72,39 @@ export async function assertChatRuntimeRole(
 ) {
   if (!shouldFailClosedOnMirrorError()) return
 
-  if (!chatRuntimeRoleCheck) {
-    chatRuntimeRoleCheck = pool
-      .query<{
-        rolname: string
-        rolbypassrls: boolean
-        rolsuper: boolean
-      }>(CHAT_RUNTIME_ROLE_SQL)
-      .then((result) => {
-        const row = result.rows[0]
-        if (chatRuntimeRoleBypassesRls(row)) {
-          const roleName = chatRuntimeRoleLabel(row)
-          throw new Error(
-            `Chat runtime role "${roleName}" bypasses row-level security. Set FLEET_PI_CHAT_DATABASE_URL to the non-owner fleet_pi_app role.`
-          )
+  const connectionString = resolveChatDatabaseUrl()
+  if (connectionString && verifiedRoleConnectionString === connectionString) {
+    return
+  }
+
+  // On Cloudflare Workers (inside a request scope), never share an in-flight
+  // I/O promise across requests; scope pending checks to the active request
+  // and retain only the verified connection-string marker across requests.
+  if (isInRequestScope()) {
+    const holder = requestScoped<{ promise?: Promise<void> }>(
+      REQUEST_ROLE_CHECK_KEY,
+      () => ({})
+    )
+    if (holder) {
+      holder.promise ??= runChatRuntimeRoleCheck(pool, connectionString).catch(
+        (error: unknown) => {
+          holder.promise = undefined
+          throw error
         }
-      })
-      .catch((error: unknown) => {
-        chatRuntimeRoleCheck = undefined
-        throw error
-      })
+      )
+      await holder.promise
+      return
+    }
+  }
+
+  if (!chatRuntimeRoleCheck) {
+    chatRuntimeRoleCheck = runChatRuntimeRoleCheck(
+      pool,
+      connectionString
+    ).catch((error: unknown) => {
+      chatRuntimeRoleCheck = undefined
+      throw error
+    })
   }
 
   await chatRuntimeRoleCheck
@@ -87,10 +129,12 @@ export function getChatPostgresPool(): InstanceType<typeof Pool> | undefined {
   const connectionString = resolveChatDatabaseUrl()
   if (!connectionString) return undefined
   // Cloudflare Workers: I/O objects cannot cross requests, so use one pool
-  // per request (request-scope.ts). Undefined outside a Worker request.
-  const requestPool = requestScoped(REQUEST_POOL_KEY, () =>
-    createChatPostgresPool(connectionString)
-  )
+  // per request (request-scope.ts) and end it via waitUntil on completion.
+  const requestPool = requestScoped(REQUEST_POOL_KEY, () => {
+    const pool = createChatPostgresPool(connectionString)
+    onRequestScopeCleanup(() => pool.end().catch(() => undefined))
+    return pool
+  })
   if (requestPool) return requestPool
   if (!sharedPool) {
     // Resident module-scope pool per Neon best practice: reuse the same pool

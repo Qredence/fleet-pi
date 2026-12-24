@@ -17,4 +17,5 @@ export {
   hydrateChatSession,
   listChatSessions,
 } from "./server-sessions"
-export { encodeEvent, getErrorMessage } from "./chat-runtime/stream"
+export { encodeEvent } from "./chat-runtime/stream"
+export { getErrorMessage } from "./error-message"

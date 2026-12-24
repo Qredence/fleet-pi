@@ -16,19 +16,17 @@ import { registerOpenAiChatCompletionsProvider } from "../openai-chat-completion
 
 import { TEST_NEON_AI_GATEWAY_BASE_URL } from "./gateway-test-fixtures"
 
-const { listOccInstancesMock, loadOccInstanceApiKeyMock } = vi.hoisted(() => ({
-  listOccInstancesMock: vi.fn(),
-  loadOccInstanceApiKeyMock: vi.fn(),
+const { listOccInstancesWithApiKeyMock } = vi.hoisted(() => ({
+  listOccInstancesWithApiKeyMock: vi.fn(),
 }))
 
 vi.mock("@/lib/db/occ-instances", () => ({
-  listOccInstances: listOccInstancesMock,
-  loadOccInstanceApiKey: loadOccInstanceApiKeyMock,
+  listOccInstancesWithApiKey: listOccInstancesWithApiKeyMock,
 }))
 
 // These tests simulate a DB-backed account, so keep the local file store off.
 vi.mock("@/lib/db/local-provider-instances", () => ({
-  listLocalProviderInstances: vi.fn(() => []),
+  listLocalProviderInstancesWithApiKey: vi.fn(() => []),
   useLocalProviderStore: vi.fn(() => false),
 }))
 
@@ -65,24 +63,23 @@ describe("registerOpenAiChatCompletionsProvider gateway compat", () => {
     expect(model?.maxTokens).toBe(25_000)
   })
 
-  it("registers each named OCC instance as its own provider + model", async () => {
-    listOccInstancesMock.mockResolvedValue([
+  it("registers each named OCC instance as its own provider + model in a single batched query", async () => {
+    listOccInstancesWithApiKeyMock.mockResolvedValue([
       {
         id: `${OCC_INSTANCE_ID_PREFIX}nebius`,
         displayName: "Nebius AI",
         baseUrl: "https://api.nebius.com/v1",
         modelId: "deepseek-v3",
+        apiKey: `key-for-${OCC_INSTANCE_ID_PREFIX}nebius`,
       },
       {
         id: `${OCC_INSTANCE_ID_PREFIX}zen`,
         displayName: "OpenCode Zen",
         baseUrl: "https://opencode.ai/zen/v1",
         modelId: "kimi-k2.6",
+        apiKey: `key-for-${OCC_INSTANCE_ID_PREFIX}zen`,
       },
     ])
-    loadOccInstanceApiKeyMock.mockImplementation(
-      async (_userId: string, id: string) => `key-for-${id}`
-    )
 
     const services = await createAgentSessionServices({
       cwd: process.cwd(),
@@ -90,6 +87,7 @@ describe("registerOpenAiChatCompletionsProvider gateway compat", () => {
     })
     await registerCustomProviders(services, "user-1")
 
+    expect(listOccInstancesWithApiKeyMock).toHaveBeenCalledTimes(1)
     for (const id of [
       `${OCC_INSTANCE_ID_PREFIX}nebius`,
       `${OCC_INSTANCE_ID_PREFIX}zen`,
@@ -105,15 +103,15 @@ describe("registerOpenAiChatCompletionsProvider gateway compat", () => {
   })
 
   it("applies the gateway 25k cap to an instance whose host is a Neon AI Gateway host", async () => {
-    listOccInstancesMock.mockResolvedValue([
+    listOccInstancesWithApiKeyMock.mockResolvedValue([
       {
         id: `${OCC_INSTANCE_ID_PREFIX}gw`,
         displayName: "Team Gateway",
         baseUrl: "https://br-foo-api.ai.c-3.us-east-2.aws.neon.tech/v1",
         modelId: "qwen35-122b-a10b",
+        apiKey: "gw-key",
       },
     ])
-    loadOccInstanceApiKeyMock.mockResolvedValue("gw-key")
 
     const services = await createAgentSessionServices({
       cwd: process.cwd(),
@@ -131,7 +129,7 @@ describe("registerOpenAiChatCompletionsProvider gateway compat", () => {
   })
 
   it("applies the gateway 25k cap to an openai-responses custom provider on a gateway host", async () => {
-    listOccInstancesMock.mockResolvedValue([
+    listOccInstancesWithApiKeyMock.mockResolvedValue([
       {
         id: `${CUSTOM_PROVIDER_ID_PREFIX}responses-gw`,
         displayName: "Responses Gateway",
@@ -139,9 +137,9 @@ describe("registerOpenAiChatCompletionsProvider gateway compat", () => {
         modelId: "gpt-5",
         api: "openai-responses",
         modelIds: ["gpt-5"],
+        apiKey: "gw-key",
       },
     ])
-    loadOccInstanceApiKeyMock.mockResolvedValue("gw-key")
 
     const services = await createAgentSessionServices({
       cwd: process.cwd(),
@@ -159,15 +157,15 @@ describe("registerOpenAiChatCompletionsProvider gateway compat", () => {
   })
 
   it("deduplicates skip diagnostics across repeated registerCustomProviders calls", async () => {
-    listOccInstancesMock.mockResolvedValue([
+    listOccInstancesWithApiKeyMock.mockResolvedValue([
       {
         id: `${OCC_INSTANCE_ID_PREFIX}broken-key`,
         displayName: "Broken Key",
         baseUrl: "https://opencode.ai/zen/v1",
         modelId: "kimi-k2.6",
+        apiKey: "",
       },
     ])
-    loadOccInstanceApiKeyMock.mockResolvedValue(undefined)
 
     const services = await createAgentSessionServices({
       cwd: process.cwd(),
@@ -185,7 +183,7 @@ describe("registerOpenAiChatCompletionsProvider gateway compat", () => {
   })
 
   it("registers a general custom provider with an Anthropic-compatible API family", async () => {
-    listOccInstancesMock.mockResolvedValue([
+    listOccInstancesWithApiKeyMock.mockResolvedValue([
       {
         id: `${CUSTOM_PROVIDER_ID_PREFIX}claude-proxy`,
         displayName: "Claude Proxy",
@@ -193,9 +191,9 @@ describe("registerOpenAiChatCompletionsProvider gateway compat", () => {
         modelId: "claude-sonnet-4",
         api: "anthropic-messages",
         modelIds: ["claude-sonnet-4"],
+        apiKey: "claude-key",
       },
     ])
-    loadOccInstanceApiKeyMock.mockResolvedValue("claude-key")
 
     const services = await createAgentSessionServices({
       cwd: process.cwd(),
@@ -213,7 +211,7 @@ describe("registerOpenAiChatCompletionsProvider gateway compat", () => {
   })
 
   it("maps the google-genai protocol family to Pi's google-generative-ai", async () => {
-    listOccInstancesMock.mockResolvedValue([
+    listOccInstancesWithApiKeyMock.mockResolvedValue([
       {
         id: `${CUSTOM_PROVIDER_ID_PREFIX}gemini-proxy`,
         displayName: "Gemini Proxy",
@@ -221,9 +219,9 @@ describe("registerOpenAiChatCompletionsProvider gateway compat", () => {
         modelId: "gemini-2.0-flash",
         api: "google-genai",
         modelIds: ["gemini-2.0-flash"],
+        apiKey: "gemini-key",
       },
     ])
-    loadOccInstanceApiKeyMock.mockResolvedValue("gemini-key")
 
     const services = await createAgentSessionServices({
       cwd: process.cwd(),
@@ -240,24 +238,22 @@ describe("registerOpenAiChatCompletionsProvider gateway compat", () => {
   })
 
   it("emits a diagnostic for instances that cannot be registered", async () => {
-    listOccInstancesMock.mockResolvedValue([
+    listOccInstancesWithApiKeyMock.mockResolvedValue([
       {
         id: `${OCC_INSTANCE_ID_PREFIX}broken-key`,
         displayName: "Broken Key",
         baseUrl: "https://opencode.ai/zen/v1",
         modelId: "kimi-k2.6",
+        apiKey: "",
       },
       {
         id: `${OCC_INSTANCE_ID_PREFIX}bad-url`,
         displayName: "Bad URL",
         baseUrl: "not-a-url",
         modelId: "kimi-k2.6",
+        apiKey: "valid-key",
       },
     ])
-    loadOccInstanceApiKeyMock.mockImplementation(
-      async (_userId: string, id: string) =>
-        id.endsWith("broken-key") ? undefined : "valid-key"
-    )
 
     const services = await createAgentSessionServices({
       cwd: process.cwd(),
@@ -283,7 +279,7 @@ describe("registerOpenAiChatCompletionsProvider gateway compat", () => {
 
   it("drops stale named instances not in the user's current set", async () => {
     const staleId = `${OCC_INSTANCE_ID_PREFIX}stale`
-    listOccInstancesMock.mockResolvedValue([])
+    listOccInstancesWithApiKeyMock.mockResolvedValue([])
 
     const services = await createAgentSessionServices({
       cwd: process.cwd(),
@@ -291,20 +287,20 @@ describe("registerOpenAiChatCompletionsProvider gateway compat", () => {
     })
     const unregisterSpy = vi.spyOn(services.modelRuntime, "unregisterProvider")
     // Register the stale instance first via a prior pass.
-    listOccInstancesMock.mockResolvedValue([
+    listOccInstancesWithApiKeyMock.mockResolvedValue([
       {
         id: staleId,
         displayName: "Stale",
         baseUrl: "https://opencode.ai/zen/v1",
         modelId: "kimi-k2.6",
+        apiKey: "stale-key",
       },
     ])
-    loadOccInstanceApiKeyMock.mockResolvedValue("stale-key")
     await registerCustomProviders(services, "user-1")
     expect(services.modelRuntime.getModel(staleId, "kimi-k2.6")).toBeDefined()
 
     // Now the user removed it.
-    listOccInstancesMock.mockResolvedValue([])
+    listOccInstancesWithApiKeyMock.mockResolvedValue([])
     await registerCustomProviders(services, "user-1")
 
     expect(services.modelRuntime.getModel(staleId, "kimi-k2.6")).toBeUndefined()
