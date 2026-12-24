@@ -21,8 +21,10 @@ type UseChatWorkspaceHeaderOptions = {
   activeSessionLabel: string
   sessions: Array<ChatSessionInfo>
   forkDisabled?: boolean
+  onDeleteSession?: (session: ChatSessionInfo) => void
   onForkSession?: () => void
   onNewSession: () => void
+  onOpenAccount?: () => void
   onResumeSession: (metadata: ChatSessionMetadata) => void
   onOpenSettings: () => void
   usage?: ChatUsageSnapshot
@@ -34,8 +36,10 @@ export function useChatWorkspaceHeader({
   activeSessionLabel,
   sessions,
   forkDisabled,
+  onDeleteSession,
   onForkSession,
   onNewSession,
+  onOpenAccount,
   onResumeSession,
   onOpenSettings,
   usage,
@@ -55,6 +59,7 @@ export function useChatWorkspaceHeader({
           void navigate({ to: "/" })
         }}
         onSignIn={() => void navigate({ to: "/login" })}
+        onOpenAccount={onOpenAccount}
         onOpenSettings={onOpenSettings}
       />
     ),
@@ -65,6 +70,7 @@ export function useChatWorkspaceHeader({
           activeSessionLabel={activeSessionLabel}
           forkDisabled={forkDisabled}
           sessions={sessions}
+          onDeleteSession={onDeleteSession}
           onForkSession={onForkSession}
           onNewSession={onNewSession}
           onResumeSession={onResumeSession}

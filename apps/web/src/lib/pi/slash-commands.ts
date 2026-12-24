@@ -48,14 +48,22 @@ export const WEB_BUILTIN_SLASH_COMMANDS: Array<ChatSlashCommandInfo> = [
   },
 ]
 
-export type SettingsSlashTab =
-  | "appearance"
-  | "sandbox"
-  | "providers"
-  | "llm-models"
-  | "skills"
-  | "agent-loop"
-  | "pi-harness"
+export const SETTINGS_SLASH_TABS = [
+  "appearance",
+  "sandbox",
+  "providers",
+  "llm-models",
+  "skills",
+  "agent-loop",
+  "pi-harness",
+  "account",
+] as const
+
+export type SettingsSlashTab = (typeof SETTINGS_SLASH_TABS)[number]
+
+export function isSettingsSlashTab(value: string): value is SettingsSlashTab {
+  return (SETTINGS_SLASH_TABS as ReadonlyArray<string>).includes(value)
+}
 
 export type LocalSlashAction =
   | { type: "open-model-picker"; modelKey?: string }

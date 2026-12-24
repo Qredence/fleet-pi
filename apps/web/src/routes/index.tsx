@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query"
 import { createFileRoute } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import {
@@ -12,6 +13,7 @@ import {
 import { identifyAnalyticsUser } from "@/lib/analytics/posthog"
 import { useOptionalUser } from "@/lib/auth/use-auth"
 import { isCloudflareDeployment } from "@/lib/deployment/environment"
+import { chatClient } from "@/lib/pi/chat-client"
 import { ChatPanel } from "@/lib/pi/chat-panel"
 import {
   useChatCommands,
@@ -28,8 +30,9 @@ import {
 } from "@/lib/pi/chat-queries"
 import { isDurableSessionId } from "@/lib/pi/durable/durable-session"
 import { assistantMessageHasPendingQuestion } from "@/lib/pi/question-pending"
-import { buildSlashCommands } from "@/lib/pi/slash-commands"
+import { buildSlashCommands, isSettingsSlashTab } from "@/lib/pi/slash-commands"
 import { useChatShellState } from "@/lib/pi/use-chat-shell-state"
+import { clearBrowserChatSessions } from "@/lib/pi/use-chat-storage"
 import {
   useActiveSessionLabel,
   useChatSuggestions,
@@ -100,6 +103,188 @@ function resolveSavedModelKey(
       ? `${defaultProvider}/${defaultModel}`
       : undefined)
   )
+}
+
+function useChatShellActions({
+  answerQuestion,
+  decideToolApproval,
+  deleteArchivedSession,
+  deleteSession,
+  forkSession,
+  openSettings,
+  resumeSession,
+  sendWhenModelReady,
+  setModelPickerOpen,
+  setRightPanel,
+  startNewSession,
+}: {
+  answerQuestion: (input: {
+    toolCallId?: string
+    answer: QuestionAnswer
+  }) => Promise<unknown>
+  decideToolApproval: (decision: {
+    callId: string
+    decision: "approve" | "reject"
+  }) => Promise<unknown>
+  deleteArchivedSession: (id: string) => Promise<unknown>
+  deleteSession: (session: ChatSessionInfo) => Promise<unknown>
+  forkSession: () => Promise<unknown>
+  openSettings: (tab?: SettingsSlashTab) => void
+  resumeSession: (metadata: ChatSessionMetadata) => Promise<unknown>
+  sendWhenModelReady: (input: { text: string }) => unknown
+  setModelPickerOpen: (open: boolean) => void
+  setRightPanel: (panel: null) => void
+  startNewSession: (options?: { silent?: boolean }) => Promise<unknown>
+}) {
+  const queryClient = useQueryClient()
+  const [insertPrompt, setInsertPrompt] = useState<
+    { id: number; text: string } | undefined
+  >(undefined)
+
+  const handleQuestionAnswer = useCallback(
+    ({
+      toolCallId,
+      answer,
+    }: {
+      toolCallId?: string
+      answer: QuestionAnswer
+    }) => {
+      void answerQuestion({ toolCallId, answer }).catch(() => undefined)
+    },
+    [answerQuestion]
+  )
+
+  const handleNewSession = useCallback(() => {
+    void startNewSession()
+  }, [startNewSession])
+
+  const handleResumeSession = useCallback(
+    (metadata: ChatSessionMetadata) => {
+      void resumeSession(metadata)
+    },
+    [resumeSession]
+  )
+
+  const handleResumeSessionInfo = useCallback(
+    (session: ChatSessionInfo) => {
+      void resumeSession({
+        sessionFile: session.path,
+        sessionId: session.id,
+      })
+    },
+    [resumeSession]
+  )
+
+  const handleForkSession = useCallback(() => {
+    void forkSession()
+  }, [forkSession])
+
+  const handleDeleteSession = useCallback(
+    (session: ChatSessionInfo) => {
+      void deleteSession(session)
+    },
+    [deleteSession]
+  )
+
+  const handleDeleteArchived = useCallback(
+    (id: string) => {
+      void deleteArchivedSession(id)
+    },
+    [deleteArchivedSession]
+  )
+
+  const queuePromptInsert = useCallback((text: string) => {
+    setInsertPrompt((previous) => ({ id: (previous?.id ?? 0) + 1, text }))
+  }, [])
+
+  const handleAskAboutFile = useCallback(
+    (path: string) => {
+      queuePromptInsert(`Explain \`${path}\`: `)
+    },
+    [queuePromptInsert]
+  )
+
+  const handleInsertCommand = useCallback(
+    (command: string) => {
+      const trimmed = command.trim()
+      if (!trimmed) return
+      queuePromptInsert(`${trimmed} `)
+    },
+    [queuePromptInsert]
+  )
+
+  const handleOpenAccount = useCallback(() => {
+    openSettings("account")
+  }, [openSettings])
+
+  const handleOpenDefaultSettings = useCallback(() => {
+    openSettings()
+  }, [openSettings])
+
+  const handleOpenProvidersSettings = useCallback(() => {
+    openSettings("providers")
+  }, [openSettings])
+
+  const handleOpenModelPicker = useCallback(() => {
+    setModelPickerOpen(true)
+  }, [setModelPickerOpen])
+
+  const handleCloseRightPanel = useCallback(() => {
+    setRightPanel(null)
+  }, [setRightPanel])
+
+  const handleCommandPaletteOpenSettings = useCallback(
+    (tab?: string) => {
+      openSettings(tab && isSettingsSlashTab(tab) ? tab : undefined)
+    },
+    [openSettings]
+  )
+
+  const handleEraseAccount = useCallback(async () => {
+    const result = await chatClient.eraseAccount()
+    if (result.ok) {
+      clearBrowserChatSessions()
+      void startNewSession({ silent: true })
+      void queryClient.invalidateQueries()
+    }
+    return result
+  }, [queryClient, startNewSession])
+
+  const handleSend = useCallback(
+    (text: string) => {
+      void sendWhenModelReady({ text })
+    },
+    [sendWhenModelReady]
+  )
+
+  const handleToolApproval = useCallback(
+    (decision: { callId: string; decision: "approve" | "reject" }) => {
+      void decideToolApproval(decision).catch(() => undefined)
+    },
+    [decideToolApproval]
+  )
+
+  return {
+    handleAskAboutFile,
+    handleCloseRightPanel,
+    handleCommandPaletteOpenSettings,
+    handleDeleteArchived,
+    handleDeleteSession,
+    handleEraseAccount,
+    handleForkSession,
+    handleInsertCommand,
+    handleNewSession,
+    handleOpenAccount,
+    handleOpenDefaultSettings,
+    handleOpenModelPicker,
+    handleOpenProvidersSettings,
+    handleQuestionAnswer,
+    handleResumeSession,
+    handleResumeSessionInfo,
+    handleSend,
+    handleToolApproval,
+    insertPrompt,
+  }
 }
 
 function ChatWorkspaceShell() {
@@ -198,6 +383,7 @@ function ChatWorkspaceShell() {
     activityLabel,
     answerQuestion,
     deleteArchivedSession,
+    deleteSession,
     error,
     messages,
     planLabel,
@@ -238,19 +424,53 @@ function ChatWorkspaceShell() {
     workspaceTree,
   })
 
+  const openSettings = useCallback((tab?: SettingsSlashTab) => {
+    setHasOpenedSettings(true)
+    setSettingsInitialTab(tab)
+    setSettingsDialogOpen(true)
+  }, [])
+
+  const handleSettingsOpenChange = useCallback((open: boolean) => {
+    if (open) setHasOpenedSettings(true)
+    setSettingsDialogOpen(open)
+    if (!open) setSettingsInitialTab(undefined)
+  }, [])
+
+  const {
+    handleAskAboutFile,
+    handleCloseRightPanel,
+    handleCommandPaletteOpenSettings,
+    handleDeleteArchived,
+    handleDeleteSession,
+    handleEraseAccount,
+    handleForkSession,
+    handleInsertCommand,
+    handleNewSession,
+    handleOpenAccount,
+    handleOpenDefaultSettings,
+    handleOpenModelPicker,
+    handleOpenProvidersSettings,
+    handleQuestionAnswer,
+    handleResumeSession,
+    handleResumeSessionInfo,
+    handleSend,
+    handleToolApproval,
+    insertPrompt,
+  } = useChatShellActions({
+    answerQuestion,
+    decideToolApproval,
+    deleteArchivedSession,
+    deleteSession,
+    forkSession,
+    openSettings,
+    resumeSession,
+    sendWhenModelReady,
+    setModelPickerOpen,
+    setRightPanel,
+    startNewSession,
+  })
+
   const infoDescription = queueLabel(queue) ?? activityLabel ?? planLabel
-  const handleQuestionAnswer = useCallback(
-    ({
-      toolCallId,
-      answer,
-    }: {
-      toolCallId?: string
-      answer: QuestionAnswer
-    }) => {
-      void answerQuestion({ toolCallId, answer }).catch(() => undefined)
-    },
-    [answerQuestion]
-  )
   const pendingQuestionBar = usePendingQuestionBar({
     messages,
     answerQuestion: handleQuestionAnswer,
@@ -287,64 +507,6 @@ function ChatWorkspaceShell() {
     [commandsData, resources, settingsData]
   )
 
-  const openSettings = useCallback((tab?: SettingsSlashTab) => {
-    setHasOpenedSettings(true)
-    setSettingsInitialTab(tab)
-    setSettingsDialogOpen(true)
-  }, [])
-
-  const handleSettingsOpenChange = useCallback((open: boolean) => {
-    if (open) setHasOpenedSettings(true)
-    setSettingsDialogOpen(open)
-    if (!open) setSettingsInitialTab(undefined)
-  }, [])
-
-  const handleNewSession = useCallback(() => {
-    void startNewSession()
-  }, [startNewSession])
-
-  const handleResumeSession = useCallback(
-    (metadata: ChatSessionMetadata) => {
-      void resumeSession(metadata)
-    },
-    [resumeSession]
-  )
-
-  const handleResumeSessionInfo = useCallback(
-    (session: ChatSessionInfo) => {
-      void resumeSession({
-        sessionFile: session.path,
-        sessionId: session.id,
-      })
-    },
-    [resumeSession]
-  )
-
-  const handleForkSession = useCallback(() => {
-    void forkSession()
-  }, [forkSession])
-
-  const handleDeleteArchived = useCallback(
-    (id: string) => {
-      void deleteArchivedSession(id)
-    },
-    [deleteArchivedSession]
-  )
-
-  const handleSend = useCallback(
-    (text: string) => {
-      void sendWhenModelReady({ text })
-    },
-    [sendWhenModelReady]
-  )
-
-  const handleToolApproval = useCallback(
-    (decision: { callId: string; decision: "approve" | "reject" }) => {
-      void decideToolApproval(decision).catch(() => undefined)
-    },
-    [decideToolApproval]
-  )
-
   const { handleLocalSlashSubmit, handleSlashCommandSelect } =
     useLocalSlashActions({
       models,
@@ -371,6 +533,7 @@ function ChatWorkspaceShell() {
 
   const { chatPanelData, settingsActions, workspaceTreeContext } =
     useRightPanelContextValue({
+      accountUser: user,
       activityLabel,
       handleThemePreferenceChange,
       isLoadingProviders,
@@ -380,7 +543,11 @@ function ChatWorkspaceShell() {
       modelKey,
       models,
       modelCatalog,
+      onAskAboutFile: handleAskAboutFile,
       onDiscoverModels,
+      onEraseAccount: user ? handleEraseAccount : undefined,
+      onInsertCommand: handleInsertCommand,
+      onOpenResourcePath: openWorkspacePath,
       onRemoveProvider,
       onUpdateProvider,
       openWorkspacePath,
@@ -407,6 +574,7 @@ function ChatWorkspaceShell() {
       workspaceTree,
     })
 
+  const steeringMode = settingsData?.effective.steeringMode
   const inputBar = useMemo(
     () => ({
       mode,
@@ -414,10 +582,13 @@ function ChatWorkspaceShell() {
       modelKey,
       models,
       infoDescription,
+      insertPrompt,
       slashCommands,
+      steeringMode,
       questionBar: pendingQuestionBar,
       onModeChange: handleModeChange,
       onModelChange: setModelKey,
+      onOpenProvidersSettings: handleOpenProvidersSettings,
       onSlashCommandSelect: handleSlashCommandSelect,
       onLocalSlashSubmit: handleLocalSlashSubmit,
       modelPickerOpen,
@@ -426,8 +597,10 @@ function ChatWorkspaceShell() {
     [
       handleLocalSlashSubmit,
       handleModeChange,
+      handleOpenProvidersSettings,
       handleSlashCommandSelect,
       infoDescription,
+      insertPrompt,
       mode,
       modelKey,
       modelPickerOpen,
@@ -435,15 +608,14 @@ function ChatWorkspaceShell() {
       pendingQuestionBar,
       setModelKey,
       slashCommands,
+      steeringMode,
     ]
   )
 
   const contextWindow = models.find(
     (model) => model.id === modelKey
   )?.contextWindow
-  const handleOpenDefaultSettings = useCallback(() => {
-    openSettings()
-  }, [openSettings])
+  const canForkActiveSession = isDurableSessionId(sessionMetadata.sessionId)
   const header = useChatWorkspaceHeader({
     activeSessionId: sessionMetadata.sessionId,
     activeSessionLabel,
@@ -451,10 +623,10 @@ function ChatWorkspaceShell() {
     usage,
     contextWindow,
     forkDisabled: forking || status === "streaming" || status === "submitted",
-    onForkSession: isDurableSessionId(sessionMetadata.sessionId)
-      ? handleForkSession
-      : undefined,
+    onDeleteSession: handleDeleteSession,
+    onForkSession: canForkActiveSession ? handleForkSession : undefined,
     onNewSession: handleNewSession,
+    onOpenAccount: handleOpenAccount,
     onResumeSession: handleResumeSession,
     onOpenSettings: handleOpenDefaultSettings,
   })
@@ -473,6 +645,11 @@ function ChatWorkspaceShell() {
             onResumeSession={handleResumeSessionInfo}
             onSetRightPanel={setRightPanel}
             onThemeChange={handleThemePreferenceChange}
+            onOpenSettings={handleCommandPaletteOpenSettings}
+            onOpenModelPicker={handleOpenModelPicker}
+            onForkSession={canForkActiveSession ? handleForkSession : undefined}
+            onCloseRightPanel={handleCloseRightPanel}
+            hasOpenRightPanel={rightPanel !== null}
             sessions={sessions}
             isStreaming={status === "streaming"}
             themePreference={themePreference}

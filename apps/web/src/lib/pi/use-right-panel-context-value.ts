@@ -4,6 +4,7 @@ import { loadSandboxRuntimeStatus } from "./sandbox-runtime-status"
 
 import type {
   ChatPanelDataContextValue,
+  SettingsAccountUser,
   SettingsActionsContextValue,
   WorkspaceTreeContextValue,
 } from "@workspace/hax-design/components/fleet-pi/layout/right-panel-context"
@@ -29,6 +30,7 @@ import type {
 import type { ChatStatus } from "@workspace/pi-protocol/chat-types"
 
 type UseRightPanelContextValueArgs = {
+  accountUser?: SettingsAccountUser | null
   activityLabel?: string
   handleThemePreferenceChange: (preference: ThemePreference) => void
   isLoadingProviders?: boolean
@@ -38,7 +40,11 @@ type UseRightPanelContextValueArgs = {
   modelKey?: string
   models: Array<ChatModelOption>
   modelCatalog?: Array<ChatModelOption>
+  onAskAboutFile?: (path: string) => void
   onDiscoverModels?: (providerId: string) => Promise<Array<ChatModelOption>>
+  onEraseAccount?: () => Promise<{ ok: boolean; message?: string }>
+  onInsertCommand?: (command: string) => void
+  onOpenResourcePath?: (path: string) => void
   onRemoveProvider?: (
     request: ChatProviderRemoveRequest
   ) => Promise<ChatProviderRemoveResponse>
@@ -78,6 +84,7 @@ type RightPanelContextSlices = {
 }
 
 export function useRightPanelContextValue({
+  accountUser,
   activityLabel,
   handleThemePreferenceChange,
   isLoadingProviders,
@@ -87,7 +94,11 @@ export function useRightPanelContextValue({
   modelKey,
   models,
   modelCatalog,
+  onAskAboutFile,
   onDiscoverModels,
+  onEraseAccount,
+  onInsertCommand,
+  onOpenResourcePath,
   onRemoveProvider,
   onUpdateProvider,
   openWorkspacePath,
@@ -118,6 +129,8 @@ export function useRightPanelContextValue({
       activityLabel,
       mode,
       models,
+      onInsertCommand,
+      onOpenResourcePath,
       planLabel,
       queue,
       refreshResources,
@@ -133,6 +146,8 @@ export function useRightPanelContextValue({
       activityLabel,
       mode,
       models,
+      onInsertCommand,
+      onOpenResourcePath,
       planLabel,
       queue,
       refreshResources,
@@ -149,6 +164,7 @@ export function useRightPanelContextValue({
   const workspaceTreeContext = useMemo<WorkspaceTreeContextValue>(
     () => ({
       loadWorkspaceFile,
+      onAskAboutFile,
       openWorkspacePath,
       refreshWorkspace,
       selectedWorkspacePath,
@@ -159,6 +175,7 @@ export function useRightPanelContextValue({
     }),
     [
       loadWorkspaceFile,
+      onAskAboutFile,
       openWorkspacePath,
       refreshWorkspace,
       selectedWorkspacePath,
@@ -173,11 +190,13 @@ export function useRightPanelContextValue({
 
   const settingsActions = useMemo<SettingsActionsContextValue>(
     () => ({
+      accountUser,
       isLoadingProviders,
       isUpdatingProvider,
       loadSandboxStatus,
       modelCatalog,
       onDiscoverModels,
+      onEraseAccount,
       onRemoveProvider,
       onThemePreferenceChange: handleThemePreferenceChange,
       onUpdateProvider,
@@ -189,12 +208,14 @@ export function useRightPanelContextValue({
       themePreference,
     }),
     [
+      accountUser,
       handleThemePreferenceChange,
       isLoadingProviders,
       isUpdatingProvider,
       loadSandboxStatus,
       modelCatalog,
       onDiscoverModels,
+      onEraseAccount,
       onRemoveProvider,
       onUpdateProvider,
       providers,

@@ -95,11 +95,17 @@ describe("ChatStreamEventSchema discriminated union", () => {
 })
 
 describe("z-browser openapi shim", () => {
-  it("provides a no-op .openapi() method that returns the schema itself", () => {
+  it("provides an enumerable no-op .openapi() method compatible with Zod v4", () => {
     class MockZodType {}
     const fakeZod = { ZodType: MockZodType } as unknown as typeof z
 
     extendBrowserZod(fakeZod)
+
+    const descriptor = Object.getOwnPropertyDescriptor(
+      MockZodType.prototype,
+      "openapi"
+    )
+    expect(descriptor?.enumerable).toBe(true)
 
     const instance = new MockZodType() as unknown as {
       openapi: (meta: unknown) => unknown
