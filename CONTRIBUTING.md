@@ -14,6 +14,7 @@ Thanks for helping improve Fleet Pi.
 ```zsh
 # from repo root
 pnpm install
+# Optional: copy .env.example .env if you prefer env vars over Settings → Providers
 cp .env.example .env
 pnpm dev
 ```
@@ -27,6 +28,7 @@ Run the smallest relevant validation lane for your change:
 ```zsh
 # from repo root
 pnpm lint
+pnpm format:check
 pnpm typecheck
 pnpm --filter web test
 pnpm validate-agents-md

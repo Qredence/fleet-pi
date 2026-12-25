@@ -4,7 +4,7 @@ This runbook describes Fleet Pi's Daytona sandbox integration: per-user isolated
 
 ## Architecture
 
-Fleet Pi provisions one Daytona sandbox per authenticated user, using **that user's** Daytona API key (Settings → Providers → Daytona / `pi_user_providers`). The agent runs on the host; tools run in the sandbox via the Fleet adapter extension (`.pi/extensions/daytona-sandbox`), aligned with `@daytona/pi` ops patterns.
+Fleet Pi provisions one Daytona sandbox per authenticated user, using **that user's** Daytona API key (Settings → Sandbox / `pi_user_providers`). The agent runs on the host; tools run in the sandbox via the Fleet adapter extension (`.pi/extensions/daytona-sandbox`), aligned with `@daytona/pi` ops patterns.
 
 ```
 Authenticated user → POST /api/chat (with session cookie)

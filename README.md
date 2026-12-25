@@ -2,150 +2,147 @@
 
 # Fleet Pi
 
-<img width="3522" height="1138" alt="image" src="https://github.com/user-attachments/assets/70eeb0bd-4440-4e83-ae96-c3f9925bb181" />
-
-</div>
-
-<div align="center">
+<img width="3522" height="1138" alt="Fleet Pi workspace" src="https://github.com/user-attachments/assets/70eeb0bd-4440-4e83-ae96-c3f9925bb181" />
 
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 [![CI](https://github.com/Qredence/fleet-pi/actions/workflows/ci.yml/badge.svg)](https://github.com/Qredence/fleet-pi/actions/workflows/ci.yml)
-[![Node](https://img.shields.io/badge/node-%3E%3D22-brightgreen.svg)](https://nodejs.org/)
+[![Node](https://img.shields.io/badge/node-%3E%3D22.18-brightgreen.svg)](https://nodejs.org/)
 [![pnpm](https://img.shields.io/badge/pnpm-11.1.3-orange.svg)](https://pnpm.io/)
 
-# Fleet Pi
+**A self-improving agent workspace built on [Pi](https://pi.dev/). You bring the keys and the sandbox. The agent builds the rest.**
 
-**A self-improving agent workspace. You bring the keys and the sandbox. The agent builds the rest.**
-
-[Quick start](#quick-start) · [Why](#why-fleet-pi) · [Docs](docs/README.md) · [Changelog](CHANGELOG.md)
+[Try hosted](https://pi.qredence.ai) · [Quick start](#quick-start) · [Capabilities](#capabilities) · [Architecture](#architecture) · [Docs](docs/README.md) · [Changelog](CHANGELOG.md)
 
 </div>
 
 ---
 
-Fleet Pi is a **meta-harness** — a complete, self-hosted agent workspace built on [Pi](https://pi.dev/). It ships as a working web app with a chat UI, Agent and Plan modes, durable workspace memory, and sandboxed execution. But unlike a traditional agent tool, Fleet Pi is designed to be **self-improving**: the agent writes its own skills, registers its own prompts, evaluates its own output, and adapts to you over time.
+Fleet Pi is a self-hosted web workspace for the [Pi](https://pi.dev/) coding agent. Run it **locally** against your own repository or **hosted on Cloudflare Workers** with per-user Durable Objects and optional Daytona sandboxes.
 
-The agent is simultaneously the worker and the architect of its own environment. Two users with Fleet Pi will have completely different systems after a few sessions — because the system _became_ what they needed it to be.
-
-`agent-workspace/` is Fleet Pi's durable adaptive layer: its memory, plans, skills, evals, and artifacts stay with the project as reviewable files.
-
-## Why Fleet Pi?
-
-| Problem                                                                      | Fleet Pi's approach                                                                      |
-| ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| **SaaS lock-in** — your agent lives in their cloud, your data is proprietary | **Self-hosted, BYOK, BYO sandbox** — your keys, your compute, your Git repo              |
-| **Fixed feature set** — you're stuck on the vendor's roadmap                 | **Self-improving** — the agent creates its own skills, prompts, and tools                |
-| **No audit trail** — opaque logs you can't diff or review                    | **Git-native provenance** — every file change is reviewable, every decision is traceable |
-| **No isolation** — shared tenants, no per-user sandboxing                    | **Per-user Daytona sandboxes** with durable volumes and credential isolation             |
-| **DIY complexity** — frameworks that give you parts, not a working system    | **Ship as a working app** — clone, install, run, and the agent adapts                    |
+Unlike stateless chat wrappers, Fleet Pi keeps its adaptive state in `agent-workspace/` — durable project memory, plans, skills, prompts, evals, and artifacts stored as normal Git-reviewable files. The agent writes its own skills, installs Pi resources, and adapts to your workflow over time.
 
 ## Quick start
 
-**Prerequisites:** Node.js 22+, [pnpm](https://pnpm.io/) (via Corepack), and an LLM provider key.
+**Prerequisites:** Node.js `22.18+` (or `24.11+` / `26+`; `.nvmrc` pins `24.22.2`), [pnpm](https://pnpm.io/) `11.1.3` (via Corepack), and an LLM provider API key (or local Ollama).
 
 ```zsh
 git clone https://github.com/Qredence/fleet-pi.git
 cd fleet-pi
 corepack enable
 pnpm install
-cp .env.example .env
-# Set a provider key in Settings or .env (see docs/quickstart.md)
 pnpm dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000). Type `read package.json` to verify the agent is working.
+Open [http://localhost:3000](http://localhost:3000):
 
-**Need more detail?** See [docs/quickstart.md](docs/quickstart.md).
+1. Open **Settings → Providers** (or type `/settings`) and add a provider (Google Gemini, Anthropic, OpenAI, OpenRouter, Ollama, or any custom OpenAI/Anthropic/Google-compatible endpoint). Prefer environment variables instead? Copy `.env.example` to `.env` first.
+2. Enable and select a model in **Settings → LLM Models** (or `/model`).
+3. Send `read package.json` in chat to verify tool execution, or run `curl http://localhost:3000/api/health`.
 
-## Features
+**Other ways to run:**
 
-| Feature               | Description                                                                      |
-| --------------------- | -------------------------------------------------------------------------------- |
-| **Chat**              | Persistent Pi sessions, streaming NDJSON, resume after refresh                   |
-| **Agent mode**        | Repo-scoped read, write, edit, bash plus approved Pi extensions                  |
-| **Plan mode**         | Read-only exploration, structured plans, InputBar questions, execute/refine/stay |
-| **Harness mode**      | Evaluation-oriented tools with workspace writes and Autocontext status           |
-| **OpenUI**            | Inline generative UI blocks inside assistant messages                            |
-| **Resources browser** | Browse skills, prompts, extensions, and workspace files from the side panel      |
-| **Workspace memory**  | Durable project memory under `agent-workspace/memory/`                           |
-| **Web access**        | `web_search`, `fetch_content`, `code_search` in Agent mode                       |
-| **Subagents**         | Scout (fast recon), researcher (web research), worker (code changes)             |
-| **Extensions**        | Full TypeScript extension system; 5,300+ community Pi packages                   |
-| **Settings**          | Provider credentials, model selection, skills, appearance                        |
-| **Auth**              | Neon Managed Auth (deployed), local Better Auth fallback, or anonymous           |
-| **LLM (deployed)**    | Neon AI Gateway: `qwen35-122b-a10b` + `gpt-oss-120b` for signed-in users         |
-| **Sandbox**           | Optional Daytona sandbox for isolated execution                                  |
+- **Hosted (zero setup):** Sign in with OAuth and bring your own API key at [pi.qredence.ai](https://pi.qredence.ai).
+- **Devcontainer:** Open the repo in a devcontainer ([`.devcontainer/devcontainer.json`](.devcontainer/devcontainer.json) ships Node 24, pnpm, and port `3000` forwarding).
+- **Local Cloudflare Workers:** Run `pnpm dev:cloudflare` to develop against `workerd` with the private Code Mode worker enabled.
+- **Full setup & deployment:** See [docs/quickstart.md](docs/quickstart.md) and [docs/deployment.md](docs/deployment.md).
 
-## How it works
+## Why Fleet Pi?
 
-```
-Browser → Fleet Pi API → Pi Agent Session → agent-workspace/ (filesystem)
-                                              ↓
-                                         Daytona Sandbox (optional)
-```
+| Problem                                                         | Fleet Pi's approach                                                                                    |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| **SaaS lock-in** — proprietary cloud agent and opaque state     | **Self-hosted, BYOK, BYO sandbox** — your keys, your compute, your Git repo                            |
+| **Fixed feature set** — stuck waiting on a vendor roadmap       | **Self-improving** — the agent creates skills, prompts, and installs Pi resources                      |
+| **No audit trail** — unreviewable memory and hidden config      | **Git-native provenance** — memory, plans, and workspace changes live in diffable files                |
+| **Shared-tenant risk** — weak boundaries between users          | **Per-user isolation** — dedicated Durable Objects, RLS-protected Postgres, and BYOK Daytona sandboxes |
+| **Assembly required** — SDK parts instead of a usable workspace | **Ships as a working app** — clone, run, add a key, and start coding                                   |
 
-You send a message from the web app. Fleet Pi creates or resumes a Pi session scoped to the project root. The agent operates inside `agent-workspace/` — reading memory, writing plans, creating skills, evaluating itself. Tool calls run on the server; Plan mode blocks mutating commands. Everything the agent does is written to the workspace, reviewable in Git, and available to future sessions.
+## Capabilities
+
+| Area                      | What ships today                                                                                                                                                                                                                                                                                      |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Operating modes**       | **Agent** (repo-scoped read, write, edit, bash, extensions), **Plan** (read-only exploration, structured plans, questionnaires, execute/refine), and **Harness** (`agent-workspace/` architecture and evaluation writes)                                                                              |
+| **Permissions & safety**  | **Manual**, **Auto**, and **Full Permission** tool approval modes; workspace mutation tiers protecting `system/` and `evals/`                                                                                                                                                                         |
+| **Chat & panels**         | Persistent resumable sessions, NDJSON streaming, inline **OpenUI** generative blocks, slash commands (`/model`, `/settings`, skills, prompts), and side panels for **Workspace**, **Pi Resources**, and **Artifacts**                                                                                 |
+| **Durable runtime**       | Hosted runs execute in per-user SQLite Durable Objects via `@earendil-works/pi-durable` (`PiHarness`): turns survive disconnects with live stream reattach, request deduplication, steering/follow-up queues, conversation forks, and parked tool-approval and questionnaire signals (15 min timeout) |
+| **Durable workspace**     | `agent-workspace/` stores project memory, plans, skills, evals, artifacts, and workspace-installed Pi resources under `agent-workspace/pi/`                                                                                                                                                           |
+| **Extensibility**         | TypeScript Pi extensions, built-in web access and subagents, Streamable HTTP **MCP** servers with deferred `tool_search` (configured in **Settings → Agent loop**), and isolated **Code Mode** Worker execution with journaled, permission-gated tool calls                                           |
+| **Providers & sandboxes** | Built-in Pi providers plus custom providers (`openai-completions`, `openai-responses`, `anthropic-messages`, `google-genai`), encrypted per-user BYOK storage, and optional per-user **Daytona** sandboxes with persistent volumes                                                                    |
 
 ## Architecture
 
-| Layer             | Tech                     | Role                                                  |
-| ----------------- | ------------------------ | ----------------------------------------------------- |
-| **Web framework** | TanStack Start           | File-based routes, SSR, API routes                    |
-| **UI**            | `@workspace/hax-design`  | All components: chat, settings, workspace browser     |
-| **Protocol**      | `@workspace/pi-protocol` | Wire types, Zod schemas, model patterns               |
-| **Agent harness** | [Pi](https://pi.dev/)    | Agent loop, tools, sessions, model resolution (77k ★) |
-| **Database**      | Neon Postgres            | Session mirroring, settings persistence, auth         |
-| **Sandbox**       | Daytona                  | Per-user isolated execution environments              |
-| **Auth**          | Neon Managed Auth        | Cookie + JWT, BYOK credential encryption              |
-| **LLM**           | Neon AI Gateway          | Authenticated default via OpenAI-compatible `/v1`     |
+Fleet Pi supports two runtime modes behind the same web UI:
+
+```text
+Local (pnpm dev):
+  Browser → TanStack Start → Pi Coding Agent (JSONL sessions) → Repo + agent-workspace/ (+ optional Daytona)
+
+Hosted (Cloudflare Workers):
+  Browser → fleet-pi-web Worker (+ fleet-pi-codemode) → UserPiDurable SQLite DO (PiHarness)
+                                                          ├─ Built-in DO workspace store (no Daytona key)
+                                                          └─ BYOK Daytona sandbox + persistent volume
+  Auth & encrypted BYOK settings → Neon Managed Auth + RLS-protected Neon Postgres
+```
+
+- **Local (`@earendil-works/pi-coding-agent`):** Runs directly against your checked-out repository with JSONL sessions under `.fleet/sessions/` and local Pi extensions.
+- **Hosted (`@earendil-works/pi-durable` + Cloudflare Agents SDK `PiHarness`):** Runs inside each signed-in user's `UserPiDurable` SQLite Durable Object — owning canonical transcripts, loop settings (compaction, retries, steering/follow-up queues), parked approval and questionnaire signals, non-replayed mutations (`write`, `edit`, `bash`) alongside replay-safe `search` and journaled Code Mode, plus deferred MCP `tool_search` and Workers Wasm image fitting. See [docs/pi-integration.md](docs/pi-integration.md#hosted-runtime-pi-durable).
+
+| Layer               | Technology                                               | Role                                                                                     |
+| ------------------- | -------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| **Web app**         | TanStack Start + React 19                                | File-based routes, SSR, streaming NDJSON APIs                                            |
+| **UI library**      | `@workspace/hax-design`                                  | Chat shell, Settings, side panels, agent-elements, OpenUI renderer                       |
+| **Protocol**        | `@workspace/pi-protocol`                                 | Browser-safe wire types, Zod schemas, provider catalog, OpenUI prompt                    |
+| **Agent runtime**   | [Pi](https://pi.dev/) (`pi-coding-agent` / `pi-durable`) | Local JSONL agent loop and hosted Durable Object `PiHarness`                             |
+| **Hosting**         | Cloudflare Workers & Durable Objects                     | `fleet-pi-web`, private `fleet-pi-codemode`, per-user `UserPiDurable` SQLite transcripts |
+| **Auth & settings** | Neon Managed Auth + Postgres (or local SQLite)           | OAuth identity, RLS-enforced settings and encrypted BYOK credentials                     |
+| **Sandbox**         | Daytona (optional)                                       | Per-user isolated execution with persistent `agent-workspace/` volume                    |
 
 ## Project structure
 
-```
+```text
 fleet-pi/
-├── apps/web/                 # TanStack Start web app
-│   ├── src/routes/           # File-based routes
-│   ├── src/lib/              # Server/client libraries
-│   └── e2e/                  # Playwright tests
+├── apps/web/                    # TanStack Start app (local dev + Cloudflare Workers)
+│   ├── src/routes/              # File-based pages and /api/* routes
+│   ├── src/lib/pi/              # Pi runtime (local runtime/ + hosted durable/)
+│   └── e2e/                     # Playwright end-to-end tests
 ├── packages/
-│   ├── hax-design/           # UI components (shadcn registry, agent-elements, OpenUI)
-│   └── pi-protocol/          # Chat protocol types and schemas
-├── agent-workspace/          # Durable agent workspace (growth domain)
-│   ├── memory/               # Project memory, research, daily logs
-│   ├── plans/                # Active, completed, abandoned plans
-│   ├── evals/                # Evaluation rubrics and results
-│   ├── artifacts/            # Reports, diagrams, datasets
-│   └── .pi/                  # Pi skills, prompts, extensions
-├── .pi/                      # Pi settings, extensions, skills, prompts
-├── .agents/skills/           # 30+ agent skills
-└── docs/                     # Guides, runbooks, and generated reference
+│   ├── hax-design/              # All UI components (fleet-pi, agent-elements, openui)
+│   └── pi-protocol/             # Wire protocol types, Zod schemas, provider catalog
+├── agent-workspace/             # Repo-local durable workspace (memory, plans, evals, artifacts, pi/)
+├── templates/agent-workspace/   # Neutral workspace seed for new hosted user workspaces
+├── .pi/                         # Committed Pi extensions and skills
+└── docs/                        # Guides, runbooks, ADRs, and generated API/architecture docs
 ```
-
-## Docs
-
-| Document                                           | Description                        |
-| -------------------------------------------------- | ---------------------------------- |
-| [docs/README.md](docs/README.md)                   | Docs hub and reading order         |
-| [docs/quickstart.md](docs/quickstart.md)           | Setup, providers, and verification |
-| [docs/agent-workspace.md](docs/agent-workspace.md) | Durable workspace model            |
-| [docs/architecture.md](docs/architecture.md)       | Architecture reference             |
-| [docs/api.md](docs/api.md)                         | API reference                      |
 
 ## Development
 
 ```zsh
-pnpm lint          # ESLint
-pnpm typecheck     # TypeScript
-pnpm test          # Unit tests
-pnpm build         # Full build
-pnpm e2e           # Playwright tests
-pnpm syncpack      # Dependency consistency
-pnpm knip          # Unused exports
+pnpm dev              # Local TanStack Start dev server (http://localhost:3000)
+pnpm dev:cloudflare   # Local Cloudflare Workers dev (fleet-pi-web + fleet-pi-codemode)
+pnpm lint             # Oxlint (via Vite+)
+pnpm format:check     # Oxfmt formatting check (run `pnpm format` to write)
+pnpm typecheck        # TypeScript type check
+pnpm test             # Unit and Workers Durable Object tests
+pnpm build            # Production build
+pnpm e2e              # Playwright tests
+pnpm syncpack         # Dependency version consistency
+pnpm knip             # Unused exports and dependencies
 ```
+
+## Docs
+
+| Document                                           | Description                                                |
+| -------------------------------------------------- | ---------------------------------------------------------- |
+| [docs/README.md](docs/README.md)                   | Docs hub and recommended reading order                     |
+| [docs/quickstart.md](docs/quickstart.md)           | Detailed local setup, provider config, and smoke checks    |
+| [docs/agent-workspace.md](docs/agent-workspace.md) | Durable workspace model and DO-to-Daytona handoff          |
+| [docs/deployment.md](docs/deployment.md)           | Cloudflare Workers, Neon provisioning, and CI/CD           |
+| [docs/security.md](docs/security.md)               | Trust boundaries, auth, RLS, and BYOK credential isolation |
+| [docs/architecture.md](docs/architecture.md)       | Generated runtime/component architecture reference         |
+| [docs/api.md](docs/api.md)                         | Generated HTTP API contract                                |
 
 ## Contributing
 
-Contributions welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 - [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) — community standards
 - [SECURITY.md](SECURITY.md) — responsible disclosure
