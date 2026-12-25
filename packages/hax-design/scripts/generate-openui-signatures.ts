@@ -12,9 +12,9 @@ const { schema: _schema, ...promptSpec } = openUILibrary.toSpec() as ReturnType<
 > & { schema?: unknown }
 const content = `// @generated — do not edit
 
-import type { PromptSpec } from "@openuidev/lang-core"
+import type { LibrarySpec } from "@openuidev/lang-core"
 
-export const openUIPromptSpec = ${JSON.stringify(promptSpec, null, 2)} as PromptSpec
+export const openUIPromptSpec = ${JSON.stringify(promptSpec, null, 2)} as LibrarySpec
 `
 
 const isCheck = process.argv.includes("--check")

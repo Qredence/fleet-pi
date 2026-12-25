@@ -690,6 +690,8 @@ export const ModalDef = defineComponent({
 })
 
 export const openUILibrary = createLibrary({
+  id: "fleet-pi",
+  root: "Root",
   components: [
     RootDef,
     StackDef,
@@ -713,5 +715,51 @@ export const openUILibrary = createLibrary({
     SelectDef,
     SwitchDef,
     ModalDef,
+  ],
+  componentGroups: [
+    {
+      name: "Layout",
+      components: [
+        "Root",
+        "Stack",
+        "Grid",
+        "Group",
+        "Card",
+        "Divider",
+        "Modal",
+      ],
+      notes: [
+        "Start every block with root = Root([...]). Use Stack for vertical/horizontal flow, Grid for multi-column cards or metrics, and Group for inline badges or buttons.",
+      ],
+    },
+    {
+      name: "Typography & Status",
+      components: ["Heading", "Text", "Badge", "Callout"],
+      notes: [
+        "Use Callout for highlighted warnings or notes and Badge for compact status pills.",
+      ],
+    },
+    {
+      name: "Data Display",
+      components: [
+        "Metric",
+        "KeyValue",
+        "ProgressBar",
+        "List",
+        "Table",
+        "BarChart",
+        "CodeBlock",
+      ],
+      notes: [
+        "Prefer Metric and KeyValue for KPI summaries, Table for multi-row comparisons, and BarChart for numeric series.",
+      ],
+    },
+    {
+      name: "Interactive Controls",
+      components: ["Button", "Input", "Select", "Switch"],
+      notes: [
+        "Bind Input, Select, and Switch to $variables; use bare @step for one button action or Action([...]) for multiple.",
+      ],
+    },
   ],
 })

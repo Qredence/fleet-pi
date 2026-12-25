@@ -13,6 +13,12 @@ type OpenUIFenceMatch = {
   start: number
 }
 
+type OpenUIBodyAnalysis = {
+  hasLeadingReactive: boolean
+  hasRoot: boolean
+  hasRootCall: boolean
+}
+
 const OPENUI_OPEN_PATTERN = /```(?:openui|openui-lang)(?=[ \t\r\n])/gi
 
 const CLOSING_FENCE_LINE_PATTERN = /^[ \t]*```[ \t]*\r?$/
@@ -22,6 +28,18 @@ const PARTIAL_CLOSING_FENCE_SUFFIX_PATTERN = /(?:\r?\n|^)[ \t]*`{1,2}[ \t]*$/
 const REACTIVE_DECL_PATTERN = /^\$[A-Za-z_]\w*[ \t]*=/
 
 const ROOT_ASSIGN_PATTERN = /^root[ \t]*=/
+
+const ROOT_CALL_ASSIGN_PATTERN = /^[A-Za-z_]\w*[ \t]*=[ \t]*Root[ \t]*\(/
+
+const STATEMENT_ASSIGN_PATTERN = /^\$?[A-Za-z_]\w*[ \t]*=(?!=)/
+
+const OPENUI_MARKER_PREFIX = "]]>openui:"
+
+const OPENUI_MARKER_LINE_PATTERN = /^\]\]>openui:([a-z]+)(?:\?.*)?$/
+
+const OPENUI_RETRY_PATTERN = /([^\n])(?=\]\]>openui:content(?:\?|\r?\n|$))/g
+
+const OPENUI_RETRY_CUT_PATTERN = /[^\n](\]\]>[a-z:]*)$/
 
 function isClosingFenceLine(line: string) {
   return CLOSING_FENCE_LINE_PATTERN.test(line)
@@ -105,29 +123,122 @@ function skipStatementValue(source: string, start: number): number {
   return i
 }
 
-function analyzeOpenUIBody(source: string): {
-  hasLeadingReactive: boolean
-  hasRoot: boolean
-} {
+function analyzeOpenUIBody(source: string): OpenUIBodyAnalysis {
   let cursor = skipSpaceAndComments(source, 0)
   let hasLeadingReactive = false
+  let onlyLeadingReactive = true
 
   while (cursor < source.length) {
     const rest = source.slice(cursor)
-    if (ROOT_ASSIGN_PATTERN.test(rest)) {
-      return { hasRoot: true, hasLeadingReactive }
+    if (onlyLeadingReactive && ROOT_ASSIGN_PATTERN.test(rest)) {
+      return {
+        hasRoot: true,
+        hasRootCall: ROOT_CALL_ASSIGN_PATTERN.test(rest),
+        hasLeadingReactive,
+      }
+    }
+    if (ROOT_CALL_ASSIGN_PATTERN.test(rest)) {
+      return {
+        hasRoot: false,
+        hasRootCall: true,
+        hasLeadingReactive: onlyLeadingReactive ? hasLeadingReactive : false,
+      }
     }
     const reactiveMatch = REACTIVE_DECL_PATTERN.exec(rest)
     if (reactiveMatch) {
-      hasLeadingReactive = true
+      if (onlyLeadingReactive) {
+        hasLeadingReactive = true
+      }
       cursor = skipStatementValue(source, cursor + reactiveMatch[0].length)
       cursor = skipSpaceAndComments(source, cursor)
       continue
     }
-    return { hasRoot: false, hasLeadingReactive: false }
+    const statementMatch = STATEMENT_ASSIGN_PATTERN.exec(rest)
+    if (statementMatch) {
+      onlyLeadingReactive = false
+      cursor = skipStatementValue(source, cursor + statementMatch[0].length)
+      cursor = skipSpaceAndComments(source, cursor)
+      continue
+    }
+    return {
+      hasRoot: false,
+      hasRootCall: false,
+      hasLeadingReactive: false,
+    }
   }
 
-  return { hasRoot: false, hasLeadingReactive }
+  return {
+    hasRoot: false,
+    hasRootCall: false,
+    hasLeadingReactive: onlyLeadingReactive ? hasLeadingReactive : false,
+  }
+}
+
+function extractFramedOpenUIContent(
+  raw: string,
+  options?: SegmentOpenUIOptions
+): string | null {
+  if (!raw.includes(OPENUI_MARKER_PREFIX)) return null
+
+  const isStreaming = Boolean(options?.isStreaming)
+  let text = raw.replace(OPENUI_RETRY_PATTERN, "$1\n")
+  if (isStreaming) {
+    const cut = OPENUI_RETRY_CUT_PATTERN.exec(text)
+    if (cut && `${OPENUI_MARKER_PREFIX}content`.startsWith(cut[1])) {
+      text = text.slice(0, cut.index + 1)
+    }
+  }
+
+  const lines = text.split("\n")
+  const lastLine = lines[lines.length - 1] ?? ""
+  const held =
+    isStreaming &&
+    lastLine !== "" &&
+    (lastLine.startsWith(OPENUI_MARKER_PREFIX) ||
+      OPENUI_MARKER_PREFIX.startsWith(lastLine))
+  if (held) lines.pop()
+
+  const sections: Array<{ kind: string | null; lines: Array<string> }> = [
+    { kind: null, lines: [] },
+  ]
+  const closeCurrentSection = () => {
+    const body = sections[sections.length - 1].lines
+    if (body.length > 0) {
+      body[body.length - 1] = body[body.length - 1].replace(/\r$/, "")
+    }
+  }
+
+  let hasMarker = false
+  for (const [index, line] of lines.entries()) {
+    const match = OPENUI_MARKER_LINE_PATTERN.exec(line.replace(/\r$/, ""))
+    if (!match) {
+      sections[sections.length - 1].lines.push(line)
+      continue
+    }
+
+    hasMarker = true
+    closeCurrentSection()
+    if (match[1] === "end") {
+      if (index === lines.length - 2 && lines[index + 1] === "") break
+      continue
+    }
+    sections.push({ kind: match[1], lines: [] })
+  }
+
+  if (!hasMarker) {
+    return held && lastLine.startsWith(OPENUI_MARKER_PREFIX) ? "" : null
+  }
+  if (held) closeCurrentSection()
+
+  const kinds = sections.map((section) => section.kind)
+  const winningIndex = Math.max(0, kinds.lastIndexOf("content"))
+  const winningLines = sections[winningIndex].lines
+  if (winningLines.length > 0) {
+    winningLines[winningLines.length - 1] = winningLines[
+      winningLines.length - 1
+    ].replace(/\r$/, "")
+  }
+  return winningLines.join("\n")
 }
 
 function findOpenUIFences(content: string): Array<OpenUIFenceMatch> {
@@ -239,10 +350,27 @@ export function stripOpenUIWrapper(content: string) {
 }
 
 export function isOpenUIProgram(content: string) {
-  return analyzeOpenUIBody(stripOpenUIWrapper(content)).hasRoot
+  const framed = extractFramedOpenUIContent(content)
+  if (framed !== null) {
+    const analysis = analyzeOpenUIBody(framed.trim())
+    return analysis.hasRoot || analysis.hasRootCall
+  }
+
+  const cleaned = content.trim()
+  const fences = findOpenUIFences(cleaned)
+  if (
+    fences.length === 1 &&
+    fences[0].start === 0 &&
+    fences[0].end === cleaned.length
+  ) {
+    const analysis = analyzeOpenUIBody(fences[0].body.trim())
+    return analysis.hasRoot || analysis.hasRootCall
+  }
+
+  return analyzeOpenUIBody(cleaned).hasRoot
 }
 
-export function segmentOpenUIContent(
+function segmentUnframedOpenUIContent(
   content: string,
   options?: SegmentOpenUIOptions
 ): Array<OpenUIContentSegment> {
@@ -264,6 +392,7 @@ export function segmentOpenUIContent(
     const analysis = analyzeOpenUIBody(openUI)
     const isValidOpenUI =
       analysis.hasRoot ||
+      analysis.hasRootCall ||
       (Boolean(options?.isStreaming) &&
         !fence.closed &&
         analysis.hasLeadingReactive)
@@ -283,4 +412,24 @@ export function segmentOpenUIContent(
   }
 
   return segments.length > 0 ? segments : [{ type: "markdown", content }]
+}
+
+export function segmentOpenUIContent(
+  content: string,
+  options?: SegmentOpenUIOptions
+): Array<OpenUIContentSegment> {
+  const framed = extractFramedOpenUIContent(content, options)
+  if (framed !== null) {
+    const analysis = analyzeOpenUIBody(framed.trim())
+    if (
+      analysis.hasRoot ||
+      analysis.hasRootCall ||
+      (Boolean(options?.isStreaming) && analysis.hasLeadingReactive)
+    ) {
+      return [{ type: "openui", content }]
+    }
+    return segmentUnframedOpenUIContent(framed, options)
+  }
+
+  return segmentUnframedOpenUIContent(content, options)
 }

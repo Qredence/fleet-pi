@@ -1,7 +1,14 @@
-import { readFileSync } from "node:fs"
-import { join } from "node:path"
+import { readFileSync, readdirSync } from "node:fs"
+import { join, relative } from "node:path"
 
-import { isReactiveSchema } from "@openuidev/lang-core"
+import {
+  createParser,
+  isReactiveSchema,
+  parseExpression,
+  split,
+  tokenize,
+  walkAST,
+} from "@openuidev/lang-core"
 import { Renderer } from "@openuidev/react-lang"
 import { renderToReadableStream, renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it } from "vitest"
@@ -16,6 +23,59 @@ import {
   openUILibrary,
   triggerButtonAction,
 } from "../openui-library"
+
+const AGENT_WORKSPACE_DIR = join(__dirname, "../../../../../../agent-workspace")
+
+function findOpenUIFiles(dir: string): string[] {
+  const files: string[] = []
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name.startsWith(".")) continue
+    const fullPath = join(dir, entry.name)
+    if (entry.isDirectory()) {
+      files.push(...findOpenUIFiles(fullPath))
+    } else if (entry.isFile() && entry.name.endsWith(".openui")) {
+      files.push(fullPath)
+    }
+  }
+  return files
+}
+
+function collectTernaryBranchRefs(source: string): string[] {
+  const statements = split(tokenize(source))
+  const valueStatements = new Map<string, ReturnType<typeof parseExpression>>()
+
+  for (const stmt of statements) {
+    if (stmt.id.startsWith("$")) continue
+    const expr = parseExpression(stmt.tokens)
+    if (
+      expr.k === "Comp" &&
+      (expr.name === "Query" || expr.name === "Mutation")
+    ) {
+      continue
+    }
+    valueStatements.set(stmt.id, expr)
+  }
+
+  const branchRefs = new Set<string>()
+  for (const expr of valueStatements.values()) {
+    walkAST(expr, (node) => {
+      if (node.k !== "Ternary") return
+      for (const branch of [node.then, node.else]) {
+        walkAST(branch, (branchNode) => {
+          if (
+            branchNode.k === "Ref" &&
+            branchNode.n !== "root" &&
+            valueStatements.has(branchNode.n)
+          ) {
+            branchRefs.add(branchNode.n)
+          }
+        })
+      }
+    })
+  }
+
+  return [...branchRefs]
+}
 
 function renderOpenUI(response: string) {
   return renderToStaticMarkup(
@@ -79,15 +139,119 @@ describe("openUILibrary", () => {
       }
     const expected = `// @generated — do not edit
 
-import type { PromptSpec } from "@openuidev/lang-core"
+import type { LibrarySpec } from "@openuidev/lang-core"
 
-export const openUIPromptSpec = ${JSON.stringify(promptSpec, null, 2)} as PromptSpec
+export const openUIPromptSpec = ${JSON.stringify(promptSpec, null, 2)} as LibrarySpec
 `
     const existing = readFileSync(
       join(__dirname, "../../../../../pi-protocol/src/openui-signatures.ts"),
       "utf8"
     )
     expect(existing).toBe(expected)
+  })
+
+  it("declares library id, root, and componentGroups covering all components", () => {
+    const allComponentNames = Object.keys(openUILibrary.components)
+
+    expect(openUILibrary.id).toBe("fleet-pi")
+    expect(openUILibrary.root).toBe("Root")
+    expect(allComponentNames).toHaveLength(22)
+    expect(openUILibrary.componentGroups).toBeDefined()
+
+    const groupedNames = (openUILibrary.componentGroups ?? []).flatMap(
+      (group) => group.components
+    )
+    expect(groupedNames).toHaveLength(allComponentNames.length)
+    expect(new Set(groupedNames).size).toBe(allComponentNames.length)
+    expect(new Set(groupedNames)).toEqual(new Set(allComponentNames))
+  })
+
+  it("validates all agent-workspace .openui files and their ternary branches", () => {
+    const files = findOpenUIFiles(AGENT_WORKSPACE_DIR)
+    const relPaths = files.map((file) =>
+      relative(AGENT_WORKSPACE_DIR, file).replaceAll("\\", "/")
+    )
+
+    expect(relPaths).toEqual(
+      expect.arrayContaining([
+        "artifacts/diagrams/codebase-node-graph.openui",
+        "scratch/artifact-control-center.openui",
+        "scratch/prompt-brainstorm.openui",
+        "scratch/suggestions.openui",
+      ])
+    )
+
+    const parser = createParser(
+      openUILibrary.toJSONSchema(),
+      openUILibrary.root
+    )
+    const checkedBranchesByFile = new Map<string, string[]>()
+
+    for (const filePath of files) {
+      const relPath = relative(AGENT_WORKSPACE_DIR, filePath).replaceAll(
+        "\\",
+        "/"
+      )
+      const source = readFileSync(filePath, "utf8")
+      const result = parser.parse(source)
+
+      expect(result.root, `${relPath} root`).not.toBeNull()
+      expect(result.meta.incomplete, `${relPath} incomplete`).toBe(false)
+      expect(result.meta.errors, `${relPath} errors`).toEqual([])
+      expect(result.meta.unresolved, `${relPath} unresolved`).toEqual([])
+      expect(result.meta.orphaned, `${relPath} orphaned`).toEqual([])
+
+      const branchRefs = collectTernaryBranchRefs(source)
+      checkedBranchesByFile.set(relPath, branchRefs)
+
+      for (const branchRef of branchRefs) {
+        const branchResult = parser.parse(
+          `${source}\nroot = Root([${branchRef}])`
+        )
+        expect(
+          branchResult.root,
+          `${relPath} branch ${branchRef} root`
+        ).not.toBeNull()
+        expect(
+          branchResult.meta.incomplete,
+          `${relPath} branch ${branchRef} incomplete`
+        ).toBe(false)
+        expect(
+          branchResult.meta.errors,
+          `${relPath} branch ${branchRef} errors`
+        ).toEqual([])
+        expect(
+          branchResult.meta.unresolved,
+          `${relPath} branch ${branchRef} unresolved`
+        ).toEqual([])
+      }
+    }
+
+    expect(
+      checkedBranchesByFile.get("artifacts/diagrams/codebase-node-graph.openui")
+    ).toEqual(
+      expect.arrayContaining([
+        "overviewLayout",
+        "webLayout",
+        "designLayout",
+        "workspaceLayout",
+        "piLayout",
+      ])
+    )
+    expect(
+      checkedBranchesByFile.get("scratch/artifact-control-center.openui")
+    ).toEqual(
+      expect.arrayContaining([
+        "listAll",
+        "listReports",
+        "listDiagrams",
+        "detail1",
+        "detail2",
+        "detail3",
+        "detail4",
+        "detail5",
+      ])
+    )
   })
 
   it("renders nested child components", () => {
