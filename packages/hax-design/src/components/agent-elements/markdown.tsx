@@ -12,6 +12,35 @@ function fixNumberedListBreaks(text: string): string {
   return text.replace(/^(\d+)\.\s*\n+\s*\n*/gm, "$1. ")
 }
 
+const SAFE_MARKDOWN_PROTOCOLS = new Set(["http:", "https:", "mailto:"])
+
+/**
+ * Defense-in-depth URL protocol allowlist for rendered markdown links so
+ * `javascript:`, `vbscript:`, or `data:` links can never become clickable.
+ */
+export function isSafeMarkdownHref(href: string): boolean {
+  const trimmed = href.trim()
+  if (!trimmed) return false
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const code = trimmed.charCodeAt(i)
+    if (code <= 31 || code === 127) return false
+  }
+  if (
+    trimmed.startsWith("#") ||
+    trimmed.startsWith("./") ||
+    trimmed.startsWith("../") ||
+    (trimmed.startsWith("/") && !trimmed.startsWith("//"))
+  ) {
+    return true
+  }
+  try {
+    const parsed = new URL(trimmed)
+    return SAFE_MARKDOWN_PROTOCOLS.has(parsed.protocol.toLowerCase())
+  } catch {
+    return false
+  }
+}
+
 export const CODE_FENCE_LANGS = new Set([
   "bash",
   "c",
@@ -133,12 +162,16 @@ const MARKDOWN_COMPONENTS: Components = {
     </strong>
   ),
   a: ({ href, children, ...props }) => {
-    if (!href) return <span>{children}</span>
-    const isExternal = href.startsWith("http") || href.startsWith("mailto:")
+    if (!href || !isSafeMarkdownHref(href)) return <span>{children}</span>
+    const trimmed = href.trim()
+    const isExternal =
+      trimmed.startsWith("http:") ||
+      trimmed.startsWith("https:") ||
+      trimmed.startsWith("mailto:")
     return (
       <a
         {...props}
-        href={href}
+        href={trimmed}
         target={isExternal ? "_blank" : undefined}
         rel={isExternal ? "noopener noreferrer" : undefined}
         className="an-md-link text-an-primary-color underline-offset-2 hover:underline"

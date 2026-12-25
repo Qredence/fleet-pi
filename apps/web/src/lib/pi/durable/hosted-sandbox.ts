@@ -34,9 +34,10 @@ export function daytonaSandboxPort(sandbox: Sandbox): HostedSandboxPort {
       }))
     },
     async exec(command) {
+      // Bound shell command execution so a runaway process cannot hold a turn open indefinitely.
       const result = await sandbox.process.run(command, {
         cwd: USER_VOLUME_ROOT,
-        timeoutSeconds: 0,
+        timeoutSeconds: 120,
       })
       return { exitCode: result.exitCode ?? 1, output: result.output }
     },

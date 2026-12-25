@@ -4,9 +4,22 @@ import {
   resolveNeonAuthBaseUrl,
   resolveNeonAuthCookieSecret,
 } from "@/lib/auth/auth-mode"
+import { isHostedDeployment } from "@/lib/deployment/environment"
 
 const NEON_AUTH_COOKIE_PREFIX = "__Secure-neon-auth"
 const NEON_AUTH_MIDDLEWARE_HEADER = "x-neon-auth-middleware"
+const MAX_AUTH_PROXY_BODY_BYTES = 64 * 1024
+const ALLOWED_OAUTH_REDIRECT_ORIGINS = new Set([
+  "https://accounts.google.com",
+  "https://github.com",
+])
+const BLOCKED_HOSTED_AUTH_EXACT_PATHS = new Set([
+  "sign-up/email",
+  "sign-in/email",
+  "forget-password",
+  "request-password-reset",
+  "reset-password",
+])
 const PROXY_REQUEST_HEADERS = [
   "user-agent",
   "authorization",
@@ -20,6 +33,7 @@ const PROXY_RESPONSE_HEADERS = [
   "transfer-encoding",
   "connection",
   "date",
+  "location",
   "set-cookie",
   "set-auth-jwt",
   "set-auth-token",
@@ -61,20 +75,27 @@ function extractNeonAuthCookies(cookieHeader: string | null) {
 }
 
 function resolveRequestOrigin(request: Request) {
-  return (
-    request.headers.get("origin") ||
-    request.headers.get("referer")?.split("/").slice(0, 3).join("/") ||
-    new URL(request.url).origin
-  )
+  // Always pin upstream Origin to the app's own request origin rather than
+  // blindly forwarding an untrusted client Origin/Referer header.
+  return new URL(request.url).origin
 }
 
 function buildUpstreamUrl(
   baseUrl: string,
   path: Array<string>,
   request: Request
-) {
+): URL | null {
+  const normalizedBase = baseUrl.replace(/\/+$/, "")
+  const base = new URL(`${normalizedBase}/`)
   const joined = path.join("/")
-  const upstream = new URL(`${baseUrl}/${joined}`)
+  const upstream = new URL(joined, base)
+  if (
+    upstream.origin !== base.origin ||
+    (upstream.pathname !== normalizedBase.slice(base.origin.length) &&
+      !upstream.pathname.startsWith(base.pathname))
+  ) {
+    return null
+  }
   upstream.search = new URL(request.url).search
   return upstream
 }
@@ -138,7 +159,37 @@ export function rewriteNeonAuthSetCookieForAppHost(setCookie: string) {
   return [nameValue, ...rewrittenAttributes].join("; ")
 }
 
-function prepareDownstreamHeaders(response: Response) {
+function isSafeAuthRedirectLocation(
+  location: string,
+  requestOrigin: string,
+  upstreamOrigin: string
+) {
+  const trimmed = location.trim()
+  if (!trimmed) return false
+  // Allow same-origin relative paths (reject protocol-relative `//evil.example`).
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
+    return true
+  }
+  try {
+    const parsed = new URL(trimmed)
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      return false
+    }
+    return (
+      parsed.origin === requestOrigin ||
+      parsed.origin === upstreamOrigin ||
+      ALLOWED_OAUTH_REDIRECT_ORIGINS.has(parsed.origin)
+    )
+  } catch {
+    return false
+  }
+}
+
+function prepareDownstreamHeaders(
+  response: Response,
+  requestOrigin: string,
+  upstreamOrigin: string
+) {
   const headers = new Headers()
   for (const header of PROXY_RESPONSE_HEADERS) {
     if (header === "set-cookie") {
@@ -148,11 +199,36 @@ function prepareDownstreamHeaders(response: Response) {
       continue
     }
     const value = response.headers.get(header)
-    if (value) {
-      headers.set(header, value)
+    if (!value) continue
+    if (
+      header === "location" &&
+      !isSafeAuthRedirectLocation(value, requestOrigin, upstreamOrigin)
+    ) {
+      continue
     }
+    headers.set(header, value)
   }
   return headers
+}
+
+function hasControlChars(value: string) {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i)
+    if (code <= 31 || code === 127) return true
+  }
+  return false
+}
+
+export function isBlockedHostedAuthPath(
+  segments: ReadonlyArray<string>
+): boolean {
+  if (!isHostedDeployment()) return false
+  const joined = segments.join("/").toLowerCase()
+  return (
+    BLOCKED_HOSTED_AUTH_EXACT_PATHS.has(joined) ||
+    joined === "organization" ||
+    joined.startsWith("organization/")
+  )
 }
 
 export function extractAuthProxyPath(request: Request): Array<string> | null {
@@ -166,11 +242,83 @@ export function extractAuthProxyPath(request: Request): Array<string> | null {
   if (!remainder) {
     return []
   }
-  const segments = remainder.split("/").filter(Boolean)
-  if (segments.some((segment) => segment === "." || segment === "..")) {
+  if (remainder.includes("\\") || hasControlChars(remainder)) {
     return null
   }
+  const segments = remainder.split("/").filter(Boolean)
+  for (const segment of segments) {
+    let current = segment
+    for (let round = 0; round < 3; round += 1) {
+      if (
+        current === "." ||
+        current === ".." ||
+        current.includes("/") ||
+        current.includes("\\") ||
+        hasControlChars(current)
+      ) {
+        return null
+      }
+      if (!current.includes("%")) break
+      try {
+        const next = decodeURIComponent(current)
+        if (next === current) break
+        current = next
+      } catch {
+        return null
+      }
+    }
+    if (
+      current === "." ||
+      current === ".." ||
+      current.includes("/") ||
+      current.includes("\\") ||
+      hasControlChars(current)
+    ) {
+      return null
+    }
+  }
   return segments
+}
+
+async function readBoundedAuthBody(
+  request: Request
+): Promise<
+  { ok: true; body: Uint8Array<ArrayBuffer> | undefined } | { ok: false }
+> {
+  if (request.method === "GET") {
+    return { ok: true, body: undefined }
+  }
+  const declared = Number(request.headers.get("content-length"))
+  if (Number.isFinite(declared) && declared > MAX_AUTH_PROXY_BODY_BYTES) {
+    return { ok: false }
+  }
+  const reader = request.body?.getReader()
+  if (!reader) {
+    return { ok: true, body: undefined }
+  }
+  const chunks: Array<Uint8Array> = []
+  let total = 0
+  try {
+    let next = await reader.read()
+    while (!next.done) {
+      total += next.value.byteLength
+      if (total > MAX_AUTH_PROXY_BODY_BYTES) {
+        await reader.cancel().catch(() => undefined)
+        return { ok: false }
+      }
+      chunks.push(next.value)
+      next = await reader.read()
+    }
+  } finally {
+    reader.releaseLock()
+  }
+  const merged = new Uint8Array(new ArrayBuffer(total))
+  let offset = 0
+  for (const chunk of chunks) {
+    merged.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return { ok: true, body: merged }
 }
 
 /**
@@ -194,28 +342,48 @@ export async function handleNeonManagedAuthRequest(request: Request) {
   if (path === null) {
     return new Response("Bad Request", { status: 400 })
   }
+  if (isBlockedHostedAuthPath(path)) {
+    return Response.json(
+      { error: "This authentication method is disabled." },
+      { status: 403 }
+    )
+  }
   const upstreamUrl = buildUpstreamUrl(baseUrl, path, request)
+  if (!upstreamUrl) {
+    return new Response("Bad Request", { status: 400 })
+  }
   const headers = prepareUpstreamHeaders(request)
-  const body = request.method === "GET" ? undefined : await request.text()
+  const bodyResult = await readBoundedAuthBody(request)
+  if (!bodyResult.ok) {
+    return Response.json({ error: "Request body too large." }, { status: 413 })
+  }
 
   try {
+    // Manual redirect handling keeps OAuth 302 + Set-Cookie flows intact and
+    // prevents the Worker from following arbitrary upstream redirects.
     const upstream = await fetch(upstreamUrl.toString(), {
       method: request.method,
       headers,
-      body,
+      body: bodyResult.body,
+      redirect: "manual",
     })
 
     return new Response(upstream.body, {
       status: upstream.status,
       statusText: upstream.statusText,
-      headers: prepareDownstreamHeaders(upstream),
+      headers: prepareDownstreamHeaders(
+        upstream,
+        resolveRequestOrigin(request),
+        upstreamUrl.origin
+      ),
     })
   } catch (error) {
+    console.error(
+      "[neon-managed-auth] Upstream auth request failed:",
+      error instanceof Error ? error.message : String(error)
+    )
     return Response.json(
-      {
-        error: "Failed to reach Neon Auth upstream.",
-        detail: error instanceof Error ? error.message : String(error),
-      },
+      { error: "Authentication service unavailable." },
       { status: 502 }
     )
   }

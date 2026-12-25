@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query"
-import { createFileRoute } from "@tanstack/react-router"
+import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import {
   Suspense,
@@ -12,7 +12,8 @@ import {
 import { toast } from "sonner"
 
 import { identifyAnalyticsUser } from "@/lib/analytics/posthog"
-import { useOptionalUser } from "@/lib/auth/use-auth"
+import { isNeonManagedAuthClientEnabled } from "@/lib/auth/auth-mode"
+import { useOptionalUser, useSession } from "@/lib/auth/use-auth"
 import { isCloudflareDeployment } from "@/lib/deployment/environment"
 import { chatClient } from "@/lib/pi/chat-client"
 import { ChatPanel } from "@/lib/pi/chat-panel"
@@ -50,6 +51,7 @@ import {
   useSendWhenModelReady,
 } from "@/lib/pi/use-send-when-model-ready"
 import { loadWorkspaceFile } from "@/lib/workspace/client"
+import { LoginPageLoading } from "@workspace/hax-design/components/fleet-pi/auth/login-page"
 import { ChatWorkspaceLayout } from "@workspace/hax-design/components/fleet-pi/layout/chat-workspace-layout"
 import { RightPanelProvider } from "@workspace/hax-design/components/fleet-pi/layout/right-panel-context"
 import { RightPanelShell } from "@workspace/hax-design/components/fleet-pi/layout/right-panel-shell"
@@ -749,6 +751,27 @@ function ChatWorkspaceShell() {
   )
 }
 
+function HostedChatAuthGate() {
+  const navigate = useNavigate()
+  const { data: session, isPending } = useSession()
+
+  useEffect(() => {
+    if (!isPending && !session?.user) {
+      void navigate({ to: "/login", replace: true })
+    }
+  }, [isPending, navigate, session])
+
+  if (isPending || !session?.user) {
+    return <LoginPageLoading />
+  }
+
+  return <ChatWorkspaceShell />
+}
+
 function Chat() {
+  const { hostedAgentOnly } = Route.useLoaderData()
+  if (hostedAgentOnly || isNeonManagedAuthClientEnabled()) {
+    return <HostedChatAuthGate />
+  }
   return <ChatWorkspaceShell />
 }

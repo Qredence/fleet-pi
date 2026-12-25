@@ -34,7 +34,11 @@ export const ChatRequestSchema = z
   .object({
     sessionFile: z.string().optional(),
     sessionId: z.string().optional(),
-    message: z.string().optional().openapi({ description: "User message" }),
+    message: z
+      .string()
+      .max(200_000)
+      .optional()
+      .openapi({ description: "User message" }),
     operationId: z.uuid().optional(),
     model: ChatModelSelectionSchema.optional(),
     mode: ChatModeSchema.optional(),

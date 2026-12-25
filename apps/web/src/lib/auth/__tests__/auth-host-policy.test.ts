@@ -2,12 +2,15 @@ import { describe, expect, it } from "vitest"
 
 import {
   HOSTED_AUTH_HOSTS,
+  PRODUCTION_AUTH_URL,
   resolveHostedAllowedHosts,
   resolveTrustedOriginsForDeployment,
 } from "../auth-host-policy"
 
 describe("auth-host-policy", () => {
-  it("does not include a wildcard host", () => {
+  it("pins production host defaults to pi.qredence.ai without wildcards", () => {
+    expect(PRODUCTION_AUTH_URL).toBe("https://pi.qredence.ai")
+    expect(HOSTED_AUTH_HOSTS).toContain("pi.qredence.ai")
     expect(HOSTED_AUTH_HOSTS).not.toContain("*.workers.dev")
     expect(resolveHostedAllowedHosts("https://preview.example")).not.toContain(
       "*.workers.dev"

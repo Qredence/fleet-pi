@@ -24,14 +24,16 @@ Session-scoped chat and workspace APIs require auth on Cloudflare, Neon Managed 
 - `auth-mode.ts` stays client-safe. Server-side checks (`isChatAuthRequired`, `node:async_hooks`) live in `chat-api-auth.ts`.
 - Neon Auth clients call same-origin `/api/auth` when `VITE_NEON_AUTH_URL` is set, so cookies stay first-party. Mint JWTs with `authClient.token()` and `credentials: "include"` (cached, single-flight), not Better Auth `getJWTToken()`.
 - Mirror ownership fails closed (`shouldFailClosedOnMirrorError`, `requiresAuthenticatedMirrorOwner` in `deployment/trust-zone.ts`) on Cloudflare, Neon Managed Auth, or with `FLEET_PI_CHAT_RUNTIME_REQUIRE_AUTH`.
-- Neon Managed Auth signup is closed-beta only until restricted signups exist.
+- Neon Managed Auth on production (`https://pi.qredence.ai`) is **OAuth-only** (email/password signup/sign-in, `allow_localhost`, and the `organization` plugin are disabled in Neon Auth and blocked at `/api/auth/$`).
+- Mutating chat, workspace, and sandbox APIs require a verified Bearer JWT (or explicit CSRF validation) under Neon Managed Auth; invalid Bearer tokens fail closed instead of falling back to cookies.
+- Every response served by `apps/web/src/server.ts` includes `Content-Security-Policy`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, and `Cache-Control: no-store` on `/api/*`.
 
 ## LLM credentials and org key scrubbing
 
-On Cloudflare (`FLEET_PI_DEPLOYMENT=cloudflare`), org LLM env keys (`GEMINI_API_KEY`, `HF_TOKEN`, etc.) are scrubbed from the process so bash/tools cannot read them. Chat uses:
+On Cloudflare (`FLEET_PI_DEPLOYMENT=cloudflare`), org LLM env keys (`GEMINI_API_KEY`, `HF_TOKEN`, etc.) are scrubbed from the process so bash/tools cannot read them. Public production runs **BYOK-only**:
 
-1. **Signed-in user BYOK** rows in encrypted `pi_user_providers`, and
-2. **Platform Neon AI Gateway** (`NEON_AI_GATEWAY_TOKEN` + `NEON_AI_GATEWAY_BASE_URL`) as the default OpenAI-compatible backend for authenticated users without OCC BYOK.
+1. **Signed-in user BYOK** rows in encrypted `pi_user_providers`.
+2. **Optional Neon AI Gateway** (`NEON_AI_GATEWAY_TOKEN` + `NEON_AI_GATEWAY_BASE_URL`) is disabled in production (`neon.ts` `preview.aiGateway: false`, secrets unset on `fleet-pi-web`) and remains optional for internal previews only.
 
 Gateway credentials are not user-editable in Settings and are not exposed as BYOK provider rows.
 

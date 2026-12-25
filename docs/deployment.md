@@ -19,8 +19,8 @@ pnpm neon:env-pull   # writes NEON_* vars to .env.local
 
 `neon.ts` enables:
 
-- `auth: true` — Neon Managed Auth
-- `preview.aiGateway: true` — branch-scoped AI Gateway (`NEON_AI_GATEWAY_*`)
+- `auth: true` — Neon Managed Auth (OAuth-only on production `https://pi.qredence.ai`)
+- `preview.aiGateway: false` — disabled on production (public deployment runs BYOK-only)
 - `dataApi: false` — Data API stays off
 
 AI Gateway requires a paid Neon plan and `aws-us-east-2`.
@@ -44,8 +44,8 @@ branch pin is gitignored.
 | `NEON_AUTH_ISSUER`                                     | Yes      | Fail-closed bearer JWTs                                                     |
 | `FLEET_PI_CHAT_DATABASE_URL`                           | Yes      | `fleet_pi_app` role; mirrors + settings                                     |
 | `BETTER_AUTH_SECRET`                                   | Yes      | BYOK AES-GCM encryption                                                     |
-| `NEON_AI_GATEWAY_TOKEN`                                | Yes*     | *When `preview.aiGateway` enabled                                           |
-| `NEON_AI_GATEWAY_BASE_URL`                             | Yes*     | Bare branch gateway host                                                    |
+| `NEON_AI_GATEWAY_TOKEN`                                | Optional | Omit in public BYOK-only production                                         |
+| `NEON_AI_GATEWAY_BASE_URL`                             | Optional | Omit in public BYOK-only production; pair with token when set               |
 | `VITE_PUBLIC_POSTHOG_KEY` / `VITE_PUBLIC_POSTHOG_HOST` | Optional | PostHog product analytics (browser)                                         |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`            | Optional | OAuth via Managed Auth; register callbacks on the active workers.dev origin |
 

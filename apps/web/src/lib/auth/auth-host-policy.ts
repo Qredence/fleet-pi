@@ -1,4 +1,4 @@
-export const PRODUCTION_AUTH_URL = "https://fleet-pi-web.workers.dev"
+export const PRODUCTION_AUTH_URL = "https://pi.qredence.ai"
 
 export const LOCAL_AUTH_URL = "http://localhost:3000"
 
@@ -9,7 +9,7 @@ export const LOCAL_TRUSTED_ORIGINS = [
 ] as const
 
 /** Explicit production hosts only — preview origins come from BETTER_AUTH_URL. */
-export const HOSTED_AUTH_HOSTS = ["fleet-pi-web.workers.dev"] as const
+export const HOSTED_AUTH_HOSTS = ["pi.qredence.ai"] as const
 
 export function toAuthHost(value: string) {
   try {

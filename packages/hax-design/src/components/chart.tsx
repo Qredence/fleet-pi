@@ -10,10 +10,34 @@ const THEMES = { light: "", dark: ".dark" } as const
 
 const INITIAL_DIMENSION = { width: 320, height: 200 } as const
 const CHART_TOKEN_PATTERN = /[^\w-]/g
+const SAFE_HEX_COLOR_PATTERN = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i
+const SAFE_VAR_COLOR_PATTERN = /^var\(--[a-z0-9_-]+\)$/i
+const SAFE_FUNC_COLOR_PATTERN =
+  /^(?:rgb|rgba|hsl|hsla|oklch|oklab|lch|lab|color-mix)\([a-z0-9\s.,%/+-]+\)$/i
+const SAFE_NAMED_COLOR_PATTERN = /^[a-z]{2,32}$/i
 type TooltipNameType = number | string
 
 export function sanitizeChartToken(value: string) {
   return value.replace(CHART_TOKEN_PATTERN, "_")
+}
+
+/**
+ * Allowlists CSS color syntax before interpolation into `<style>` so dynamic
+ * chart config values cannot inject arbitrary CSS rules or break out of tags.
+ */
+export function sanitizeChartColor(value: string | undefined): string | null {
+  if (!value) return null
+  const trimmed = value.trim()
+  if (!trimmed || trimmed.length > 128) return null
+  if (
+    SAFE_HEX_COLOR_PATTERN.test(trimmed) ||
+    SAFE_VAR_COLOR_PATTERN.test(trimmed) ||
+    SAFE_FUNC_COLOR_PATTERN.test(trimmed) ||
+    SAFE_NAMED_COLOR_PATTERN.test(trimmed)
+  ) {
+    return trimmed
+  }
+  return null
 }
 
 export function getChartColorVarName(key: string) {
@@ -110,11 +134,13 @@ const ChartStyle = ({ id, config }: { id: string; config: ChartConfig }) => {
 ${prefix} [data-chart="${sanitizedId}"] {
 ${colorConfig
   .map(([key, itemConfig]) => {
-    const color =
+    const rawColor =
       itemConfig.theme?.[theme as keyof typeof itemConfig.theme] ??
       itemConfig.color
+    const color = sanitizeChartColor(rawColor)
     return color ? `  ${getChartColorVarName(key)}: ${color};` : null
   })
+  .filter(Boolean)
   .join("\n")}
 }
 `

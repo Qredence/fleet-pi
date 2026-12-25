@@ -1,4 +1,5 @@
 import { isNeonManagedAuthConfigured } from "@/lib/auth/auth-mode"
+import { validateCsrfRequest } from "@/lib/auth/csrf"
 import {
   parseBearerToken,
   verifyNeonAuthAccessToken,
@@ -33,24 +34,48 @@ export function isChatAuthRequired(env: NodeJS.ProcessEnv = process.env) {
   )
 }
 
+function isMutatingHttpMethod(method: string) {
+  const normalized = method.toUpperCase()
+  return (
+    normalized === "POST" ||
+    normalized === "PUT" ||
+    normalized === "PATCH" ||
+    normalized === "DELETE"
+  )
+}
+
 export async function getChatAuthSession(request: Request) {
   const bearer = parseBearerToken(request)
   if (bearer) {
+    // Fail closed when an explicit Bearer token is invalid or expired rather
+    // than silently falling back to ambient cookies.
     const verified = await verifyNeonAuthAccessToken(bearer)
-    if (verified) {
-      return {
-        user: {
-          id: verified.sub,
-          email: verified.email ?? "",
-          name: verified.email?.split("@")[0] ?? "User",
-        },
-        session: {
-          id: verified.sub,
-          userId: verified.sub,
-          token: bearer,
-        },
-      }
+    if (!verified) {
+      return null
     }
+    return {
+      user: {
+        id: verified.sub,
+        email: verified.email ?? "",
+        name: verified.email?.split("@")[0] ?? "User",
+      },
+      session: {
+        id: verified.sub,
+        userId: verified.sub,
+        token: bearer,
+      },
+    }
+  }
+
+  // Defense-in-depth against same-site and cross-site CSRF: on Neon Managed
+  // Auth, mutating API requests must use a verified Bearer JWT (sent by
+  // chat-fetch.ts) or pass explicit CSRF validation rather than raw cookies.
+  if (
+    isNeonManagedAuthConfigured() &&
+    isMutatingHttpMethod(request.method) &&
+    !validateCsrfRequest(request).ok
+  ) {
+    return null
   }
 
   const { auth } = await import("@/lib/auth/server")

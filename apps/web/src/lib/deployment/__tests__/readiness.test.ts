@@ -118,25 +118,42 @@ describe("validateDeploymentReadiness", () => {
     expect(result.ok).toBe(true)
   })
 
-  it("requires Neon AI Gateway env on Cloudflare", () => {
+  it("allows BYOK-only Cloudflare deployments without Neon AI Gateway env", () => {
     const result = validateDeploymentReadiness({
       trustZone: "cloudflare-production",
       env: {
         BETTER_AUTH_SECRET: "secret",
-        BETTER_AUTH_URL: "https://app.example",
+        BETTER_AUTH_URL: "https://pi.qredence.ai",
         FLEET_PI_AUTH_DATABASE_URL: "postgres://auth",
         FLEET_PI_CHAT_DATABASE_URL: "postgres://chat",
-        BETTER_AUTH_TRUSTED_ORIGINS: "https://app.example",
+        BETTER_AUTH_TRUSTED_ORIGINS: "https://pi.qredence.ai",
       },
     })
 
+    expect(result.ok).toBe(true)
     expect(
-      result.checks.find((check) => check.id === "env:NEON_AI_GATEWAY_TOKEN")
-        ?.ok
-    ).toBe(false)
+      result.checks.find((check) => check.id === "env:NEON_AI_GATEWAY")?.ok
+    ).toBe(true)
+  })
+
+  it("rejects half-configured Neon AI Gateway env on Cloudflare", () => {
+    const tokenOnly = validateDeploymentReadiness({
+      trustZone: "cloudflare-production",
+      env: {
+        BETTER_AUTH_SECRET: "secret",
+        BETTER_AUTH_URL: "https://pi.qredence.ai",
+        FLEET_PI_AUTH_DATABASE_URL: "postgres://auth",
+        FLEET_PI_CHAT_DATABASE_URL: "postgres://chat",
+        BETTER_AUTH_TRUSTED_ORIGINS: "https://pi.qredence.ai",
+        NEON_AI_GATEWAY_TOKEN: "nt_live_test",
+      },
+    })
+
+    expect(tokenOnly.ok).toBe(false)
     expect(
-      result.checks.find((check) => check.id === "env:NEON_AI_GATEWAY_BASE_URL")
-        ?.ok
+      tokenOnly.checks.find(
+        (check) => check.id === "env:NEON_AI_GATEWAY_BASE_URL"
+      )?.ok
     ).toBe(false)
   })
 

@@ -9,7 +9,7 @@ export default defineConfig({
   auth: true,
   dataApi: false,
   preview: {
-    aiGateway: true,
+    aiGateway: false,
     // Proof-only private bucket; see agent-workspace/scratch/tmp/neon-object-storage-spike.mjs
     buckets: {
       "fleet-pi-spike": {},

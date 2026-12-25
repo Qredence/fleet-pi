@@ -1,6 +1,7 @@
 import handler from "@tanstack/react-start/server-entry"
 
 import { enforceNamedEdgeRateLimit } from "@/lib/deployment/edge-rate-limit"
+import { withSecurityHeaders } from "@/lib/deployment/security-headers"
 import {
   bindWorkerCtx,
   bindWorkerEnv,
@@ -9,7 +10,8 @@ import {
 
 /**
  * Wraps TanStack Start's handler so database pools are created per request.
- * Named rate limits run before chat or auth handlers.
+ * Named rate limits run before chat or auth handlers, and security headers
+ * wrap every response.
  */
 export default {
   async fetch(request: Request, ...rest: Array<unknown>) {
@@ -17,9 +19,9 @@ export default {
       request,
       env: rest[0] instanceof Object ? rest[0] : undefined,
     })
-    if (limited) return limited
+    if (limited) return withSecurityHeaders(request, limited)
 
-    return runInRequestScope(async () => {
+    const response = await runInRequestScope(async () => {
       bindWorkerEnv(rest[0])
       bindWorkerCtx(rest[1])
       return await (
@@ -29,5 +31,7 @@ export default {
         ) => Promise<Response>
       )(request, ...rest)
     })
+
+    return withSecurityHeaders(request, response)
   },
 }

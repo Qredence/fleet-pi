@@ -94,7 +94,9 @@ export function isNeonManagedAuthClientEnabled() {
 export function isLocalAnonymousAuthAllowed(
   env: NodeJS.ProcessEnv = process.env
 ) {
-  if (isHostedDeployment()) {
+  // Check both server env and Vite build-time client config so browser bundles
+  // on hosted Neon Managed Auth never offer an anonymous sign-in bypass.
+  if (isHostedDeployment() || isNeonManagedAuthClientEnabled()) {
     return false
   }
   return !isNeonManagedAuthConfigured(env)

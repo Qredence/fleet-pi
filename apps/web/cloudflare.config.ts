@@ -12,7 +12,18 @@ export default defineConfig(({ isPreview }) => {
       compatibilityDate: "2026-10-09",
       compatibilityFlags: ["nodejs_compat"],
       entrypoint: "./src/worker.ts",
-      observability: { enabled: true },
+      domains: isPreview
+        ? undefined
+        : [{ hostname: "pi.qredence.ai", production: true, previews: false }],
+      workersDev: false,
+      previewUrls: true,
+      placement: { mode: "targeted", region: "aws:us-east-2" },
+      observability: {
+        enabled: true,
+        redactQueryString: true,
+        logs: { enabled: true, headSamplingRate: 1 },
+        traces: { enabled: true, headSamplingRate: 0.1 },
+      },
       // One SQLite Durable Object per user owns that user's Pi Durable storage.
       // Accessed via `ctx.exports.UserPiDurable` so Previews get isolated namespaces.
       exports: {
@@ -42,6 +53,10 @@ export default defineConfig(({ isPreview }) => {
               FLEET_PI_CHAT_START: bindings.rateLimit({
                 namespace: "1002",
                 simple: { limit: 30, period: 60 },
+              }),
+              FLEET_PI_API_MUTATE: bindings.rateLimit({
+                namespace: "1003",
+                simple: { limit: 60, period: 60 },
               }),
             }),
       },

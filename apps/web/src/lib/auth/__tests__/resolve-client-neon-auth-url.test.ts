@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it } from "vitest"
 
-import { resolveClientNeonAuthUrl } from "../auth-mode"
+import {
+  isLocalAnonymousAuthAllowed,
+  resolveClientNeonAuthUrl,
+} from "../auth-mode"
 
 describe("resolveClientNeonAuthUrl", () => {
   const previousVite = import.meta.env.VITE_NEON_AUTH_URL
@@ -38,6 +41,16 @@ describe("resolveClientNeonAuthUrl", () => {
     import.meta.env.VITE_NEON_AUTH_URL = ""
 
     expect(resolveClientNeonAuthUrl()).toBe("")
+  })
+
+  it("disables local anonymous auth in browser bundles when VITE_NEON_AUTH_URL is set", () => {
+    import.meta.env.VITE_NEON_AUTH_URL =
+      "https://ep-example.neonauth.aws.neon.tech/neondb/auth"
+
+    expect(isLocalAnonymousAuthAllowed({})).toBe(false)
+
+    import.meta.env.VITE_NEON_AUTH_URL = ""
+    expect(isLocalAnonymousAuthAllowed({})).toBe(true)
   })
 })
 

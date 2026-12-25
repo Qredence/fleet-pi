@@ -9,15 +9,25 @@ import { workspaceTreeHandler } from "../workspace/tree"
 
 import type * as WorkspaceQuery from "@/lib/workspace/workspace-query"
 
-const { createWorkspaceReindexResponse, getSession, resolveWorkspaceContext } =
-  vi.hoisted(() => ({
-    createWorkspaceReindexResponse: vi.fn(),
-    getSession: vi.fn(),
-    resolveWorkspaceContext: vi.fn(),
-  }))
+const {
+  createWorkspaceReindexResponse,
+  getSession,
+  resolveWorkspaceContext,
+  verifyNeonAuthAccessToken,
+} = vi.hoisted(() => ({
+  createWorkspaceReindexResponse: vi.fn(),
+  getSession: vi.fn(),
+  resolveWorkspaceContext: vi.fn(),
+  verifyNeonAuthAccessToken: vi.fn(),
+}))
 
 vi.mock("@/lib/auth/server", () => ({
   auth: { api: { getSession } },
+}))
+
+vi.mock("@/lib/auth/jwt-verify", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/auth/jwt-verify")>()),
+  verifyNeonAuthAccessToken,
 }))
 
 vi.mock("@/lib/workspace/workspace-context", () => ({
@@ -50,6 +60,7 @@ describe("workspace deployment auth", () => {
     getSession.mockReset()
     resolveWorkspaceContext.mockReset()
     createWorkspaceReindexResponse.mockReset()
+    verifyNeonAuthAccessToken.mockReset()
   })
 
   it("rejects anonymous workspace reads on Cloudflare", async () => {
@@ -123,11 +134,12 @@ describe("workspace deployment auth", () => {
   })
 
   it("rate limits repeated authenticated reindex requests", async () => {
-    getSession.mockResolvedValue({
-      user: { id: "user-1", email: "user@example.test" },
+    verifyNeonAuthAccessToken.mockResolvedValue({
+      sub: "user-1",
+      email: "user@example.test",
     })
     const request = () =>
-      new Request("https://fleet-pi-web.workers.dev/api/workspace/reindex", {
+      new Request("https://pi.qredence.ai/api/workspace/reindex", {
         method: "POST",
         headers: { Authorization: "Bearer test-token" },
       })

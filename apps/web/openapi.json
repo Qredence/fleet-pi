@@ -307,6 +307,7 @@
                   },
                   "message": {
                     "type": "string",
+                    "maxLength": 200000,
                     "description": "User message"
                   },
                   "operationId": {
@@ -2648,10 +2649,12 @@
                           ]
                         },
                         "defaultModel": {
-                          "type": "string"
+                          "type": "string",
+                          "maxLength": 256
                         },
                         "defaultProvider": {
-                          "type": "string"
+                          "type": "string",
+                          "maxLength": 128
                         },
                         "defaultThinkingLevel": {
                           "type": "string",
@@ -2673,15 +2676,19 @@
                           "type": "array",
                           "items": {
                             "type": "string",
-                            "minLength": 1
-                          }
+                            "minLength": 1,
+                            "maxLength": 256
+                          },
+                          "maxItems": 100
                         },
                         "extensions": {
                           "type": "array",
                           "items": {
                             "type": "string",
-                            "minLength": 1
-                          }
+                            "minLength": 1,
+                            "maxLength": 512
+                          },
+                          "maxItems": 100
                         },
                         "followUpMode": {
                           "type": "string",
@@ -2701,7 +2708,8 @@
                                 "additionalProperties": {}
                               }
                             ]
-                          }
+                          },
+                          "maxItems": 100
                         },
                         "permissionMode": {
                           "type": "string",
@@ -2712,8 +2720,10 @@
                           "type": "array",
                           "items": {
                             "type": "string",
-                            "minLength": 1
-                          }
+                            "minLength": 1,
+                            "maxLength": 512
+                          },
+                          "maxItems": 100
                         },
                         "retry": {
                           "type": "object",
@@ -2740,8 +2750,10 @@
                           "type": "array",
                           "items": {
                             "type": "string",
-                            "minLength": 1
-                          }
+                            "minLength": 1,
+                            "maxLength": 512
+                          },
+                          "maxItems": 100
                         },
                         "steeringMode": {
                           "type": "string",
@@ -2752,8 +2764,10 @@
                           "type": "array",
                           "items": {
                             "type": "string",
-                            "minLength": 1
-                          }
+                            "minLength": 1,
+                            "maxLength": 512
+                          },
+                          "maxItems": 100
                         },
                         "transport": {
                           "type": "string",
@@ -2780,11 +2794,13 @@
                             "properties": {
                               "name": {
                                 "type": "string",
-                                "minLength": 1
+                                "minLength": 1,
+                                "maxLength": 100
                               },
                               "url": {
                                 "type": "string",
-                                "minLength": 1
+                                "minLength": 1,
+                                "maxLength": 2048
                               },
                               "protocol": {
                                 "type": "string",
@@ -2793,12 +2809,14 @@
                               "headers": {
                                 "type": "object",
                                 "additionalProperties": {
-                                  "type": "string"
+                                  "type": "string",
+                                  "maxLength": 4096
                                 }
                               }
                             },
                             "required": ["name", "url"]
-                          }
+                          },
+                          "maxItems": 10
                         }
                       },
                       "required": [
@@ -2840,10 +2858,12 @@
                           }
                         },
                         "defaultModel": {
-                          "type": "string"
+                          "type": "string",
+                          "maxLength": 256
                         },
                         "defaultProvider": {
-                          "type": "string"
+                          "type": "string",
+                          "maxLength": 128
                         },
                         "defaultThinkingLevel": {
                           "type": "string",
@@ -2865,15 +2885,19 @@
                           "type": ["array", "null"],
                           "items": {
                             "type": "string",
-                            "minLength": 1
-                          }
+                            "minLength": 1,
+                            "maxLength": 256
+                          },
+                          "maxItems": 100
                         },
                         "extensions": {
                           "type": "array",
                           "items": {
                             "type": "string",
-                            "minLength": 1
-                          }
+                            "minLength": 1,
+                            "maxLength": 512
+                          },
+                          "maxItems": 100
                         },
                         "followUpMode": {
                           "type": "string",
@@ -2893,7 +2917,8 @@
                                 "additionalProperties": {}
                               }
                             ]
-                          }
+                          },
+                          "maxItems": 100
                         },
                         "permissionMode": {
                           "type": "string",
@@ -2904,8 +2929,10 @@
                           "type": "array",
                           "items": {
                             "type": "string",
-                            "minLength": 1
-                          }
+                            "minLength": 1,
+                            "maxLength": 512
+                          },
+                          "maxItems": 100
                         },
                         "retry": {
                           "type": "object",
@@ -2931,8 +2958,10 @@
                           "type": "array",
                           "items": {
                             "type": "string",
-                            "minLength": 1
-                          }
+                            "minLength": 1,
+                            "maxLength": 512
+                          },
+                          "maxItems": 100
                         },
                         "steeringMode": {
                           "type": "string",
@@ -2943,8 +2972,10 @@
                           "type": "array",
                           "items": {
                             "type": "string",
-                            "minLength": 1
-                          }
+                            "minLength": 1,
+                            "maxLength": 512
+                          },
+                          "maxItems": 100
                         },
                         "transport": {
                           "type": "string",
@@ -2971,11 +3002,13 @@
                             "properties": {
                               "name": {
                                 "type": "string",
-                                "minLength": 1
+                                "minLength": 1,
+                                "maxLength": 100
                               },
                               "url": {
                                 "type": "string",
-                                "minLength": 1
+                                "minLength": 1,
+                                "maxLength": 2048
                               },
                               "protocol": {
                                 "type": "string",
@@ -2984,12 +3017,14 @@
                               "headers": {
                                 "type": "object",
                                 "additionalProperties": {
-                                  "type": "string"
+                                  "type": "string",
+                                  "maxLength": 4096
                                 }
                               }
                             },
                             "required": ["name", "url"]
-                          }
+                          },
+                          "maxItems": 10
                         }
                       },
                       "additionalProperties": false,
@@ -3077,10 +3112,12 @@
                         }
                       },
                       "defaultModel": {
-                        "type": "string"
+                        "type": "string",
+                        "maxLength": 256
                       },
                       "defaultProvider": {
-                        "type": "string"
+                        "type": "string",
+                        "maxLength": 128
                       },
                       "defaultThinkingLevel": {
                         "type": "string",
@@ -3102,15 +3139,19 @@
                         "type": ["array", "null"],
                         "items": {
                           "type": "string",
-                          "minLength": 1
-                        }
+                          "minLength": 1,
+                          "maxLength": 256
+                        },
+                        "maxItems": 100
                       },
                       "extensions": {
                         "type": "array",
                         "items": {
                           "type": "string",
-                          "minLength": 1
-                        }
+                          "minLength": 1,
+                          "maxLength": 512
+                        },
+                        "maxItems": 100
                       },
                       "followUpMode": {
                         "type": "string",
@@ -3130,7 +3171,8 @@
                               "additionalProperties": {}
                             }
                           ]
-                        }
+                        },
+                        "maxItems": 100
                       },
                       "permissionMode": {
                         "type": "string",
@@ -3141,8 +3183,10 @@
                         "type": "array",
                         "items": {
                           "type": "string",
-                          "minLength": 1
-                        }
+                          "minLength": 1,
+                          "maxLength": 512
+                        },
+                        "maxItems": 100
                       },
                       "retry": {
                         "type": "object",
@@ -3168,8 +3212,10 @@
                         "type": "array",
                         "items": {
                           "type": "string",
-                          "minLength": 1
-                        }
+                          "minLength": 1,
+                          "maxLength": 512
+                        },
+                        "maxItems": 100
                       },
                       "steeringMode": {
                         "type": "string",
@@ -3180,8 +3226,10 @@
                         "type": "array",
                         "items": {
                           "type": "string",
-                          "minLength": 1
-                        }
+                          "minLength": 1,
+                          "maxLength": 512
+                        },
+                        "maxItems": 100
                       },
                       "transport": {
                         "type": "string",
@@ -3208,11 +3256,13 @@
                           "properties": {
                             "name": {
                               "type": "string",
-                              "minLength": 1
+                              "minLength": 1,
+                              "maxLength": 100
                             },
                             "url": {
                               "type": "string",
-                              "minLength": 1
+                              "minLength": 1,
+                              "maxLength": 2048
                             },
                             "protocol": {
                               "type": "string",
@@ -3221,12 +3271,14 @@
                             "headers": {
                               "type": "object",
                               "additionalProperties": {
-                                "type": "string"
+                                "type": "string",
+                                "maxLength": 4096
                               }
                             }
                           },
                           "required": ["name", "url"]
-                        }
+                        },
+                        "maxItems": 10
                       }
                     },
                     "additionalProperties": false,
@@ -3282,10 +3334,12 @@
                           ]
                         },
                         "defaultModel": {
-                          "type": "string"
+                          "type": "string",
+                          "maxLength": 256
                         },
                         "defaultProvider": {
-                          "type": "string"
+                          "type": "string",
+                          "maxLength": 128
                         },
                         "defaultThinkingLevel": {
                           "type": "string",
@@ -3307,15 +3361,19 @@
                           "type": "array",
                           "items": {
                             "type": "string",
-                            "minLength": 1
-                          }
+                            "minLength": 1,
+                            "maxLength": 256
+                          },
+                          "maxItems": 100
                         },
                         "extensions": {
                           "type": "array",
                           "items": {
                             "type": "string",
-                            "minLength": 1
-                          }
+                            "minLength": 1,
+                            "maxLength": 512
+                          },
+                          "maxItems": 100
                         },
                         "followUpMode": {
                           "type": "string",
@@ -3335,7 +3393,8 @@
                                 "additionalProperties": {}
                               }
                             ]
-                          }
+                          },
+                          "maxItems": 100
                         },
                         "permissionMode": {
                           "type": "string",
@@ -3346,8 +3405,10 @@
                           "type": "array",
                           "items": {
                             "type": "string",
-                            "minLength": 1
-                          }
+                            "minLength": 1,
+                            "maxLength": 512
+                          },
+                          "maxItems": 100
                         },
                         "retry": {
                           "type": "object",
@@ -3374,8 +3435,10 @@
                           "type": "array",
                           "items": {
                             "type": "string",
-                            "minLength": 1
-                          }
+                            "minLength": 1,
+                            "maxLength": 512
+                          },
+                          "maxItems": 100
                         },
                         "steeringMode": {
                           "type": "string",
@@ -3386,8 +3449,10 @@
                           "type": "array",
                           "items": {
                             "type": "string",
-                            "minLength": 1
-                          }
+                            "minLength": 1,
+                            "maxLength": 512
+                          },
+                          "maxItems": 100
                         },
                         "transport": {
                           "type": "string",
@@ -3414,11 +3479,13 @@
                             "properties": {
                               "name": {
                                 "type": "string",
-                                "minLength": 1
+                                "minLength": 1,
+                                "maxLength": 100
                               },
                               "url": {
                                 "type": "string",
-                                "minLength": 1
+                                "minLength": 1,
+                                "maxLength": 2048
                               },
                               "protocol": {
                                 "type": "string",
@@ -3427,12 +3494,14 @@
                               "headers": {
                                 "type": "object",
                                 "additionalProperties": {
-                                  "type": "string"
+                                  "type": "string",
+                                  "maxLength": 4096
                                 }
                               }
                             },
                             "required": ["name", "url"]
-                          }
+                          },
+                          "maxItems": 10
                         }
                       },
                       "required": [
@@ -3474,10 +3543,12 @@
                           }
                         },
                         "defaultModel": {
-                          "type": "string"
+                          "type": "string",
+                          "maxLength": 256
                         },
                         "defaultProvider": {
-                          "type": "string"
+                          "type": "string",
+                          "maxLength": 128
                         },
                         "defaultThinkingLevel": {
                           "type": "string",
@@ -3499,15 +3570,19 @@
                           "type": ["array", "null"],
                           "items": {
                             "type": "string",
-                            "minLength": 1
-                          }
+                            "minLength": 1,
+                            "maxLength": 256
+                          },
+                          "maxItems": 100
                         },
                         "extensions": {
                           "type": "array",
                           "items": {
                             "type": "string",
-                            "minLength": 1
-                          }
+                            "minLength": 1,
+                            "maxLength": 512
+                          },
+                          "maxItems": 100
                         },
                         "followUpMode": {
                           "type": "string",
@@ -3527,7 +3602,8 @@
                                 "additionalProperties": {}
                               }
                             ]
-                          }
+                          },
+                          "maxItems": 100
                         },
                         "permissionMode": {
                           "type": "string",
@@ -3538,8 +3614,10 @@
                           "type": "array",
                           "items": {
                             "type": "string",
-                            "minLength": 1
-                          }
+                            "minLength": 1,
+                            "maxLength": 512
+                          },
+                          "maxItems": 100
                         },
                         "retry": {
                           "type": "object",
@@ -3565,8 +3643,10 @@
                           "type": "array",
                           "items": {
                             "type": "string",
-                            "minLength": 1
-                          }
+                            "minLength": 1,
+                            "maxLength": 512
+                          },
+                          "maxItems": 100
                         },
                         "steeringMode": {
                           "type": "string",
@@ -3577,8 +3657,10 @@
                           "type": "array",
                           "items": {
                             "type": "string",
-                            "minLength": 1
-                          }
+                            "minLength": 1,
+                            "maxLength": 512
+                          },
+                          "maxItems": 100
                         },
                         "transport": {
                           "type": "string",
@@ -3605,11 +3687,13 @@
                             "properties": {
                               "name": {
                                 "type": "string",
-                                "minLength": 1
+                                "minLength": 1,
+                                "maxLength": 100
                               },
                               "url": {
                                 "type": "string",
-                                "minLength": 1
+                                "minLength": 1,
+                                "maxLength": 2048
                               },
                               "protocol": {
                                 "type": "string",
@@ -3618,12 +3702,14 @@
                               "headers": {
                                 "type": "object",
                                 "additionalProperties": {
-                                  "type": "string"
+                                  "type": "string",
+                                  "maxLength": 4096
                                 }
                               }
                             },
                             "required": ["name", "url"]
-                          }
+                          },
+                          "maxItems": 10
                         }
                       },
                       "additionalProperties": false,

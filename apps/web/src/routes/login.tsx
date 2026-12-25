@@ -2,7 +2,10 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
 
-import { isLocalAnonymousAuthAllowed } from "@/lib/auth/auth-mode"
+import {
+  isLocalAnonymousAuthAllowed,
+  isNeonManagedAuthClientEnabled,
+} from "@/lib/auth/auth-mode"
 import { signIn, signUp, useSession } from "@/lib/auth/use-auth"
 import {
   LoginPage,
@@ -25,6 +28,7 @@ async function handleGoogleSignIn() {
 function LoginRoute() {
   const navigate = useNavigate()
   const { data: session, isPending: sessionLoading } = useSession()
+  const oauthOnly = isNeonManagedAuthClientEnabled()
   const [mode, setMode] = useState<"signin" | "signup">("signin")
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
@@ -86,19 +90,35 @@ function LoginRoute() {
     }
   }
 
+  async function handleOAuthSignIn() {
+    setError(null)
+    setLoading(true)
+    try {
+      await handleGoogleSignIn()
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not start Google sign-in."
+      )
+      setLoading(false)
+    }
+  }
+
   return (
     <LoginPage
-      mode={mode}
+      mode={oauthOnly ? "signin" : mode}
+      oauthOnly={oauthOnly}
       email={email}
       password={password}
       name={name}
       loading={loading}
       error={error}
-      title={mode === "signin" ? "Sign in" : "Create account"}
+      title={oauthOnly || mode === "signin" ? "Sign in" : "Create account"}
       subtitle={
-        mode === "signin"
-          ? "Sign in to your account"
-          : "Create a new account to get started"
+        oauthOnly
+          ? "Sign in with Google to continue"
+          : mode === "signin"
+            ? "Sign in to your account"
+            : "Create a new account to get started"
       }
       submitLabel={mode === "signin" ? "Sign in" : "Create account"}
       loadingLabel="Please wait..."
@@ -116,9 +136,9 @@ function LoginRoute() {
       onPasswordChange={setPassword}
       onNameChange={setName}
       onEmailSubmit={handleEmailSubmit}
-      onGoogleSignIn={handleGoogleSignIn}
+      onGoogleSignIn={handleOAuthSignIn}
       onContinueWithoutAuth={
-        isLocalAnonymousAuthAllowed()
+        !oauthOnly && isLocalAnonymousAuthAllowed()
           ? () => void navigate({ to: "/" })
           : undefined
       }

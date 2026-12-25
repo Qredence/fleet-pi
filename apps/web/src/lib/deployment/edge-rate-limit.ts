@@ -2,10 +2,12 @@ import { isCloudflareDeployment } from "./environment"
 
 export const FLEET_PI_SIGN_IN_RATE_LIMIT = "FLEET_PI_SIGN_IN"
 export const FLEET_PI_CHAT_START_RATE_LIMIT = "FLEET_PI_CHAT_START"
+export const FLEET_PI_API_MUTATE_RATE_LIMIT = "FLEET_PI_API_MUTATE"
 
 export const EDGE_RATE_LIMIT_RULES = {
   [FLEET_PI_SIGN_IN_RATE_LIMIT]: { limit: 10, periodSeconds: 60 },
   [FLEET_PI_CHAT_START_RATE_LIMIT]: { limit: 30, periodSeconds: 60 },
+  [FLEET_PI_API_MUTATE_RATE_LIMIT]: { limit: 60, periodSeconds: 60 },
 } as const
 
 type RateLimitRuleName = keyof typeof EDGE_RATE_LIMIT_RULES
@@ -32,24 +34,67 @@ function pruneMemoryBuckets(now: number) {
   }
 }
 
+const API_MUTATE_PATHS = new Set([
+  "/api/chat/models/discover",
+  "/api/chat/providers",
+  "/api/chat/settings",
+  "/api/chat/account",
+  "/api/chat/session",
+  "/api/chat/question",
+  "/api/chat/tool-approval",
+  "/api/chat/abort",
+  "/api/workspace/reindex",
+  "/api/sandbox/settings",
+])
+
 export function rateLimitRuleForRequest(
   request: Request
 ): RateLimitRuleName | undefined {
-  if (request.method !== "POST") return undefined
+  const method = request.method.toUpperCase()
   const { pathname } = new URL(request.url)
+
+  if (pathname.startsWith("/api/auth/")) {
+    if (
+      method === "POST" ||
+      method === "PUT" ||
+      method === "PATCH" ||
+      method === "DELETE"
+    ) {
+      return FLEET_PI_SIGN_IN_RATE_LIMIT
+    }
+    if (method === "GET" && pathname.startsWith("/api/auth/callback/")) {
+      return FLEET_PI_SIGN_IN_RATE_LIMIT
+    }
+    if (method === "GET" && pathname === "/api/auth/token") {
+      return FLEET_PI_API_MUTATE_RATE_LIMIT
+    }
+    return undefined
+  }
+
   if (
-    pathname === "/api/chat" ||
-    pathname === "/api/chat/new" ||
-    pathname === "/api/chat/resume"
+    method === "POST" &&
+    (pathname === "/api/chat" ||
+      pathname === "/api/chat/new" ||
+      pathname === "/api/chat/resume" ||
+      pathname === "/api/chat/fork")
   ) {
     return FLEET_PI_CHAT_START_RATE_LIMIT
   }
+
   if (
-    pathname.startsWith("/api/auth/") &&
-    /sign-in|sign-up|callback/.test(pathname)
+    (method === "POST" ||
+      method === "PUT" ||
+      method === "PATCH" ||
+      method === "DELETE") &&
+    API_MUTATE_PATHS.has(pathname)
   ) {
-    return FLEET_PI_SIGN_IN_RATE_LIMIT
+    return FLEET_PI_API_MUTATE_RATE_LIMIT
   }
+
+  if (method === "GET" && pathname === "/api/sandbox/preview") {
+    return FLEET_PI_API_MUTATE_RATE_LIMIT
+  }
+
   return undefined
 }
 
@@ -127,9 +172,13 @@ function clientKey(request: Request) {
 }
 
 function tooManyRequests(ruleName: RateLimitRuleName) {
+  const { periodSeconds } = EDGE_RATE_LIMIT_RULES[ruleName]
   return Response.json(
     { error: "rate-limited", rule: ruleName },
-    { status: 429 }
+    {
+      status: 429,
+      headers: { "Retry-After": String(periodSeconds) },
+    }
   )
 }
 

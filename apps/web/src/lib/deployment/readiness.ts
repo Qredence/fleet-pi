@@ -305,23 +305,39 @@ export function validateDeploymentReadiness(
     )
   }
 
-  for (const name of [
-    "NEON_AI_GATEWAY_TOKEN",
-    "NEON_AI_GATEWAY_BASE_URL",
-  ] as const) {
-    const value = readEnv(name, env)
-    const set = value.length > 0
+  // Neon AI Gateway is optional on hosted deployments (public production runs
+  // BYOK-only). When configured, both token and base URL must be set together
+  // and the base URL must stay on an allowed Neon hostname.
+  const gatewayToken = readEnv("NEON_AI_GATEWAY_TOKEN", env)
+  const gatewayBaseUrl = readEnv("NEON_AI_GATEWAY_BASE_URL", env)
+  const hasGatewayToken = gatewayToken.length > 0
+  const hasGatewayBaseUrl = gatewayBaseUrl.length > 0
+  if (hasGatewayToken !== hasGatewayBaseUrl) {
     push(
-      `env:${name}`,
-      set,
-      set
-        ? `${name} is set for authenticated Neon AI Gateway chat.`
-        : `${name} is required on deployed when authenticated chat defaults to Neon AI Gateway.`
+      "env:NEON_AI_GATEWAY_TOKEN",
+      hasGatewayToken,
+      hasGatewayToken
+        ? "NEON_AI_GATEWAY_TOKEN is set."
+        : "NEON_AI_GATEWAY_TOKEN is required when NEON_AI_GATEWAY_BASE_URL is set."
+    )
+    push(
+      "env:NEON_AI_GATEWAY_BASE_URL",
+      hasGatewayBaseUrl,
+      hasGatewayBaseUrl
+        ? "NEON_AI_GATEWAY_BASE_URL is set."
+        : "NEON_AI_GATEWAY_BASE_URL is required when NEON_AI_GATEWAY_TOKEN is set."
+    )
+  } else {
+    push(
+      "env:NEON_AI_GATEWAY",
+      true,
+      hasGatewayToken
+        ? "Neon AI Gateway is configured."
+        : "Neon AI Gateway is disabled (BYOK-only mode)."
     )
   }
 
-  const gatewayBaseUrl = readEnv("NEON_AI_GATEWAY_BASE_URL", env)
-  if (gatewayBaseUrl.length > 0) {
+  if (hasGatewayBaseUrl) {
     const shapeError = validateNeonAiGatewayBaseUrlShape(gatewayBaseUrl)
     push(
       "env:NEON_AI_GATEWAY_BASE_URL:shape",

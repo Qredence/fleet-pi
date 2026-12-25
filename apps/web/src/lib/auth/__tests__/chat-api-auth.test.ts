@@ -10,11 +10,13 @@ import {
 import {
   enforceChatSessionOwnership,
   enforceRunOwnership,
+  getChatAuthSession,
   isChatAuthRequired,
   requireHostedChatAuth,
   unauthorizedChatResponse,
   withAuthenticatedChatRequest,
 } from "../chat-api-auth"
+import { issueCsrfToken } from "../csrf"
 
 vi.mock("@/lib/auth/server", () => ({
   auth: {
@@ -257,5 +259,58 @@ describe("chat-api-auth", () => {
     if (!result.ok) {
       expect(result.response.status).toBe(401)
     }
+  })
+
+  it("fails closed when an invalid Bearer token is sent instead of falling back to cookies", async () => {
+    clearDeployedChatAuthEnv()
+    process.env.NEON_AUTH_BASE_URL =
+      "https://ep-example.neonauth.aws.neon.tech/neondb/auth"
+    vi.mocked(auth.api.getSession).mockResolvedValue({
+      user: { id: "cookie-user", email: "cookie@example.com" },
+    })
+
+    const session = await getChatAuthSession(
+      new Request("https://pi.qredence.ai/api/chat/settings", {
+        method: "GET",
+        headers: { Authorization: "Bearer invalid.jwt.token" },
+      })
+    )
+
+    expect(session).toBeNull()
+    expect(auth.api.getSession).not.toHaveBeenCalled()
+  })
+
+  it("rejects cookie-only mutating API requests under Neon Managed Auth without CSRF validation", async () => {
+    clearDeployedChatAuthEnv()
+    process.env.NEON_AUTH_BASE_URL =
+      "https://ep-example.neonauth.aws.neon.tech/neondb/auth"
+    vi.mocked(auth.api.getSession).mockResolvedValue({
+      user: { id: "cookie-user", email: "cookie@example.com" },
+    })
+
+    const rejected = await requireHostedChatAuth(
+      new Request("https://pi.qredence.ai/api/chat/account", {
+        method: "DELETE",
+        headers: { Cookie: "__Secure-neon-auth.session_token=abc" },
+      })
+    )
+
+    expect(rejected.ok).toBe(false)
+    expect(auth.api.getSession).not.toHaveBeenCalled()
+
+    const csrf = issueCsrfToken(
+      new Request("https://pi.qredence.ai/api/chat/account")
+    )
+    const allowed = await requireHostedChatAuth(
+      new Request("https://pi.qredence.ai/api/chat/account", {
+        method: "DELETE",
+        headers: {
+          Origin: "https://pi.qredence.ai",
+          Cookie: `fleet_pi_csrf=${csrf.token}`,
+          "x-fleet-csrf-token": csrf.token,
+        },
+      })
+    )
+    expect(allowed.ok).toBe(true)
   })
 })

@@ -28,7 +28,7 @@ export {
   parseWranglerJsonOutput,
 } from "./wrangler-preview-json"
 
-export const PREVIEW_WORKER_SECRET_ALLOWLIST = [
+export const PREVIEW_WORKER_REQUIRED_SECRETS = [
   "FLEET_PI_CHAT_DATABASE_URL",
   "DATABASE_URL",
   "FLEET_PI_PREVIEW_DATABASE_MARKER",
@@ -41,8 +41,16 @@ export const PREVIEW_WORKER_SECRET_ALLOWLIST = [
   "BETTER_AUTH_URL",
   "BETTER_AUTH_TRUSTED_ORIGINS",
   "VITE_NEON_AUTH_URL",
+] as const
+
+export const PREVIEW_WORKER_OPTIONAL_SECRETS = [
   "NEON_AI_GATEWAY_TOKEN",
   "NEON_AI_GATEWAY_BASE_URL",
+] as const
+
+export const PREVIEW_WORKER_SECRET_ALLOWLIST = [
+  ...PREVIEW_WORKER_REQUIRED_SECRETS,
+  ...PREVIEW_WORKER_OPTIONAL_SECRETS,
 ] as const
 
 export type PreviewWorkerSecretName =
@@ -136,13 +144,13 @@ export type PreviewWorkerSecretsInput = {
   betterAuthUrl: string
   betterAuthTrustedOrigins: string
   viteNeonAuthUrl: string
-  neonAiGatewayToken: string
-  neonAiGatewayBaseUrl: string
+  neonAiGatewayToken?: string
+  neonAiGatewayBaseUrl?: string
 }
 
 export function buildPreviewWorkerSecrets(
   input: PreviewWorkerSecretsInput
-): Record<PreviewWorkerSecretName, string> {
+): Record<string, string> {
   assertPreviewChatDatabaseUrl(
     input.previewChatDatabaseUrl,
     input.productionChatDatabaseUrl
@@ -213,11 +221,11 @@ export function buildPreviewWorkerSecrets(
     )
   }
 
-  const gatewayToken = input.neonAiGatewayToken.trim()
-  const gatewayBaseUrl = input.neonAiGatewayBaseUrl.trim()
-  if (!gatewayToken || !gatewayBaseUrl) {
+  const gatewayToken = input.neonAiGatewayToken?.trim() ?? ""
+  const gatewayBaseUrl = input.neonAiGatewayBaseUrl?.trim() ?? ""
+  if (Boolean(gatewayToken) !== Boolean(gatewayBaseUrl)) {
     throw new PreviewWorkerIsolationError(
-      "PREVIEW_NEON_AI_GATEWAY_TOKEN and PREVIEW_NEON_AI_GATEWAY_BASE_URL are required for preview Workers."
+      "PREVIEW_NEON_AI_GATEWAY_TOKEN and PREVIEW_NEON_AI_GATEWAY_BASE_URL must both be set or both omitted for preview Workers."
     )
   }
 
@@ -234,8 +242,12 @@ export function buildPreviewWorkerSecrets(
     BETTER_AUTH_URL: betterAuthUrl,
     BETTER_AUTH_TRUSTED_ORIGINS: trustedOrigins,
     VITE_NEON_AUTH_URL: viteNeonAuthUrl,
-    NEON_AI_GATEWAY_TOKEN: gatewayToken,
-    NEON_AI_GATEWAY_BASE_URL: gatewayBaseUrl,
+    ...(gatewayToken && gatewayBaseUrl
+      ? {
+          NEON_AI_GATEWAY_TOKEN: gatewayToken,
+          NEON_AI_GATEWAY_BASE_URL: gatewayBaseUrl,
+        }
+      : {}),
   }
 }
 
@@ -250,7 +262,7 @@ export function findMissingPreviewSecretNames(
   secretNames: Array<string>
 ): Array<PreviewWorkerSecretName> {
   const present = new Set(secretNames)
-  return PREVIEW_WORKER_SECRET_ALLOWLIST.filter((name) => !present.has(name))
+  return PREVIEW_WORKER_REQUIRED_SECRETS.filter((name) => !present.has(name))
 }
 
 export function assertPreviewSecretAllowlist(secretNames: Array<string>) {

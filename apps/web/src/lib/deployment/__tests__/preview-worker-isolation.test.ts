@@ -196,6 +196,45 @@ describe("preview-worker-isolation", () => {
     assertPreviewSecretAllowlist(Object.keys(secrets))
   })
 
+  it("allows BYOK-only preview secrets without Neon AI Gateway and rejects half-configured pairs", () => {
+    const byokSecrets = buildPreviewWorkerSecrets({
+      previewChatDatabaseUrl: PREVIEW_CHAT_URL,
+      productionChatDatabaseUrl: PRODUCTION_CHAT_URL,
+      previewNeonAuthBaseUrl: PREVIEW_AUTH_BASE,
+      productionNeonAuthBaseUrl: PRODUCTION_AUTH_BASE,
+      previewNeonAuthJwksUrl: `${PREVIEW_AUTH_BASE}/.well-known/jwks.json`,
+      previewNeonAuthIssuer: PREVIEW_AUTH_BASE,
+      neonAuthCookieSecret: "x".repeat(32),
+      betterAuthSecret: "y".repeat(32),
+      betterAuthUrl: "https://fleet-pi-web.example.workers.dev",
+      betterAuthTrustedOrigins: "https://fleet-pi-web.example.workers.dev",
+      viteNeonAuthUrl: PREVIEW_AUTH_BASE,
+    })
+
+    expect(byokSecrets.NEON_AI_GATEWAY_TOKEN).toBeUndefined()
+    expect(byokSecrets.NEON_AI_GATEWAY_BASE_URL).toBeUndefined()
+    expect(() =>
+      assertPreviewSecretAllowlist(Object.keys(byokSecrets))
+    ).not.toThrow()
+
+    expect(() =>
+      buildPreviewWorkerSecrets({
+        previewChatDatabaseUrl: PREVIEW_CHAT_URL,
+        productionChatDatabaseUrl: PRODUCTION_CHAT_URL,
+        previewNeonAuthBaseUrl: PREVIEW_AUTH_BASE,
+        productionNeonAuthBaseUrl: PRODUCTION_AUTH_BASE,
+        previewNeonAuthJwksUrl: `${PREVIEW_AUTH_BASE}/.well-known/jwks.json`,
+        previewNeonAuthIssuer: PREVIEW_AUTH_BASE,
+        neonAuthCookieSecret: "x".repeat(32),
+        betterAuthSecret: "y".repeat(32),
+        betterAuthUrl: "https://fleet-pi-web.example.workers.dev",
+        betterAuthTrustedOrigins: "https://fleet-pi-web.example.workers.dev",
+        viteNeonAuthUrl: PREVIEW_AUTH_BASE,
+        neonAiGatewayToken: "nt_preview_only",
+      })
+    ).toThrow(PreviewWorkerIsolationError)
+  })
+
   it("refuses auth URLs that do not match the preview database endpoint", () => {
     expect(
       previewAuthMatchesDatabaseUrl(PREVIEW_AUTH_BASE, PREVIEW_CHAT_URL)
