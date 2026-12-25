@@ -41,15 +41,25 @@ overrides:
   "diff@>=5.0.0 <5.2.2": "^5.2.2"
   # Dependabot floors for transitive copies not covered by direct package ranges.
   dompurify: "^3.5.0"
-  hono: "^4.13.16"
+  hono: "^4.13.26"
   "zod@<4.6.6": "^4.6.6"
   # Dependabot fixes that require new major versions of transitive packages.
+  "domutils@>=1 <4.1.0": "^4.1.2"
   "tar@>=7 <8.0.2": "^8.0.2"
   "glob@>=13 <14.0.6": "^14.0.6"
-  "minimatch@>=7 <11.0.8": "^11.0.8"
+  "minimatch@>=7 <11.0.10": "^11.0.10"
   # Newly reported GitHub alerts in the same transitive dependency queue.
   "cross-spawn@>=7 <7.1.1": "^7.1.1"
+  "es-toolkit@>=1.26.0 <1.53.1": "^1.53.1"
+  "postcss-selector-parser@>=7 <7.1.8": "^7.1.8"
+  "semver@>=7 <7.8.6": "^7.8.6"
   "ws@>=8 <8.23.0": "^8.23.0"
+packageExtensions:
+  # neon depends on @hono/node-server without declaring its peer hono, so pnpm
+  # keeps the cached auto-installed peer across override bumps unless declared here.
+  neon:
+    dependencies:
+      hono: "^4.13.26"
 allowBuilds:
   "@google/genai": true
   # postinstall is optional install telemetry; the published dist is complete
