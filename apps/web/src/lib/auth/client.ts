@@ -11,9 +11,16 @@ type BetterAuthReactClient = ReturnType<typeof createBetterAuthClient>
 
 type NeonAuthTokenClient = BetterAuthReactClient & {
   token: () => Promise<{
-    data?: { token?: string } | null
+    data?: {
+      token?: string
+      session?: { token?: string } | null
+    } | null
     error?: unknown
   }>
+}
+
+type GetChatAuthBearerTokenOptions = {
+  forceRefresh?: boolean
 }
 
 type CachedBearer = {
@@ -23,6 +30,8 @@ type CachedBearer = {
 
 /** Refresh a bit before JWT `exp` to avoid edge expiry on slow requests. */
 const BEARER_EXPIRY_SKEW_MS = 60_000
+/** Minimum remaining lifetime for a freshly returned direct `/token` JWT. */
+const BEARER_MIN_DIRECT_LIFETIME_MS = 5_000
 /** Fallback TTL when the JWT payload has no usable `exp`. */
 const BEARER_DEFAULT_TTL_MS = 4 * 60_000
 
@@ -94,18 +103,99 @@ export function clearChatAuthBearerTokenCache() {
   inFlightBearer = null
 }
 
-async function mintChatAuthBearerToken(): Promise<string | null> {
+function isJwtLike(value: unknown): value is string {
+  if (typeof value !== "string") return false
+  const parts = value.split(".")
+  return (
+    parts.length === 3 &&
+    parts[0].length > 0 &&
+    parts[1].length > 0 &&
+    parts[2].length > 0
+  )
+}
+
+function isJwtExpiredSoon(token: string, skewMs: number): boolean {
+  const expMs = readJwtExpiryMs(token)
+  if (expMs === null) return false
+  return Date.now() >= expMs - skewMs
+}
+
+function extractBearerFromTokenResponse(data: unknown): string | null {
+  if (!data || typeof data !== "object") return null
+  const record = data as {
+    token?: unknown
+    session?: { token?: unknown } | null
+  }
+  if (
+    isJwtLike(record.token) &&
+    !isJwtExpiredSoon(record.token, BEARER_MIN_DIRECT_LIFETIME_MS)
+  ) {
+    return record.token
+  }
+  // `@neondatabase/auth` maps `/token` onto its `getSession` cache hook, so
+  // once `useSession()` populates the cache, `authClient.token()` returns the
+  // `{ session: { token: "<jwt>" }, user }` shape instead of `{ token }`.
+  if (
+    isJwtLike(record.session?.token) &&
+    !isJwtExpiredSoon(record.session.token, BEARER_EXPIRY_SKEW_MS)
+  ) {
+    return record.session.token
+  }
+  return null
+}
+
+async function fetchFreshNeonAuthBearerToken(): Promise<string | null> {
+  const authUrl = resolveClientNeonAuthUrl().replace(/\/+$/, "")
+  if (!authUrl || typeof fetch !== "function") {
+    return null
+  }
+
+  try {
+    const response = await fetch(`${authUrl}/token`, {
+      method: "GET",
+      credentials: "include",
+    })
+    if (!response.ok) {
+      return null
+    }
+
+    const headerJwt = response.headers.get("set-auth-jwt")
+    if (
+      isJwtLike(headerJwt) &&
+      !isJwtExpiredSoon(headerJwt, BEARER_MIN_DIRECT_LIFETIME_MS)
+    ) {
+      return cacheBearerToken(headerJwt)
+    }
+
+    const body = (await response.json().catch(() => null)) as unknown
+    const token = extractBearerFromTokenResponse(body)
+    return token ? cacheBearerToken(token) : null
+  } catch {
+    return null
+  }
+}
+
+async function mintChatAuthBearerToken(
+  forceRefresh: boolean
+): Promise<string | null> {
+  if (forceRefresh) {
+    return fetchFreshNeonAuthBearerToken()
+  }
+
   try {
     const { data, error } = await (authClient as NeonAuthTokenClient).token()
     if (error) {
       return null
     }
 
-    const token =
-      typeof data?.token === "string" && data.token.length > 0
-        ? data.token
-        : null
-    return token ? cacheBearerToken(token) : null
+    const token = extractBearerFromTokenResponse(data)
+    if (token) {
+      return cacheBearerToken(token)
+    }
+
+    // Adapter cache hit without a usable JWT (e.g. opaque session token or
+    // nearly expired cached JWT): bypass adapter hooks and mint directly.
+    return fetchFreshNeonAuthBearerToken()
   } catch {
     return null
   }
@@ -118,28 +208,38 @@ async function mintChatAuthBearerToken(): Promise<string | null> {
  *
  * Coalesces concurrent mint calls and caches until near JWT expiry.
  */
-export async function getChatAuthBearerToken(): Promise<string | null> {
+export async function getChatAuthBearerToken(
+  options?: GetChatAuthBearerTokenOptions
+): Promise<string | null> {
   if (!isNeonManagedAuthClientEnabled()) {
     return null
   }
 
-  const cached = getCachedBearerToken()
-  if (cached) {
-    return cached
+  const forceRefresh = options?.forceRefresh === true
+  if (forceRefresh) {
+    clearChatAuthBearerTokenCache()
+  } else {
+    const cached = getCachedBearerToken()
+    if (cached) {
+      return cached
+    }
+
+    if (inFlightBearer) {
+      return inFlightBearer
+    }
   }
 
-  if (inFlightBearer) {
-    return inFlightBearer
-  }
-
-  inFlightBearer = (async () => {
-    const first = await mintChatAuthBearerToken()
+  const mintPromise = (async () => {
+    const first = await mintChatAuthBearerToken(forceRefresh)
     if (first) return first
     // One retry covers transient proxy/session races on cold loads.
-    return mintChatAuthBearerToken()
+    return mintChatAuthBearerToken(forceRefresh)
   })().finally(() => {
-    inFlightBearer = null
+    if (inFlightBearer === mintPromise) {
+      inFlightBearer = null
+    }
   })
 
-  return inFlightBearer
+  inFlightBearer = mintPromise
+  return mintPromise
 }

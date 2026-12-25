@@ -55,10 +55,15 @@ export function isForbiddenSessionError(error: unknown) {
   return body.includes("Session belongs to another user")
 }
 
-async function withChatRequestHeaders(init?: RequestInit) {
+async function withChatRequestHeaders(
+  init?: RequestInit,
+  forceRefresh = false
+) {
   const headers = new Headers(init?.headers)
 
-  const bearer = await getChatAuthBearerToken()
+  const bearer = forceRefresh
+    ? await getChatAuthBearerToken({ forceRefresh: true })
+    : await getChatAuthBearerToken()
   if (bearer) {
     headers.set("Authorization", `Bearer ${bearer}`)
   }
@@ -67,12 +72,15 @@ async function withChatRequestHeaders(init?: RequestInit) {
 }
 
 async function fetchChatResponse(url: string, init?: RequestInit) {
-  const attempt = async (allowRetry: boolean): Promise<Response> => {
-    const headers = await withChatRequestHeaders(init)
+  const attempt = async (
+    allowRetry: boolean,
+    forceRefresh: boolean
+  ): Promise<Response> => {
+    const headers = await withChatRequestHeaders(init, forceRefresh)
     const response = await fetch(url, { ...init, headers })
     if (response.status === 401 && allowRetry) {
       clearChatAuthBearerTokenCache()
-      return attempt(false)
+      return attempt(false, true)
     }
     if (!response.ok) {
       const body = await response.text()
@@ -81,7 +89,7 @@ async function fetchChatResponse(url: string, init?: RequestInit) {
     return response
   }
 
-  return attempt(true)
+  return attempt(true, false)
 }
 
 export async function fetchJson<T>(

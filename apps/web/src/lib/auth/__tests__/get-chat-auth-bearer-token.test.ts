@@ -68,6 +68,7 @@ describe("getChatAuthBearerToken", () => {
   afterEach(async () => {
     const { clearChatAuthBearerTokenCache } = await import("../client")
     clearChatAuthBearerTokenCache()
+    vi.unstubAllGlobals()
     vi.resetModules()
     vi.clearAllMocks()
   })
@@ -153,5 +154,89 @@ describe("getChatAuthBearerToken", () => {
 
     const { getChatAuthBearerToken } = await import("../client")
     await expect(getChatAuthBearerToken()).resolves.toBeNull()
+  })
+
+  it("extracts a cached JWT when @neondatabase/auth intercepts /token with getSession data", async () => {
+    isNeonManagedAuthClientEnabled.mockReturnValue(true)
+    resolveClientNeonAuthUrl.mockReturnValue("https://pi.qredence.ai/api/auth")
+    const sessionJwt = makeJwt(600)
+    token.mockResolvedValue({
+      data: {
+        session: { token: sessionJwt, userId: "user-1" },
+        user: { id: "user-1" },
+      },
+      error: null,
+    })
+
+    const fetchMock = vi.fn()
+    vi.stubGlobal("fetch", fetchMock)
+
+    const { getChatAuthBearerToken } = await import("../client")
+    await expect(getChatAuthBearerToken()).resolves.toBe(sessionJwt)
+    expect(token).toHaveBeenCalledTimes(1)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it("falls back to direct GET /api/auth/token when adapter returns an opaque session token", async () => {
+    isNeonManagedAuthClientEnabled.mockReturnValue(true)
+    resolveClientNeonAuthUrl.mockReturnValue("https://pi.qredence.ai/api/auth")
+    const freshJwt = makeJwt(600)
+    token.mockResolvedValue({
+      data: {
+        session: { token: "opaque-session-token-not-a-jwt" },
+        user: { id: "user-1" },
+      },
+      error: null,
+    })
+
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ token: freshJwt }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    )
+    vi.stubGlobal("fetch", fetchMock)
+
+    const { getChatAuthBearerToken } = await import("../client")
+    await expect(getChatAuthBearerToken()).resolves.toBe(freshJwt)
+    expect(token).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://pi.qredence.ai/api/auth/token",
+      { method: "GET", credentials: "include" }
+    )
+  })
+
+  it("bypasses adapter cache and fetches /api/auth/token directly when forceRefresh is true", async () => {
+    isNeonManagedAuthClientEnabled.mockReturnValue(true)
+    resolveClientNeonAuthUrl.mockReturnValue("https://pi.qredence.ai/api/auth")
+    const staleJwt = makeJwt(600)
+    const freshJwt = makeJwt(900)
+    token.mockResolvedValue({
+      data: {
+        session: { token: staleJwt },
+        user: { id: "user-1" },
+      },
+      error: null,
+    })
+
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ token: freshJwt }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    )
+    vi.stubGlobal("fetch", fetchMock)
+
+    const { getChatAuthBearerToken } = await import("../client")
+    await expect(getChatAuthBearerToken()).resolves.toBe(staleJwt)
+    await expect(getChatAuthBearerToken({ forceRefresh: true })).resolves.toBe(
+      freshJwt
+    )
+    expect(token).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://pi.qredence.ai/api/auth/token",
+      { method: "GET", credentials: "include" }
+    )
   })
 })

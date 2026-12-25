@@ -1,6 +1,9 @@
 import { createRemoteJWKSet, jwtVerify } from "jose"
 
-import { isNeonManagedAuthConfigured } from "@/lib/auth/auth-mode"
+import {
+  isNeonManagedAuthConfigured,
+  resolveNeonAuthBaseUrl,
+} from "@/lib/auth/auth-mode"
 
 export type VerifiedNeonAuthToken = {
   sub: string
@@ -14,8 +17,39 @@ function resolveJwksUrl(env: NodeJS.ProcessEnv = process.env) {
   return env.NEON_AUTH_JWKS_URL?.trim() || env.NEON_AUTH_JWKS?.trim() || ""
 }
 
-function resolveNeonAuthIssuer(env: NodeJS.ProcessEnv = process.env) {
-  return env.NEON_AUTH_ISSUER?.trim() || ""
+function resolveNeonAuthIssuers(
+  env: NodeJS.ProcessEnv = process.env
+): Array<string> {
+  const configured = env.NEON_AUTH_ISSUER?.trim() || ""
+  if (!configured) {
+    return []
+  }
+
+  const issuers = [configured]
+  const baseUrl = resolveNeonAuthBaseUrl(env)
+  if (baseUrl) {
+    try {
+      const configuredUrl = new URL(configured)
+      const baseParsed = new URL(baseUrl)
+      // Managed Better Auth emits JWT `iss` as the auth endpoint origin
+      // (e.g. `https://ep-….neonauth.…`), while env files and preview
+      // derivation often pin `NEON_AUTH_ISSUER` to `NEON_AUTH_BASE_URL`
+      // (`…/<db>/auth`). When both match, accept the exact configured value
+      // and its branch-unique origin.
+      if (
+        configuredUrl.origin === baseParsed.origin &&
+        configuredUrl.pathname.replace(/\/+$/, "") ===
+          baseParsed.pathname.replace(/\/+$/, "") &&
+        configuredUrl.origin !== configured
+      ) {
+        issuers.push(configuredUrl.origin)
+      }
+    } catch {
+      // Keep the raw configured value so malformed URLs fail verification.
+    }
+  }
+
+  return issuers
 }
 
 function getJwks(env: NodeJS.ProcessEnv = process.env) {
@@ -49,16 +83,22 @@ export async function verifyNeonAuthAccessToken(
     return null
   }
 
-  const issuer = resolveNeonAuthIssuer(env)
+  const issuers = resolveNeonAuthIssuers(env)
   // Fail closed: Neon Managed Auth (and dual-host) must pin issuer so JWKS-only
   // tokens from unexpected issuers are rejected.
-  if (isNeonManagedAuthConfigured(env) && !issuer) {
+  if (isNeonManagedAuthConfigured(env) && issuers.length === 0) {
     return null
   }
 
   try {
+    const issuerOption =
+      issuers.length === 0
+        ? undefined
+        : issuers.length === 1
+          ? issuers[0]
+          : issuers
     const { payload } = await jwtVerify(token, getJwks(env), {
-      issuer: issuer || undefined,
+      issuer: issuerOption,
       audience: env.NEON_AUTH_AUDIENCE?.trim() || undefined,
     })
 
