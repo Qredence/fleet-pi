@@ -1,5 +1,10 @@
 import { SQLITE_MIGRATIONS } from "@earendil-works/pi-durable/storage/sqlite"
 
+import {
+  bindWorkerCtx,
+  runInRequestScope,
+} from "../../../runtime/request-scope"
+import { readDurableNamespace } from "../durable-namespace"
 import { HostedSandboxNotReadyError } from "../durable-sandbox"
 import { migratePiStorage } from "../migrate-pi-storage"
 import { UserPiDurable as HostedUserPiDurable } from "../user-pi-durable"
@@ -202,4 +207,32 @@ export class UserPiDurable extends HostedUserPiDurable {
   triggerAlarm() {
     return this.alarm()
   }
+}
+
+export default {
+  fetch(request: Request, _env: unknown, ctx: unknown): Promise<Response> {
+    return runInRequestScope(async () => {
+      // Intentionally omit bindWorkerEnv so resolution must succeed purely via
+      // workerd's callable `ctx.exports.UserPiDurable` loopback namespace.
+      bindWorkerCtx(ctx)
+      const namespace = readDurableNamespace()
+      if (!namespace) {
+        return Response.json(
+          { message: "Hosted agent runtime is unavailable." },
+          { status: 503 }
+        )
+      }
+      const url = new URL(request.url)
+      const user = url.searchParams.get("user") ?? "ctx-exports-probe"
+      const stub = namespace.getByName(user)
+      const created = await stub.fetch(
+        new Request("https://user-pi-durable/sessions", { method: "POST" })
+      )
+      return Response.json({
+        namespaceType: typeof namespace,
+        status: created.status,
+        body: await created.json(),
+      })
+    })
+  },
 }

@@ -61,6 +61,10 @@ declare module "cloudflare:workers" {
 }
 
 declare module "cloudflare:test" {
+  export const SELF: {
+    fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
+  }
+
   export function evictDurableObject(stub: {
     readonly id: unknown
   }): Promise<void>

@@ -1,4 +1,4 @@
-import { evictDurableObject } from "cloudflare:test"
+import { SELF, evictDurableObject } from "cloudflare:test"
 import { env } from "cloudflare:workers"
 import { describe, expect, it } from "vitest"
 
@@ -869,6 +869,23 @@ describe("UserPiDurable lifecycle", () => {
           messageCount: 2,
         },
       ],
+    })
+  })
+
+  it("resolves workerd's callable ctx.exports.UserPiDurable without env.USER_PI_DURABLE", async () => {
+    const response = await SELF.fetch(
+      "https://fleet-pi.test/probe?user=ctx-exports-owner"
+    )
+    expect(response.status).toBe(200)
+    await expect(response.json()).resolves.toMatchObject({
+      namespaceType: "function",
+      status: 200,
+      body: {
+        session: {
+          sessionId: expect.stringMatching(/^durable:/),
+        },
+        messages: [],
+      },
     })
   })
 })

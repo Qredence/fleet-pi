@@ -10,7 +10,10 @@ export type DurableNamespace = {
 }
 
 function isDurableNamespace(value: unknown): value is DurableNamespace {
-  return Boolean(value && typeof value === "object" && "getByName" in value)
+  if (!value || (typeof value !== "object" && typeof value !== "function")) {
+    return false
+  }
+  return "getByName" in value && typeof value.getByName === "function"
 }
 
 /**

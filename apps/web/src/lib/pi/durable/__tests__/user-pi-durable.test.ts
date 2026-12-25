@@ -73,19 +73,28 @@ describe("UserPiDurable binding", () => {
     })
   })
 
-  it("prefers ctx.exports.UserPiDurable over env.USER_PI_DURABLE", () => {
+  it("prefers ctx.exports.UserPiDurable (including callable workerd namespaces) over env.USER_PI_DURABLE", () => {
     vi.stubGlobal("navigator", { userAgent: "Cloudflare-Workers" })
-    const exportedNamespace = {
+    // In Cloudflare workerd, `ctx.exports.<DurableObject>` is callable (`typeof === "function"`).
+    const exportedNamespace = Object.assign(function UserPiDurable() {}, {
       getByName: () => ({ fetch: async () => new Response("exported") }),
-    }
+    })
     const envNamespace = {
       getByName: () => ({ fetch: async () => new Response("env") }),
     }
+
+    expect(typeof exportedNamespace).toBe("function")
 
     runInRequestScope(() => {
       bindWorkerEnv({ USER_PI_DURABLE: envNamespace })
       bindWorkerCtx({ exports: { UserPiDurable: exportedNamespace } })
       expect(readDurableNamespace()).toBe(exportedNamespace)
+    })
+
+    runInRequestScope(() => {
+      bindWorkerEnv({ USER_PI_DURABLE: envNamespace })
+      bindWorkerCtx({ exports: { UserPiDurable: { getByName: "not-a-fn" } } })
+      expect(readDurableNamespace()).toBe(envNamespace)
     })
 
     runInRequestScope(() => {
