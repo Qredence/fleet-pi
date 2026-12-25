@@ -21,6 +21,7 @@ import type { QueueState } from "./chat-fetch"
 import type {
   ChatMode,
   ChatModelSelection,
+  ChatPermissionMode,
   ChatPlanAction,
   ChatQuestionAnswer,
   ChatSessionInfo,
@@ -41,6 +42,8 @@ export type UsePiChatOptions = {
   onModeChange?: (mode: ChatMode) => void
   persistSession: (metadata: ChatSessionMetadata) => void
   hostedAgentOnly?: boolean
+  /** Active tool permission mode (`manual` | `auto` | `full`). */
+  permissionMode?: ChatPermissionMode
   /** Saved Settings › Agent loop steering mode. */
   steeringMode?: string
 }
@@ -297,6 +300,7 @@ export function usePiChat(
     onModeChange,
     persistSession,
     hostedAgentOnly = false,
+    permissionMode,
     steeringMode,
   } = options
   const [messages, setMessages] = useState<Array<ChatMessage>>([])
@@ -461,6 +465,7 @@ export function usePiChat(
     messagesRef,
     mode,
     model,
+    permissionMode,
     planLabelRef,
     usageRef,
     queueRef,

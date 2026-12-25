@@ -68,6 +68,7 @@ export type UsePiChatMessagingOptions = PiChatMessagingRefs &
     hostedAgentOnly?: boolean
     mode: ChatMode
     model: ChatModelSelection | undefined
+    permissionMode?: ChatRequest["permissionMode"]
     recoverFromForbiddenSession: () => Promise<void>
     refreshSessions: () => Promise<void>
     setUsageSynced: (usage: ChatUsageSnapshot | undefined) => void
@@ -340,6 +341,7 @@ export function usePiChatMessaging({
   messagesRef,
   mode,
   model,
+  permissionMode,
   planLabelRef,
   usageRef,
   queueRef,
@@ -570,6 +572,7 @@ export function usePiChatMessaging({
           message: trimmed,
           model,
           mode: requestMode,
+          ...(permissionMode ? { permissionMode } : {}),
           planAction,
           sessionFile: sessionMetadataRef.current.sessionFile,
           sessionId: sessionMetadataRef.current.sessionId,
@@ -616,6 +619,7 @@ export function usePiChatMessaging({
       mode,
       model,
       observeHostedSession,
+      permissionMode,
       queueFollowUp,
       recoverFromForbiddenSession,
       sessionMetadataRef,

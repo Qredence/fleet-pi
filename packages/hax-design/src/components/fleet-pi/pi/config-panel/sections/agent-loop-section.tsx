@@ -1,5 +1,6 @@
 import { useState } from "react"
 
+import { CHAT_PERMISSION_MODES } from "../../../../../lib/pi/chat-helpers"
 import { Button } from "../../../../button"
 import { Input } from "../../../../input"
 import { Select } from "../../../../select"
@@ -10,10 +11,19 @@ import { ItemRow } from "../../../primitives/item-row"
 import type {
   ChatDeliveryMode,
   ChatMcpProtocol,
+  ChatPermissionMode,
   ChatPiSettings,
   ChatPiSettingsUpdate,
   ChatThinkingLevel,
 } from "@workspace/pi-protocol/chat-protocol"
+
+const PERMISSION_OPTIONS: Array<{
+  value: ChatPermissionMode
+  label: string
+}> = CHAT_PERMISSION_MODES.map((option) => ({
+  value: option.id,
+  label: option.label,
+}))
 
 const THINKING_OPTIONS: Array<{ value: ChatThinkingLevel; label: string }> = [
   { value: "off", label: "Off" },
@@ -40,16 +50,38 @@ export function AgentLoopSection({
   settings: ChatPiSettings | null
 }) {
   const disabled = !settings || saving
+  const activePermissionMode = settings?.permissionMode ?? "manual"
+  const activePermissionDescription =
+    CHAT_PERMISSION_MODES.find((option) => option.id === activePermissionMode)
+      ?.description ?? "Ask before edits and shell commands"
   return (
     <div className="flex flex-col gap-6">
       <div>
         <h3 className="text-lg font-medium">Agent loop</h3>
         <p className="text-sm text-muted-foreground">
-          Compaction, retry, thinking, and queue behavior for the next hosted
-          turn.
+          Tool permissions, compaction, retry, thinking, and queue behavior for
+          hosted turns.
         </p>
       </div>
       <div className="flex flex-col gap-2">
+        <ItemRow
+          title="Tool permissions"
+          subtitle={activePermissionDescription}
+          trailing={
+            <Select
+              aria-label="Tool permissions"
+              className="w-40"
+              disabled={disabled}
+              onValueChange={(value) =>
+                void onSave({
+                  permissionMode: value as ChatPermissionMode,
+                })
+              }
+              options={PERMISSION_OPTIONS}
+              value={activePermissionMode}
+            />
+          }
+        />
         <ItemRow
           title="Compaction"
           subtitle="Summarize context before the window fills."
@@ -128,7 +160,7 @@ export function AgentLoopSection({
           trailing={
             <Select
               aria-label="Thinking level"
-              className="w-[160px]"
+              className="w-40"
               disabled={disabled}
               onValueChange={(value) =>
                 void onSave({
@@ -146,7 +178,7 @@ export function AgentLoopSection({
           trailing={
             <Select
               aria-label="Steering mode"
-              className="w-[160px]"
+              className="w-40"
               disabled={disabled}
               onValueChange={(value) =>
                 void onSave({ steeringMode: value as ChatDeliveryMode })
@@ -162,7 +194,7 @@ export function AgentLoopSection({
           trailing={
             <Select
               aria-label="Follow-up mode"
-              className="w-[160px]"
+              className="w-40"
               disabled={disabled}
               onValueChange={(value) =>
                 void onSave({ followUpMode: value as ChatDeliveryMode })
@@ -250,7 +282,7 @@ function McpServerList({
             <div className="flex items-center gap-2">
               <Select
                 aria-label={server.name + " protocol"}
-                className="w-[150px]"
+                className="w-37.5"
                 disabled={disabled}
                 options={MCP_PROTOCOL_OPTIONS}
                 value={server.protocol ?? "auto"}
@@ -299,7 +331,7 @@ function McpServerList({
         trailing={
           <Input
             aria-label="MCP server name"
-            className="w-[180px]"
+            className="w-45"
             disabled={disabled}
             onChange={(event) => setName(event.target.value)}
             value={name}
@@ -311,7 +343,7 @@ function McpServerList({
         trailing={
           <Input
             aria-label="MCP server URL"
-            className="w-[220px]"
+            className="w-55"
             disabled={disabled}
             onChange={(event) => setUrl(event.target.value)}
             value={url}
@@ -323,7 +355,7 @@ function McpServerList({
         trailing={
           <Select
             aria-label="MCP server protocol"
-            className="w-[150px]"
+            className="w-37.5"
             disabled={disabled}
             options={MCP_PROTOCOL_OPTIONS}
             value={protocol}
@@ -345,7 +377,7 @@ function McpServerList({
           <Textarea
             aria-label="MCP server headers"
             autoComplete="off"
-            className="min-h-12 w-[220px]"
+            className="min-h-12 w-55"
             disabled={disabled}
             rows={2}
             onChange={(event) => setHeaders(event.target.value)}
@@ -467,7 +499,7 @@ function NumberRow({
       trailing={
         <Input
           aria-label={label}
-          className="w-[140px]"
+          className="w-35"
           disabled={disabled}
           inputMode="numeric"
           onBlur={commitDraft}

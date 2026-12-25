@@ -9,6 +9,7 @@ import {
   useMemo,
   useState,
 } from "react"
+import { toast } from "sonner"
 
 import { identifyAnalyticsUser } from "@/lib/analytics/posthog"
 import { useOptionalUser } from "@/lib/auth/use-auth"
@@ -63,6 +64,7 @@ import type { SettingsSlashTab } from "@/lib/pi/slash-commands"
 import type { QuestionAnswer } from "@workspace/hax-design/components/agent-elements/question/question-prompt"
 import type { ChatModelOption } from "@workspace/hax-design/lib/pi/chat-helpers"
 import type {
+  ChatPermissionMode,
   ChatPiSettingsUpdate,
   ChatSessionInfo,
   ChatSessionMetadata,
@@ -296,6 +298,9 @@ function ChatWorkspaceShell() {
     SettingsSlashTab | undefined
   >(undefined)
   const [modelPickerOpen, setModelPickerOpen] = useState(false)
+  const [optimisticPermissionMode, setOptimisticPermissionMode] = useState<
+    ChatPermissionMode | undefined
+  >(undefined)
 
   useEffect(() => {
     if (user) identifyAnalyticsUser(user)
@@ -376,6 +381,31 @@ function ChatWorkspaceShell() {
     [models, setModelKey, updateSettings]
   )
 
+  const permissionMode: ChatPermissionMode =
+    optimisticPermissionMode ??
+    settingsData?.effective.permissionMode ??
+    "manual"
+
+  const handlePermissionModeChange = useCallback(
+    (nextMode: ChatPermissionMode) => {
+      setOptimisticPermissionMode(nextMode)
+      void saveSettings({ permissionMode: nextMode })
+        .catch((err: unknown) => {
+          toast.error(
+            err instanceof Error
+              ? err.message
+              : "Could not save tool permissions."
+          )
+        })
+        .finally(() => {
+          setOptimisticPermissionMode((current) =>
+            current === nextMode ? undefined : current
+          )
+        })
+    },
+    [saveSettings]
+  )
+
   const refreshWorkspace = useCallback(() => {
     void refetchWorkspace()
   }, [refetchWorkspace])
@@ -405,6 +435,7 @@ function ChatWorkspaceShell() {
     onModeChange: handleModeChange,
     persistSession,
     hostedAgentOnly,
+    permissionMode,
     steeringMode: settingsData?.effective.steeringMode,
   })
   const sendWhenModelReady = useSendWhenModelReady(
@@ -583,6 +614,8 @@ function ChatWorkspaceShell() {
     () => ({
       mode,
       modes: CHAT_MODES,
+      permissionMode,
+      onPermissionModeChange: handlePermissionModeChange,
       modelKey,
       models,
       infoDescription,
@@ -603,6 +636,7 @@ function ChatWorkspaceShell() {
       handleLocalSlashSubmit,
       handleModeChange,
       handleOpenProvidersSettings,
+      handlePermissionModeChange,
       handleSlashCommandSelect,
       infoDescription,
       insertPrompt,
@@ -611,6 +645,7 @@ function ChatWorkspaceShell() {
       modelPickerOpen,
       models,
       pendingQuestionBar,
+      permissionMode,
       setModelKey,
       slashCommands,
     ]

@@ -63,6 +63,7 @@ import {
   toPublicSessionSummary,
 } from "./hosted-session-summaries"
 import { QuestionnaireSignal, ToolApprovalSignal } from "./hosted-signals"
+import { normalizePermissionMode } from "./hosted-tool-gate"
 import { hostedWorkspaceReader } from "./hosted-workspace-context"
 import { migratePiStorage } from "./migrate-pi-storage"
 import { bundledSeedTemplate } from "./seed-template-bundle"
@@ -92,6 +93,7 @@ import type {
 import type {
   ChatMode,
   ChatModelSelection,
+  ChatPermissionMode,
   ChatThinkingLevel,
 } from "@workspace/pi-protocol/chat-protocol"
 import type { DurableObjectState } from "cloudflare:workers"
@@ -118,6 +120,7 @@ type TurnConfiguration = {
   conversationId: string
   model?: ModelRef
   mode: ChatMode
+  permissionMode?: ChatPermissionMode
   useDaytona: boolean
   loop: DurableLoopSettings
   /** Prompt for this turn. Missing only on an in-flight Pi 1.2 record. */
@@ -139,6 +142,7 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
   #harness: PiHarness
   #registry = createRegistry()
   #runtime: TurnRuntime | undefined
+  #permissionMode: ChatPermissionMode = "manual"
   #workspaceContext:
     | { source: "do" | "volume"; context: HostedWorkspaceContext }
     | undefined
@@ -259,6 +263,8 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
             return await this.#mutate(() => this.#fork(id))
           case "POST /signal":
             return await this.#mutate(() => this.#signal(id, request))
+          case "POST /permission-mode":
+            return await this.#mutate(() => this.#updatePermissionMode(request))
           case "GET /commands":
             return await this.#commands()
           default:
@@ -449,6 +455,7 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
     const turn = await registerHostedTurn(this.#registry, {
       port,
       mode: config.mode,
+      getPermissionMode: () => this.#permissionMode,
       canExec: Boolean(volume),
       prompt,
       project,
@@ -517,6 +524,9 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
       config.prompt ??
       (conversation ? await promptFromRecentHistory(conversation) : "")
     if (config.useDaytona && !volume) throw new HostedSandboxNotReadyError()
+    this.#permissionMode = normalizePermissionMode(
+      config.permissionMode ?? project?.permissionMode
+    )
     this.#runtime = await this.#prepareRuntime(
       config,
       prompt,
@@ -638,10 +648,15 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
       version: planVersion,
     })
     const loop = durableLoopSettingsFromProject(project)
+    const permissionMode = normalizePermissionMode(
+      body.permissionMode ?? project?.permissionMode
+    )
+    this.#permissionMode = permissionMode
     const config: TurnConfiguration = {
       conversationId: String(conversation.id),
       model: model.ref,
       mode,
+      permissionMode,
       useDaytona: Boolean(volume),
       loop,
       prompt: body.prompt,
@@ -768,6 +783,21 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
     const volume = await this.resolveStartedSandbox()
     const reader = hostedWorkspaceReader(volume ?? this.#workspaceStore())
     return Response.json(await listHostedSlashCommands(reader))
+  }
+
+  async #updatePermissionMode(request: Request) {
+    const body: unknown = await request.json().catch(() => undefined)
+    const requested =
+      body && typeof body === "object" && "permissionMode" in body
+        ? body.permissionMode
+        : undefined
+    const permissionMode = normalizePermissionMode(requested)
+    this.#permissionMode = permissionMode
+    const saved = await this.ctx.storage.get<TurnConfiguration>(turnKey)
+    if (saved) {
+      await this.ctx.storage.put(turnKey, { ...saved, permissionMode })
+    }
+    return Response.json({ ok: true, permissionMode })
   }
 
   async #signal(id: string | null, request: Request) {
@@ -1038,6 +1068,7 @@ export class UserPiDurable extends DurableObject<HostedBindings> {
     await this.ctx.storage.deleteAll()
     this.#store = undefined
     this.#runtime = undefined
+    this.#permissionMode = "manual"
     this.#workspaceContext = undefined
     this.#summaries = undefined
     this.#registry = createRegistry()

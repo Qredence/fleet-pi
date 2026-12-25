@@ -11,6 +11,7 @@ import {
 import type {
   ChatMode,
   ChatModelSelection,
+  ChatPermissionMode,
   ChatPlanAction,
   ChatSessionInfo,
   ChatSessionResponse,
@@ -23,6 +24,7 @@ export type HostedTurnRequest = {
   operationId: string
   model?: ChatModelSelection
   mode?: ChatMode
+  permissionMode?: ChatPermissionMode
   planAction?: ChatPlanAction
   whenBusy?: "steer" | "followUp"
 }
@@ -66,6 +68,7 @@ export function streamHostedAgentTurn(input: {
   operationId?: string
   model?: ChatModelSelection
   mode?: ChatMode
+  permissionMode?: ChatPermissionMode
   planAction?: ChatPlanAction
   whenBusy?: "steer" | "followUp"
   signal?: AbortSignal
@@ -77,6 +80,7 @@ export function streamHostedAgentTurn(input: {
     operationId: input.operationId ?? crypto.randomUUID(),
     model: input.model,
     mode: input.mode,
+    permissionMode: input.permissionMode,
     planAction: input.planAction,
     whenBusy: input.whenBusy,
   }
@@ -200,6 +204,19 @@ export function signalHostedTool(input: {
 
 export function listHostedCommands(userId: string) {
   return requestHosted(userId, "/commands")
+}
+
+export async function updateHostedPermissionMode(
+  userId: string,
+  permissionMode: ChatPermissionMode
+): Promise<boolean> {
+  if (!readDurableNamespace()) return false
+  const response = await requestHosted(userId, "/permission-mode", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ permissionMode }),
+  })
+  return response.ok
 }
 
 export function abortHostedAgentTurn(userId: string, sessionId?: string) {

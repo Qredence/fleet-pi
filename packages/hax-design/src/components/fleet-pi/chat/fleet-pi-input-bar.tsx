@@ -4,6 +4,7 @@ import { CHAT_MODES } from "../../../lib/pi/chat-helpers"
 import { InputBar } from "../../agent-elements/input-bar"
 import { ModeSelector } from "../../agent-elements/input/mode-selector"
 import { ModelPicker } from "../../agent-elements/input/model-picker"
+import { PermissionSelector } from "../../agent-elements/input/permission-selector"
 import { SUGGESTION_ITEM_CLASS, SUGGESTION_LIST_CLASS } from "../styles/tokens"
 
 import { ChatStopControl } from "./chat-stop-control"
@@ -11,7 +12,10 @@ import { ChatStopControl } from "./chat-stop-control"
 import type { InputBarProps } from "../../agent-elements/input-bar"
 import type { PickerModelOption } from "../../agent-elements/input/model-picker"
 import type { SuggestionItem } from "../../agent-elements/input/suggestions"
-import type { ChatMode } from "@workspace/pi-protocol/chat-protocol"
+import type {
+  ChatMode,
+  ChatPermissionMode,
+} from "@workspace/pi-protocol/chat-protocol"
 import type { ChatStatus } from "@workspace/pi-protocol/chat-types"
 
 export const FLEET_PI_SUGGESTION_ITEM_CLASSNAME = SUGGESTION_ITEM_CLASS
@@ -57,6 +61,8 @@ export type FleetPiInputBarProps = Omit<
 > & {
   mode: ChatMode
   modes?: ReadonlyArray<(typeof CHAT_MODES)[number]>
+  permissionMode?: ChatPermissionMode
+  onPermissionModeChange?: (mode: ChatPermissionMode) => void
   modelKey: string | undefined
   models: Array<PickerModelOption>
   status: ChatStatus
@@ -84,6 +90,8 @@ export type FleetPiInputBarProps = Omit<
 export function FleetPiInputBar({
   mode,
   modes = CHAT_MODES,
+  permissionMode,
+  onPermissionModeChange,
   modelKey,
   models,
   status,
@@ -181,6 +189,12 @@ export function FleetPiInputBar({
             value={mode}
             onChange={(modeId) => onModeChange(modeId as ChatMode)}
           />
+          {mode !== "plan" && onPermissionModeChange && (
+            <PermissionSelector
+              value={permissionMode ?? "manual"}
+              onChange={onPermissionModeChange}
+            />
+          )}
           <ModelPicker
             models={models}
             value={modelKey}

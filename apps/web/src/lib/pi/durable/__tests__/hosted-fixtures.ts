@@ -63,6 +63,7 @@ export const HOSTED_DELAY_MODEL_ID = "hosted-delay"
 export const HOSTED_DEFERRED_MODEL_ID = "hosted-deferred"
 export const HOSTED_FAIL_MODEL_ID = "hosted-fail"
 export const HOSTED_MULTI_STEP_DONE_MODEL_ID = "hosted-multi-step-done"
+export const HOSTED_WRITE_TOOL_MODEL_ID = "hosted-write-tool"
 
 function toolResultsAfterLastUser(context: unknown): number {
   const messages =
@@ -157,6 +158,35 @@ export const hostedModels = {
                 ],
                 stopReason: "stop" as const,
               }
+      return {
+        async *[Symbol.asyncIterator]() {},
+        result: () => Promise.resolve(reply),
+      }
+    }
+    if (model?.id === HOSTED_WRITE_TOOL_MODEL_ID) {
+      const step = toolResultsAfterLastUser(context)
+      const reply =
+        step === 0
+          ? {
+              ...message,
+              content: [
+                {
+                  type: "toolCall" as const,
+                  id: "call-write-perm",
+                  name: "write",
+                  arguments: {
+                    path: "scratch/perm-check.txt",
+                    content: "written via permission mode",
+                  },
+                },
+              ],
+              stopReason: "toolUse" as const,
+            }
+          : {
+              ...message,
+              content: [{ type: "text" as const, text: "Write finished." }],
+              stopReason: "stop" as const,
+            }
       return {
         async *[Symbol.asyncIterator]() {},
         result: () => Promise.resolve(reply),

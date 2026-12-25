@@ -9,6 +9,10 @@ export const ChatModeSchema = z
   .enum(["agent", "plan", "harness"])
   .openapi({ description: "Chat mode" })
 
+export const ChatPermissionModeSchema = z
+  .enum(["manual", "auto", "full"])
+  .openapi({ description: "Tool approval permission mode" })
+
 export const ChatPlanActionSchema = z
   .enum(["execute", "refine"])
   .openapi({ description: "Plan action" })

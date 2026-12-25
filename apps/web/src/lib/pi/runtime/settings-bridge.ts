@@ -2,7 +2,12 @@ import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { dirname } from "node:path"
 
 import { upsertUserProjectSettings } from "@/lib/db/user-settings"
-import { isHostedDeployment } from "@/lib/deployment/environment"
+import {
+  isCloudflareDeployment,
+  isHostedDeployment,
+} from "@/lib/deployment/environment"
+import { updateHostedPermissionMode } from "@/lib/pi/durable/hosted-agent-turn"
+import { normalizePermissionMode } from "@/lib/pi/durable/hosted-tool-gate"
 import { ChatPiSettingsUpdateSchema } from "@workspace/pi-protocol/chat-protocol.zod"
 
 import { usesDatabaseBackedProjectSettings } from "./deployed-chat-runtime"
@@ -105,6 +110,17 @@ export async function updateChatSettings(
     }
   }
 
+  if (
+    parsedUpdate.permissionMode !== undefined &&
+    options?.userId &&
+    isCloudflareDeployment()
+  ) {
+    await updateHostedPermissionMode(
+      options.userId,
+      parsedUpdate.permissionMode
+    ).catch(() => undefined)
+  }
+
   const response = await loadChatSettings(context, { userId: options?.userId })
   return {
     ...response,
@@ -193,6 +209,7 @@ export function patchProjectSettingsOverrides(
   assignArray(next, "themes", update.themes)
   assignString(next, "steeringMode", update.steeringMode)
   assignString(next, "followUpMode", update.followUpMode)
+  assignString(next, "permissionMode", update.permissionMode)
   assignString(next, "transport", update.transport)
 
   if (update.enableSkillCommands !== undefined) {
@@ -284,6 +301,7 @@ function toEffectiveSettings(
     followUpMode: settingsManager.getFollowUpMode(),
     ...(mcpServers ? { mcpServers } : {}),
     packages: settingsManager.getPackages(),
+    permissionMode: normalizePermissionMode(projectOverrides.permissionMode),
     prompts: settingsManager.getPromptTemplatePaths(),
     retry: {
       enabled: retry.enabled,
@@ -315,6 +333,7 @@ function toEditableProjectSettings(
   copyStringArray(settings, project, "themes")
   copyString(settings, project, "steeringMode")
   copyString(settings, project, "followUpMode")
+  copyString(settings, project, "permissionMode")
   copyString(settings, project, "transport")
 
   if (Array.isArray(settings.packages)) {

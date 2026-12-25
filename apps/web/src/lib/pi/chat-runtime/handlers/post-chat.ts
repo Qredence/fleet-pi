@@ -72,6 +72,7 @@ export async function postChatHandler(request: Request) {
           operationId: body.operationId,
           model: body.model,
           mode: body.mode,
+          permissionMode: body.permissionMode,
           planAction: body.planAction,
           whenBusy: body.streamingBehavior,
           signal: request.signal,

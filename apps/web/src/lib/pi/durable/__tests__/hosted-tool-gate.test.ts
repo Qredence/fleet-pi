@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest"
 import {
   decideHostedQuestionnaireGate,
   decideHostedToolGate,
+  isAutoApprovableBashCommand,
+  normalizePermissionMode,
 } from "../hosted-tool-gate"
 
 describe("hosted tool gate", () => {
@@ -115,5 +117,146 @@ describe("hosted tool gate", () => {
     expect(decideHostedQuestionnaireGate({ hasQuestions: false }).kind).toBe(
       "block"
     )
+  })
+
+  it("normalizes unknown permission modes safely to manual", () => {
+    expect(normalizePermissionMode(undefined)).toBe("manual")
+    expect(normalizePermissionMode("manual")).toBe("manual")
+    expect(normalizePermissionMode("auto")).toBe("auto")
+    expect(normalizePermissionMode("full")).toBe("full")
+    expect(normalizePermissionMode("yolo")).toBe("manual")
+  })
+
+  it("auto-approves non-protected workspace writes and read-only bash in auto mode", () => {
+    expect(
+      decideHostedToolGate({
+        mode: "agent",
+        permissionMode: "auto",
+        name: "write",
+        args: { path: "scratch/note.txt", content: "hello" },
+      }).kind
+    ).toBe("allow")
+    expect(
+      decideHostedToolGate({
+        mode: "agent",
+        permissionMode: "auto",
+        name: "edit",
+        args: { path: "plans/plan.md", rationale: "update step" },
+      }).kind
+    ).toBe("allow")
+    expect(
+      decideHostedToolGate({
+        mode: "agent",
+        permissionMode: "auto",
+        name: "bash",
+        args: { command: "cd /home/daytona/agent-workspace && ls -la scratch" },
+      }).kind
+    ).toBe("allow")
+    expect(
+      decideHostedToolGate({
+        mode: "agent",
+        permissionMode: "auto",
+        name: "bash",
+        args: {
+          command:
+            "cd /home/daytona/agent-workspace; cat scratch/a.py; git status",
+        },
+      }).kind
+    ).toBe("allow")
+
+    // Mutating/arbitrary bash still sleeps in auto mode.
+    for (const command of [
+      "python3 scratch/pi_agm.py",
+      "rm scratch/note.txt",
+      "echo hi > scratch/out.txt",
+      "cd /etc && cat passwd",
+      "cd scratch && cd ../.. && ls",
+      "cat $(whoami)",
+      "cd /home/daytona/agent-workspace; for f in a b; do cat $f; done",
+    ]) {
+      expect(isAutoApprovableBashCommand(command)).toBe(false)
+      expect(
+        decideHostedToolGate({
+          mode: "agent",
+          permissionMode: "auto",
+          name: "bash",
+          args: { command },
+        }).kind
+      ).toBe("sleep")
+    }
+
+    // Protected writes in harness mode still require human approval in auto mode.
+    expect(
+      decideHostedToolGate({
+        mode: "harness",
+        permissionMode: "auto",
+        name: "write",
+        args: { path: "system/identity.md", content: "x", confirm: true },
+      }).kind
+    ).toBe("sleep")
+  })
+
+  it("auto-approves all legal writes, edits, and bash in full permission mode while keeping safety bounds", () => {
+    expect(
+      decideHostedToolGate({
+        mode: "agent",
+        permissionMode: "full",
+        name: "write",
+        args: { path: "scratch/note.txt", content: "hello" },
+      }).kind
+    ).toBe("allow")
+    expect(
+      decideHostedToolGate({
+        mode: "agent",
+        permissionMode: "full",
+        name: "bash",
+        args: {
+          command:
+            'cd /home/daytona/agent-workspace; for f in scratch/a.py scratch/b.py; do cat "$f"; done',
+        },
+      }).kind
+    ).toBe("allow")
+
+    // Hard bounds never weaken in full permission mode.
+    expect(
+      decideHostedToolGate({
+        mode: "agent",
+        permissionMode: "full",
+        name: "write",
+        args: { path: "../secrets.txt", content: "x" },
+      }).kind
+    ).toBe("block")
+    expect(
+      decideHostedToolGate({
+        mode: "agent",
+        permissionMode: "full",
+        name: "write",
+        args: { path: "system/identity.md", content: "x" },
+      }).kind
+    ).toBe("block")
+    expect(
+      decideHostedToolGate({
+        mode: "harness",
+        permissionMode: "full",
+        name: "write",
+        args: { path: "system/identity.md", content: "x" },
+      }).kind
+    ).toBe("block")
+    expect(
+      decideHostedToolGate({
+        mode: "harness",
+        permissionMode: "full",
+        name: "write",
+        args: { path: "system/identity.md", content: "x", confirm: true },
+      }).kind
+    ).toBe("allow")
+    expect(
+      decideHostedToolGate({
+        mode: "plan",
+        permissionMode: "full",
+        name: "bash",
+        args: { command: "rm scratch/note.txt" },
+      }).kind
+    ).toBe("block")
   })
 })

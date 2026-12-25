@@ -4,6 +4,7 @@
 // patched `z` helper is intentionally not re-exported (it is internal).
 export {
   ChatModeSchema,
+  ChatPermissionModeSchema,
   ChatPlanActionSchema,
   ChatThinkingLevelSchema,
   ChatTransportSchema,

@@ -1,6 +1,7 @@
 import {
   ChatDeliveryModeSchema,
   ChatPackageSourceSchema,
+  ChatPermissionModeSchema,
   ChatThinkingLevelSchema,
   ChatTransportSchema,
   nonEmptyStringSchema,
@@ -25,6 +26,7 @@ export const ChatPiSettingsSchema = z
     extensions: z.array(nonEmptyStringSchema),
     followUpMode: ChatDeliveryModeSchema,
     packages: z.array(ChatPackageSourceSchema),
+    permissionMode: ChatPermissionModeSchema.optional(),
     prompts: z.array(nonEmptyStringSchema),
     retry: z.object({
       enabled: z.boolean(),
@@ -66,6 +68,7 @@ export const ChatPiSettingsUpdateSchema = z
     extensions: z.array(nonEmptyStringSchema).optional(),
     followUpMode: ChatDeliveryModeSchema.optional(),
     packages: z.array(ChatPackageSourceSchema).optional(),
+    permissionMode: ChatPermissionModeSchema.optional(),
     prompts: z.array(nonEmptyStringSchema).optional(),
     retry: ChatPiSettingsSchema.shape.retry.partial().optional(),
     skills: z.array(nonEmptyStringSchema).optional(),

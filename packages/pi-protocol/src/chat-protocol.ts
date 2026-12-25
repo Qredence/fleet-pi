@@ -7,6 +7,8 @@ export type QueueState = {
 
 export type ChatMode = "agent" | "plan" | "harness"
 
+export type ChatPermissionMode = "manual" | "auto" | "full"
+
 export type ChatPlanAction = "execute" | "refine"
 
 export type ChatThinkingLevel =
@@ -40,6 +42,7 @@ export type ChatPiSettings = {
   extensions: Array<string>
   followUpMode: ChatDeliveryMode
   packages: Array<ChatPackageSource>
+  permissionMode?: ChatPermissionMode
   prompts: Array<string>
   retry: {
     enabled: boolean
@@ -77,6 +80,7 @@ export type ChatPiSettingsUpdate = Partial<{
   extensions: Array<string>
   followUpMode: ChatDeliveryMode
   packages: Array<ChatPackageSource>
+  permissionMode: ChatPermissionMode
   prompts: Array<string>
   retry: Partial<ChatPiSettings["retry"]>
   skills: Array<string>
@@ -139,6 +143,7 @@ export type ChatRequest = ChatSessionMetadata & {
   operationId?: string
   model?: ChatModelSelection
   mode?: ChatMode
+  permissionMode?: ChatPermissionMode
   planAction?: ChatPlanAction
   streamingBehavior?: "steer" | "followUp"
   userId?: string

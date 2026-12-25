@@ -353,6 +353,11 @@
                     "enum": ["agent", "plan", "harness"],
                     "description": "Chat mode"
                   },
+                  "permissionMode": {
+                    "type": "string",
+                    "enum": ["manual", "auto", "full"],
+                    "description": "Tool approval permission mode"
+                  },
                   "planAction": {
                     "type": "string",
                     "enum": ["execute", "refine"],
@@ -2698,6 +2703,11 @@
                             ]
                           }
                         },
+                        "permissionMode": {
+                          "type": "string",
+                          "enum": ["manual", "auto", "full"],
+                          "description": "Tool approval permission mode"
+                        },
                         "prompts": {
                           "type": "array",
                           "items": {
@@ -2884,6 +2894,11 @@
                               }
                             ]
                           }
+                        },
+                        "permissionMode": {
+                          "type": "string",
+                          "enum": ["manual", "auto", "full"],
+                          "description": "Tool approval permission mode"
                         },
                         "prompts": {
                           "type": "array",
@@ -3117,6 +3132,11 @@
                           ]
                         }
                       },
+                      "permissionMode": {
+                        "type": "string",
+                        "enum": ["manual", "auto", "full"],
+                        "description": "Tool approval permission mode"
+                      },
                       "prompts": {
                         "type": "array",
                         "items": {
@@ -3317,6 +3337,11 @@
                             ]
                           }
                         },
+                        "permissionMode": {
+                          "type": "string",
+                          "enum": ["manual", "auto", "full"],
+                          "description": "Tool approval permission mode"
+                        },
                         "prompts": {
                           "type": "array",
                           "items": {
@@ -3503,6 +3528,11 @@
                               }
                             ]
                           }
+                        },
+                        "permissionMode": {
+                          "type": "string",
+                          "enum": ["manual", "auto", "full"],
+                          "description": "Tool approval permission mode"
                         },
                         "prompts": {
                           "type": "array",

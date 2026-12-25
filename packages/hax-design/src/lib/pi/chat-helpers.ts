@@ -1,9 +1,17 @@
-import { Bot, ClipboardList, Hammer } from "lucide-react"
+import {
+  Bot,
+  ClipboardList,
+  Hammer,
+  Shield,
+  ShieldAlert,
+  ShieldCheck,
+} from "lucide-react"
 
 import type { ModelOption } from "../../components/agent-elements/types"
 import type {
   ChatModelInfo,
   ChatModelSelection,
+  ChatPermissionMode,
 } from "@workspace/pi-protocol/chat-protocol"
 
 export type ChatModelOption = ModelOption & {
@@ -33,6 +41,34 @@ export const CHAT_MODES = [
     label: "Harness",
     icon: Hammer,
     description: "Workspace architecture",
+  },
+]
+
+export type ChatPermissionModeOption = {
+  id: ChatPermissionMode
+  label: string
+  icon: typeof Shield
+  description: string
+}
+
+export const CHAT_PERMISSION_MODES: ReadonlyArray<ChatPermissionModeOption> = [
+  {
+    id: "manual",
+    label: "Manual",
+    icon: Shield,
+    description: "Ask before edits and shell commands",
+  },
+  {
+    id: "auto",
+    label: "Auto",
+    icon: ShieldCheck,
+    description: "Auto-approve workspace edits and read-only shell",
+  },
+  {
+    id: "full",
+    label: "Full Permission",
+    icon: ShieldAlert,
+    description: "Run all allowed edits and shell commands automatically",
   },
 ]
 

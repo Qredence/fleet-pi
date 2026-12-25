@@ -1,5 +1,6 @@
 import {
   ChatModeSchema,
+  ChatPermissionModeSchema,
   ChatPlanActionSchema,
   ChatThinkingLevelSchema,
   z,
@@ -37,6 +38,7 @@ export const ChatRequestSchema = z
     operationId: z.uuid().optional(),
     model: ChatModelSelectionSchema.optional(),
     mode: ChatModeSchema.optional(),
+    permissionMode: ChatPermissionModeSchema.optional(),
     planAction: ChatPlanActionSchema.optional(),
     streamingBehavior: z
       .enum(["steer", "followUp"])

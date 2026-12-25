@@ -34,13 +34,17 @@ import type {
   Registry,
   ToolRegistration,
 } from "@earendil-works/pi-durable"
-import type { ChatMode } from "@workspace/pi-protocol/chat-protocol"
+import type {
+  ChatMode,
+  ChatPermissionMode,
+} from "@workspace/pi-protocol/chat-protocol"
 
 export async function registerHostedTurn(
   registry: Registry,
   input: {
     port: HostedSandboxPort
     mode: ChatMode
+    getPermissionMode?: () => ChatPermissionMode
     canExec: boolean
     prompt: string
     project: Record<string, unknown> | null
@@ -110,7 +114,7 @@ export async function registerHostedTurn(
     name: "hosted-sandbox",
     tools: fleetTools,
   })
-  const gate = hostedToolGateExtension(mode)
+  const gate = hostedToolGateExtension(mode, input.getPermissionMode)
   const extensions: Array<Extension> = [
     gate,
     sandboxExtension,

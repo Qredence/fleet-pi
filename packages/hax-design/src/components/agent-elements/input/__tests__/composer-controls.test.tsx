@@ -6,6 +6,7 @@ import {
   FleetPiInputBar,
   resolveComposerPlaceholder,
 } from "../../../fleet-pi/chat/fleet-pi-input-bar"
+import { AgentLoopSection } from "../../../fleet-pi/pi/config-panel/sections/agent-loop-section"
 import { ModeSelector } from "../mode-selector"
 import {
   ModelPicker,
@@ -13,6 +14,7 @@ import {
   formatPickerProviderLabel,
   groupModelsByProvider,
 } from "../model-picker"
+import { PermissionSelector } from "../permission-selector"
 import { Suggestions } from "../suggestions"
 
 describe("Suggestions slash metadata", () => {
@@ -150,5 +152,82 @@ describe("FleetPiInputBar streaming placeholder and ChatCommandPalette", () => {
       />
     )
     expect(html).not.toContain("lucide-keyboard")
+  })
+
+  it("renders PermissionSelector in composer and Settings AgentLoopSection", () => {
+    const manualHtml = renderToStaticMarkup(
+      <PermissionSelector value="manual" onChange={() => {}} />
+    )
+    expect(manualHtml).toContain('aria-label="Select tool permissions"')
+    expect(manualHtml).toContain("Manual")
+    expect(manualHtml).not.toContain("text-warning-foreground")
+
+    const fullHtml = renderToStaticMarkup(
+      <PermissionSelector value="full" onChange={() => {}} />
+    )
+    expect(fullHtml).toContain("Full Permission")
+    expect(fullHtml).toContain("text-warning-foreground")
+
+    const agentBarHtml = renderToStaticMarkup(
+      <FleetPiInputBar
+        mode="agent"
+        permissionMode="auto"
+        onPermissionModeChange={() => {}}
+        modelKey={undefined}
+        models={[]}
+        status="ready"
+        onModeChange={() => {}}
+        onModelChange={() => {}}
+        onSend={() => {}}
+        onStop={() => {}}
+      />
+    )
+    expect(agentBarHtml).toContain('aria-label="Select tool permissions"')
+    expect(agentBarHtml).toContain("Auto")
+
+    const planBarHtml = renderToStaticMarkup(
+      <FleetPiInputBar
+        mode="plan"
+        permissionMode="full"
+        onPermissionModeChange={() => {}}
+        modelKey={undefined}
+        models={[]}
+        status="ready"
+        onModeChange={() => {}}
+        onModelChange={() => {}}
+        onSend={() => {}}
+        onStop={() => {}}
+      />
+    )
+    expect(planBarHtml).not.toContain('aria-label="Select tool permissions"')
+
+    const agentLoopHtml = renderToStaticMarkup(
+      <AgentLoopSection
+        saving={false}
+        onSave={() => Promise.resolve()}
+        settings={{
+          compaction: {
+            enabled: true,
+            reserveTokens: 1000,
+            keepRecentTokens: 2000,
+          },
+          enableSkillCommands: true,
+          extensions: [],
+          followUpMode: "one-at-a-time",
+          packages: [],
+          permissionMode: "auto",
+          prompts: [],
+          retry: { enabled: true, maxRetries: 2, baseDelayMs: 500 },
+          skills: [],
+          steeringMode: "all",
+          themes: [],
+          transport: "auto",
+        }}
+      />
+    )
+    expect(agentLoopHtml).toContain("Tool permissions")
+    expect(agentLoopHtml).toContain(
+      "Auto-approve workspace edits and read-only shell"
+    )
   })
 })

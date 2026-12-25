@@ -102,7 +102,6 @@
     "packages/hax-design/src/components/chart.tsx": 3,
     "packages/hax-design/src/components/fleet-pi/icons/google-icon.tsx": 4,
     "packages/hax-design/src/components/fleet-pi/layout/chat-header.tsx": 1,
-    "packages/hax-design/src/components/fleet-pi/pi/config-panel/sections/agent-loop-section.tsx": 9,
     "packages/hax-design/src/components/fleet-pi/pi/config-panel/sections/model-defaults-section.tsx": 2,
     "packages/hax-design/src/components/fleet-pi/pi/config-panel/sections/personalization-section.tsx": 1,
     "packages/hax-design/src/components/fleet-pi/pi/config-panel/sections/provider-credential-picker.tsx": 2,

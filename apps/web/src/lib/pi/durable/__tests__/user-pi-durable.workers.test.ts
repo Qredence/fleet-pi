@@ -8,6 +8,7 @@ import {
   HOSTED_FAIL_MODEL_ID,
   HOSTED_HOLD_MODEL_ID,
   HOSTED_MULTI_STEP_DONE_MODEL_ID,
+  HOSTED_WRITE_TOOL_MODEL_ID,
 } from "./hosted-fixtures"
 
 import type { PlanModeState } from "../../plan-state"
@@ -886,6 +887,64 @@ describe("UserPiDurable lifecycle", () => {
         },
         messages: [],
       },
+    })
+  })
+})
+
+describe("UserPiDurable permissions", () => {
+  it("honors manual, auto, and full permission modes for hosted write calls", async () => {
+    const manualOwner = chat("perm-manual")
+    const manualId = await manualOwner.create()
+    const manualStream = await manualOwner.request("/agent", "POST", {
+      prompt: "write in manual mode",
+      conversationId: manualId,
+      operationId: crypto.randomUUID(),
+      permissionMode: "manual",
+      model: { provider: "hosted", id: HOSTED_WRITE_TOOL_MODEL_ID },
+    })
+    expect(manualStream.status).toBe(200)
+    await expect.poll(() => manualOwner.stub.hasSleepingPoll()).toBe(true)
+    expect(
+      (
+        await manualOwner.request("/signal?id=" + manualId, "POST", {
+          kind: "approval",
+          callId: "call-write-perm",
+          decision: "approve",
+        })
+      ).status
+    ).toBe(200)
+    expect(JSON.stringify(await events(manualStream))).toContain(
+      "Write finished."
+    )
+
+    const autoOwner = chat("perm-auto")
+    const autoId = await autoOwner.create()
+    const autoEvents = await events(
+      await autoOwner.request("/agent", "POST", {
+        prompt: "write in auto mode",
+        conversationId: autoId,
+        operationId: crypto.randomUUID(),
+        permissionMode: "auto",
+        model: { provider: "hosted", id: HOSTED_WRITE_TOOL_MODEL_ID },
+      })
+    )
+    expect(JSON.stringify(autoEvents)).toContain("Write finished.")
+    expect(
+      await (
+        await autoOwner.request("/workspace/fs", "POST", {
+          op: "read",
+          path: "scratch/perm-check.txt",
+        })
+      ).json()
+    ).toEqual({ content: "written via permission mode" })
+
+    const updated = await autoOwner.request("/permission-mode", "POST", {
+      permissionMode: "full",
+    })
+    expect(updated.status).toBe(200)
+    await expect(updated.json()).resolves.toEqual({
+      ok: true,
+      permissionMode: "full",
     })
   })
 })
