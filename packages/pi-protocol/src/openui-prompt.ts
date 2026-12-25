@@ -1,4 +1,4 @@
-import { generatePrompt } from "@openuidev/lang-core"
+import { generateSystemPrompt } from "@openuidev/lang-core"
 
 import { openUIPromptSpec } from "./openui-signatures"
 
@@ -53,11 +53,11 @@ ask = Button("Explain", @ToAssistant("Explain this chart"))
 \`\`\``,
   `An interactive settings form with reactive bindings and actions:
 \`\`\`openui
+root = Root([form])
 $timeframe = "7"
 $advanced = false
 $searchQuery = ""
 
-root = Root([form])
 form = Card("Dashboard Controls", Stack([search, row, submit]))
 search = Input("search", $searchQuery, "Search records...")
 row = Stack([timeframeSelect, advancedToggle], "row")
@@ -78,13 +78,17 @@ export function buildOpenUIPrompt(mode: OpenUIPromptMode) {
     ...(isPlan ? PLAN_RULES : [...ACTION_RULES, ...AGENT_RULES]),
   ]
 
-  return generatePrompt({
-    ...openUIPromptSpec,
-    preamble: OPENUI_PREAMBLE,
-    additionalRules,
-    examples: isPlan ? [STATUS_EXAMPLE] : [STATUS_EXAMPLE, ...ACTION_EXAMPLES],
-    bindings: true,
-    toolCalls: false,
-    editMode: false,
+  return generateSystemPrompt({
+    library: openUIPromptSpec,
+    promptOptions: {
+      preamble: OPENUI_PREAMBLE,
+      additionalRules,
+      examples: isPlan
+        ? [STATUS_EXAMPLE]
+        : [STATUS_EXAMPLE, ...ACTION_EXAMPLES],
+      bindings: true,
+      toolCalls: false,
+      editMode: false,
+    },
   })
 }

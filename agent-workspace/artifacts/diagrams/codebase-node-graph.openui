@@ -11,11 +11,11 @@ header = Stack([
 ], "column", "sm")
 
 nodeSelector = Group([
-  Button("🌐 Entire Topology", Action([@Set($selectedNode, "all")]), $selectedNode == "all" ? "default" : "outline"),
-  Button("🖥️ apps/web", Action([@Set($selectedNode, "apps/web")]), $selectedNode == "apps/web" ? "default" : "outline"),
-  Button("🎨 hax-design", Action([@Set($selectedNode, "hax-design")]), $selectedNode == "hax-design" ? "default" : "outline"),
-  Button("📂 agent-workspace", Action([@Set($selectedNode, "agent-workspace")]), $selectedNode == "agent-workspace" ? "default" : "outline"),
-  Button("⚙️ .pi Bridge", Action([@Set($selectedNode, "dot-pi")]), $selectedNode == "dot-pi" ? "default" : "outline")
+  Button("🌐 Entire Topology", @Set($selectedNode, "all"), $selectedNode == "all" ? "default" : "outline"),
+  Button("🖥️ apps/web", @Set($selectedNode, "apps/web"), $selectedNode == "apps/web" ? "default" : "outline"),
+  Button("🎨 hax-design", @Set($selectedNode, "hax-design"), $selectedNode == "hax-design" ? "default" : "outline"),
+  Button("📂 agent-workspace", @Set($selectedNode, "agent-workspace"), $selectedNode == "agent-workspace" ? "default" : "outline"),
+  Button("⚙️ .pi Bridge", @Set($selectedNode, "dot-pi"), $selectedNode == "dot-pi" ? "default" : "outline")
 ], "sm")
 
 activeView = $selectedNode == "all" ? overviewLayout : ($selectedNode == "apps/web" ? webLayout : ($selectedNode == "hax-design" ? designLayout : ($selectedNode == "agent-workspace" ? workspaceLayout : piLayout)))
@@ -40,7 +40,7 @@ appCard = Card("🖥️ apps/web (Application Host)", Stack([
   KeyValue("Imports From", "packages/hax-design (Components)"),
   KeyValue("Launches Node", ".pi (Coding Agent Runtime)"),
   KeyValue("Saves State to", "agent-workspace/ (Memory & Scratch)"),
-  Button("Examine apps/web node", Action([@Set($selectedNode, "apps/web")]), "secondary")
+  Button("Examine apps/web node", @Set($selectedNode, "apps/web"), "secondary")
 ], "column", "sm"), "default", "normal")
 
 designCard = Card("🎨 packages/hax-design (Design System)", Stack([
@@ -49,7 +49,7 @@ designCard = Card("🎨 packages/hax-design (Design System)", Stack([
   KeyValue("Imported By", "apps/web (Layouts & Routes)"),
   KeyValue("Renders Core", "Agent Elements (Cards, Plans, Diff UI)"),
   KeyValue("Houses Engine", "OpenUI Lang Runtime Interpreter"),
-  Button("Examine hax-design node", Action([@Set($selectedNode, "hax-design")]), "secondary")
+  Button("Examine hax-design node", @Set($selectedNode, "hax-design"), "secondary")
 ], "column", "sm"), "default", "normal")
 
 piCard = Card("⚙️ .pi Environment (Extension Bridge)", Stack([
@@ -58,7 +58,7 @@ piCard = Card("⚙️ .pi Environment (Extension Bridge)", Stack([
   KeyValue("Orchestrated By", "apps/web/src/lib/pi/server.ts"),
   KeyValue("Controls Node", "agent-workspace/ (Tool executions)"),
   KeyValue("Credentials via", ".env / AWS Bearer Auth"),
-  Button("Examine .pi node", Action([@Set($selectedNode, "dot-pi")]), "secondary")
+  Button("Examine .pi node", @Set($selectedNode, "dot-pi"), "secondary")
 ], "column", "sm"), "default", "normal")
 
 workspaceCard = Card("📂 agent-workspace (Durable Layer)", Stack([
@@ -67,7 +67,7 @@ workspaceCard = Card("📂 agent-workspace (Durable Layer)", Stack([
   KeyValue("Queried By", ".pi/extensions/workspace-context.ts"),
   KeyValue("Previewed In", "apps/web Workspace Side-Panel"),
   KeyValue("Storage Tier", "Multi-tier (Free / Rationale / Protected)"),
-  Button("Examine agent-workspace node", Action([@Set($selectedNode, "agent-workspace")]), "secondary")
+  Button("Examine agent-workspace node", @Set($selectedNode, "agent-workspace"), "secondary")
 ], "column", "sm"), "default", "normal")
 
 webLayout = Stack([webHeader, webMetrics, webDetails, webEndpointsTable], "column", "md")
@@ -75,7 +75,7 @@ webLayout = Stack([webHeader, webMetrics, webDetails, webEndpointsTable], "colum
 webHeader = Stack([
   Heading("🖥️ Codebase Node: apps/web", 2),
   Text("A TanStack Start full-stack TypeScript application that integrates the user interface with persistent agent sessions.", "muted", "sm")
-], "column", "xs")
+], "column", "sm")
 
 webMetrics = Grid([
   Metric("Stack", "TanStack Start", "React 19 + Vite + Nitro", "info"),
@@ -106,7 +106,7 @@ designLayout = Stack([designHeader, designMetrics, designDetails, designComponen
 designHeader = Stack([
   Heading("🎨 Codebase Node: packages/hax-design", 2),
   Text("The design system repository containing UI tokens, base components, generative UI capabilities, and custom chat views.", "muted", "sm")
-], "column", "xs")
+], "column", "sm")
 
 designMetrics = Grid([
   Metric("Registry", "hax-design", "shadcn-style package", "info"),
@@ -137,7 +137,7 @@ workspaceLayout = Stack([workspaceHeader, workspaceMetrics, workspaceDetails, wo
 workspaceHeader = Stack([
   Heading("📂 Codebase Node: agent-workspace", 2),
   Text("The durable knowledge repository and filesystem-backed project context layer for agent execution.", "muted", "sm")
-], "column", "xs")
+], "column", "sm")
 
 workspaceMetrics = Grid([
   Metric("Memory Slices", "5", "Canonical project/*.md", "info"),
@@ -168,7 +168,7 @@ piLayout = Stack([piHeader, piMetrics, piDetails, piToolsTable], "column", "md")
 piHeader = Stack([
   Heading("⚙️ Codebase Node: .pi (Runtime Bridge)", 2),
   Text("The interface and settings layer bridging the Google Gemini LLM with the local project environment.", "muted", "sm")
-], "column", "xs")
+], "column", "sm")
 
 piMetrics = Grid([
   Metric("npm Packages", "4", "pi-autoresearch, palette, etc.", "info"),

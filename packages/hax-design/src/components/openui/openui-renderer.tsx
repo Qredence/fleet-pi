@@ -46,7 +46,7 @@ export const GenerativeTextRenderer = memo(
     )
 
     if (segments.length === 1 && segments[0]?.type === "markdown") {
-      return <Markdown className={className} content={content} />
+      return <Markdown className={className} content={segments[0].content} />
     }
 
     return (

@@ -1,8 +1,9 @@
 // @generated — do not edit
 
-import type { PromptSpec } from "@openuidev/lang-core"
+import type { LibrarySpec } from "@openuidev/lang-core"
 
 export const openUIPromptSpec = {
+  "root": "Root",
   "components": {
     "Root": {
       "signature": "Root(children?: any)",
@@ -92,5 +93,62 @@ export const openUIPromptSpec = {
       "signature": "Modal(name: string, open: $binding<boolean>, title: string, content?: any)",
       "description": "An overlay dialog container bound to a boolean reactive state."
     }
-  }
-} as PromptSpec
+  },
+  "componentGroups": [
+    {
+      "name": "Layout",
+      "components": [
+        "Root",
+        "Stack",
+        "Grid",
+        "Group",
+        "Card",
+        "Divider",
+        "Modal"
+      ],
+      "notes": [
+        "Start every block with root = Root([...]). Use Stack for vertical/horizontal flow, Grid for multi-column cards or metrics, and Group for inline badges or buttons."
+      ]
+    },
+    {
+      "name": "Typography & Status",
+      "components": [
+        "Heading",
+        "Text",
+        "Badge",
+        "Callout"
+      ],
+      "notes": [
+        "Use Callout for highlighted warnings or notes and Badge for compact status pills."
+      ]
+    },
+    {
+      "name": "Data Display",
+      "components": [
+        "Metric",
+        "KeyValue",
+        "ProgressBar",
+        "List",
+        "Table",
+        "BarChart",
+        "CodeBlock"
+      ],
+      "notes": [
+        "Prefer Metric and KeyValue for KPI summaries, Table for multi-row comparisons, and BarChart for numeric series."
+      ]
+    },
+    {
+      "name": "Interactive Controls",
+      "components": [
+        "Button",
+        "Input",
+        "Select",
+        "Switch"
+      ],
+      "notes": [
+        "Bind Input, Select, and Switch to $variables; use bare @step for one button action or Action([...]) for multiple."
+      ]
+    }
+  ],
+  "id": "fleet-pi"
+} as LibrarySpec
