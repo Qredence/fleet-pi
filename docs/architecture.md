@@ -73,7 +73,7 @@ graph TD
 
     subgraph External["External Services"]
         NeonAuth[Neon Managed Auth]
-        NeonGateway[Neon AI Gateway /v1]
+        NeonGateway["Neon AI Gateway /v1 (optional)"]
         NeonPostgres[Neon Postgres pi_* mirror]
         Daytona[Daytona per-user BYOK sandboxes]
     end

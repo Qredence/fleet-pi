@@ -1,6 +1,6 @@
 # Pi server integration
 
-Local `pnpm dev` uses `@earendil-works/pi-coding-agent`: `AgentSessionRuntime` instances, JSONL sessions, and the tool wiring described below. Hosted Cloudflare chat uses `PiHarness` (`@earendil-works/pi-durable` 1.8) inside the signed-in user's Durable Object. That object's SQLite transcript is the hosted source of truth; the sections below describe the local runtime.
+Local `pnpm dev` uses `@earendil-works/pi-coding-agent`: `AgentSessionRuntime` instances, JSONL sessions, and the tool wiring described below. Hosted Cloudflare chat uses `PiHarness` (`@earendil-works/pi-durable`) inside the signed-in user's Durable Object. That object's SQLite transcript is the hosted source of truth; see [Hosted runtime (Pi Durable)](#hosted-runtime-pi-durable) below, followed by the local runtime sections.
 
 Related pages:
 
@@ -12,13 +12,32 @@ Related pages:
 
 ## Package overview
 
-| Package                           | Role                                                                                 |
-| --------------------------------- | ------------------------------------------------------------------------------------ |
-| `@earendil-works/pi-coding-agent` | Primary facade. Session runtime, tools, resource loading, session manager, services. |
-| `@earendil-works/pi-ai`           | Low-level model abstraction (`Model`, `ModelRegistry`).                              |
-| `@earendil-works/pi-agent-core`   | Core agent message types (`AgentMessage`, etc.).                                     |
+| Package                           | Role                                                                                                     |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `@earendil-works/pi-coding-agent` | Local runtime facade. Session runtime, tools, resource loading, session manager, services.               |
+| `@earendil-works/pi-durable`      | Hosted durable harness: SQLite transcripts, tasks, signals, queues, Code Mode, tool search, image fitting. |
+| `agents` (`agents/harness/pi`)    | Cloudflare Agents SDK `PiHarness` and `Lifecycle` adapter hosting Pi Durable inside a Durable Object.    |
+| `@earendil-works/pi-ai`           | Low-level model abstraction (`Model`, `ModelRegistry`).                                                  |
+| `@earendil-works/pi-agent-core`   | Core agent message types (`AgentMessage`, etc.).                                                         |
 
-The web app imports almost exclusively from `pi-coding-agent`. Direct use of `pi-ai` or `pi-agent-core` types is limited to specific places where model or message-level details are needed.
+The local web runtime imports almost exclusively from `pi-coding-agent`; the hosted Cloudflare Workers runtime under `apps/web/src/lib/pi/durable/` builds on `pi-durable` and `agents/harness/pi`. Direct use of `pi-ai` or `pi-agent-core` types is limited to specific places where model or message-level details are needed.
+
+---
+
+## Hosted runtime (Pi Durable)
+
+On Cloudflare Workers, hosted chat runs inside each signed-in user's `UserPiDurable` SQLite Durable Object (`apps/web/src/lib/pi/durable/`):
+
+- **Per-user Durable Object (`user-pi-durable.ts`)** — Runs Cloudflare Agents SDK `PiHarness` + `Lifecycle` over `Harness.open(...)`. It owns canonical hosted transcripts, live task state, session summaries, and account-level erasure (`DELETE /api/chat/account` wipes the object's storage).
+- **Disconnect resilience, live attach, and deduplication (`hosted-chat-stream.ts`, `user-pi-durable.ts`)** — Browser disconnects leave the active turn running inside the Durable Object (driven by DO alarms). Reconnecting via `GET /api/chat/stream` replays a `HostedChatSnapshot` and continues streaming live updates; retried submissions with the same `operationId` are deduplicated.
+- **Loop settings, queues, and forks (`durable-loop-settings.ts`, `user-pi-durable.ts`)** — **Settings → Agent loop** feeds compaction, retry, `steeringMode`, and `followUpMode` directly into Pi Durable `HarnessSettings`. One active turn runs per user, with `steer` / `followUp` inbox queues (`InboxDoc`), abort (`POST /api/chat/abort`), and conversation forking (`POST /api/chat/fork`) inheriting parent agent/model state.
+- **Parked human-in-the-loop signals (`hosted-tool-gate.ts`, `hosted-signals.ts`)** — `hostedToolGateExtension` registers a `ToolTask` `beforeTool` hook (applying to direct tool calls and nested Code Mode calls) that enforces `Manual`, `Auto`, and `Full Permission` modes plus workspace mutation tiers. When approval or user input is needed, it parks the durable task via `{ sleep: { until, signals } }` for up to 15 minutes (`HOSTED_PARK_DEADLINE_MS`) without holding an HTTP connection, resuming on `ToolApprovalSignal` (`POST /api/chat/tool-approval`) or `QuestionnaireSignal` (`POST /api/chat/question`).
+- **Tool replay boundaries (`hosted-coding-tools.ts`)** — Side-effecting tools (`write`, `edit`, `bash`) omit `replay: "safe"`, so an interrupted mutation stays interrupted instead of double-executing on restart. Plan-mode `search` and journaled `codemode` explicitly declare `replay: "safe"`.
+- **Hosted Pi Durable extensions (`hosted-harness.ts`, `hosted-coding-tools.ts`)**:
+  - `@earendil-works/pi-durable/codemode` — runs scripts on the private `fleet-pi-codemode` Worker via `RemoteCodemodeSandbox`, invoking the turn's allowed tools as nested durable calls with deterministic journal replay on restart.
+  - `@earendil-works/pi-durable/tool-search` — keeps Streamable HTTP MCP tool schemas deferred (`modelTools: null`) in Agent mode until `tool_search` discovers and loads them.
+  - `@earendil-works/pi-durable/images/fit` + `pi-images/cloudflare` — Wasm image resizing on Cloudflare Workers.
+- **Workspace store & Daytona handoff (`do-workspace-store.ts`)** — Without a user Daytona key, hosted file tools read/write the seeded SQLite text-file store inside `UserPiDurable` (no shell); on the first sandbox turn after a Daytona key is added, user-written files sync to the persistent Daytona volume without overwriting differing files (`.fleet/do-import/`).
 
 ---
 
@@ -278,7 +297,7 @@ See [Daytona sandbox](daytona.md) for the full feature description.
 ## Providers and models
 
 - **Ids.** Provider credential ids live in `@workspace/pi-protocol/provider-catalog.ts`; Settings metadata lives in `fleet-pi/pi/config-panel/shared/provider-metadata.ts`. The canonical Google id is `google` (`GEMINI_API_KEY`). `GOOGLE_CLIENT_*` are Better Auth OAuth credentials only. BYOK keys go through `services.modelRuntime` (`setRuntimeApiKey` / `getRuntimeApiKey`). Bedrock reads standard AWS environment/profile config; `AWS_REGION` defaults to `us-east-1`.
-- **OpenAI Chat Completions (OCC).** BYOK needs `OPENAI_CHAT_COMPLETIONS_{API_KEY,BASE_URL,MODEL}` in one atomic providers POST. It registers only the configured model id; never ingest a remote `/models` catalog such as OpenCode Zen's. `/chat/completions` base URLs normalize to the API root. Without OCC BYOK, authenticated deploys back the slot with Neon AI Gateway (`qwen35-122b-a10b`, `gpt-oss-120b`; the gateway rejects `max_tokens` above 25,000).
+- **OpenAI Chat Completions (OCC).** BYOK needs `OPENAI_CHAT_COMPLETIONS_{API_KEY,BASE_URL,MODEL}` in one atomic providers POST. It registers only the configured model id; never ingest a remote `/models` catalog such as OpenCode Zen's. `/chat/completions` base URLs normalize to the API root. When `NEON_AI_GATEWAY_*` is configured (optional preview/private deploys; disabled in public BYOK-only production), authenticated deploys without OCC BYOK back the slot with Neon AI Gateway (`qwen35-122b-a10b`, `gpt-oss-120b`; the gateway rejects `max_tokens` above 25,000).
 - **Picker.** `/api/chat/models` without `scope=all` lists only models the user added: the OCC model id (or the Gateway defaults), custom-provider model ids, and the configured default. `scope=all` returns the full catalog for Settings. `model-catalog.ts` must select an available enabled model, rematching a stale `openai` default onto `openai-chat-completions` when that provider holds the model. AutoContext may still default to provider id `openai` with OCC model ids; that mismatch is intentional.
 - **Custom providers.** Each instance is `{ displayName, apiKey, baseUrl, api, modelIds }`, where `api` is `openai-completions`, `openai-responses`, `anthropic-messages`, or `google-genai` (mapped to Pi's `google-generative-ai`). General instances get id `custom+<slug>`; legacy named OCC instances keep `openai-chat-completions+<slug>`. Both register through `registerCustomProviders` (`custom-provider-registry.ts`) as native Pi providers (`<instanceId>/<modelId>`). The `max_tokens` cap is 25k plus gateway compat on `*.neon.tech` OCC endpoints, otherwise 32k. The reserved `openai-chat-completions` id stays the env-backed default and Gateway slot.
 - **Custom provider storage.** DB-backed accounts (`userId` plus `FLEET_PI_CHAT_DATABASE_URL`) use `pi_user_providers`: `provider_id` is the slug, `encrypted_key` holds the API key, and the encrypted `encrypted_payload` holds `{displayName, baseUrl, api, modelIds}`. Legacy payloads with `modelId` normalize on read, and no migration is needed. Otherwise a gitignored plaintext file store (atomic temp-file plus rename) is used: `.fleet/providers.anonymous.json` for anonymous chat, `.fleet/providers.user-<hash>.json` for local accounts. `occ-instances.ts` is the persistence layer, `local-provider-instances.ts` the file store, and `useLocalProviderStore` picks the backend. Create instances with `POST /api/chat/providers` and `createOccInstance: true`, or pass an existing `…+<slug>` id. OCC-family instances may use loopback `http://localhost` in local dev; everything else is https-only. Daytona credential sync covers only the reserved OCC slot.
@@ -286,7 +305,7 @@ See [Daytona sandbox](daytona.md) for the full feature description.
 
 ## Runtime notes
 
-- **Pi 1.8.** Cloudflare Agents SDK `PiHarness` runs inside `UserPiDurable`. Standalone development uses the Pi coding agent and JSONL.
+- **Hosted runtime.** See [Hosted runtime (Pi Durable)](#hosted-runtime-pi-durable) above. Standalone development uses `@earendil-works/pi-coding-agent` and JSONL sessions.
 - **Hosted workspace context.** The bundled `workspace-context` extension renders the workspace's Markdown rules, prompt-scored project memory, and skill index. It refreshes after relevant file writes and shell calls. `/name args` expands from `pi/prompts/name.md`. A cached Daytona sandbox supplies file and shell tools. The built-in workspace supplies text file tools and syncs to Daytona when a volume becomes available.
 - **MCP and Code Mode.** Configure MCP endpoints in Settings → Agent loop. Hosted Agent turns discover and call tools over public HTTPS Streamable HTTP. Automatic MCP protocol selection probes 2026-07-28 and can fall back to the 2025 handshake. Select 2025-compatible or 2026-07-28 to require that protocol. Optional headers are encrypted in Neon and omitted from settings responses. Code Mode runs on the private Worker and invokes the current turn's allowed tools. Plan exposes only workspace reads and search.
 - **Extension context.** Coding-agent extensions can read `ctx.mode` (tui/rpc/json/print) and `ctx.getSystemPromptOptions()`.

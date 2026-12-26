@@ -169,7 +169,7 @@ graph TD
 
     subgraph External["External Services"]
         NeonAuth[Neon Managed Auth]
-        NeonGateway[Neon AI Gateway /v1]
+        NeonGateway["Neon AI Gateway /v1 (optional)"]
         NeonPostgres[Neon Postgres pi_* mirror]
         Daytona[Daytona per-user BYOK sandboxes]
     end
@@ -249,6 +249,7 @@ structMd += "```text\n"
 structMd += `fleet-pi/\n`
 structMd += `├── .pi/                      # Committed Pi config, skills, and built-in extensions\n`
 structMd += `├── agent-workspace/          # Durable agent memory, plans, skills, artifacts, and installs\n`
+structMd += `├── templates/agent-workspace/ # Neutral seed template for hosted user workspaces\n`
 structMd += `├── apps/web/                 # TanStack Start application (Cloudflare Workers + local dev)\n`
 structMd += `│   ├── src/routes/           # File-based API and page routes\n`
 structMd += `│   ├── src/lib/pi/           # Pi runtime (handleChatTurn, server-runtime, plan-mode)\n`
@@ -279,7 +280,7 @@ structMd += `| @earendil-works/pi-durable | Durable conversation, task, and docu
 structMd += `| @earendil-works/pi-ai | Pi AI primitives |\n`
 structMd += `| @workspace/pi-protocol | Chat wire types, Zod schemas, provider IDs, OpenUI prompt |\n`
 structMd += `| @workspace/hax-design | Fleet Pi UI shell, agent-elements, openui renderer |\n`
-structMd += `| Neon AI Gateway (openai-chat-completions) | Authenticated default: qwen35-122b-a10b + gpt-oss-120b |\n`
+structMd += `| Neon AI Gateway (openai-chat-completions) | Optional preview/private default when enabled: qwen35-122b-a10b + gpt-oss-120b (public production is BYOK-only) |\n`
 structMd += `| pino + pino-pretty | Structured logging |\n`
 structMd += `| opossum | Circuit breaker pattern |\n`
 structMd += `| zod + @asteasolutions/zod-to-openapi | Schema validation & OpenAPI generation |\n`
@@ -290,7 +291,7 @@ structMd += `\n`
 structMd += `## Data Flow\n\n`
 structMd += `1. The **Browser** sends a user message to \`/api/chat\` via NDJSON stream.\n`
 structMd += `2. The **Server Route** sanitizes input (PII), logs with correlation IDs, and delegates to \`handleChatTurn\`.\n`
-structMd += `3. The **Pi Server Module** invokes Neon AI Gateway (authenticated) or user BYOK providers through a circuit breaker; optional Daytona sandboxes mount per-user workspace volumes.\n`
+structMd += `3. The **Pi Server Module** (local, through a session circuit breaker) or **UserPiDurable** (hosted, with Pi Durable retries) invokes user BYOK providers (or optional Neon AI Gateway when enabled); optional Daytona sandboxes mount per-user workspace volumes.\n`
 structMd += `4. Streaming events (\`start\`, \`delta\`, \`tool\`, \`plan\`, \`state\`, \`queue\`, \`thinking\`, \`compaction\`, \`retry\`, \`done\`, \`error\`) flow back to the client.\n`
 structMd += `5. The **Client** hydrates messages from the Pi session file on reload and opens supporting resources/workspace panels on demand.\n`
 structMd += `6. Supporting endpoints expose models, resources, workspace files, sessions, and health checks.\n`
@@ -307,9 +308,24 @@ console.log(`  - ${relative(repoRoot, join(docsDir, "project-structure.md"))}`)
 
 // ─── helpers ───
 
-function formatSchema(schema, indentLevel = 0) {
+function formatSchema(schema, indentLevel = 0, seenRefs = new Set()) {
   const indent = "  ".repeat(indentLevel)
   if (!schema) return ""
+
+  if (typeof schema.$ref === "string") {
+    const prefix = "#/components/schemas/"
+    if (schema.$ref.startsWith(prefix)) {
+      const refName = schema.$ref.slice(prefix.length)
+      const resolved = openapi.components?.schemas?.[refName]
+      if (resolved && !seenRefs.has(refName)) {
+        const nextSeen = new Set(seenRefs)
+        nextSeen.add(refName)
+        return formatSchema(resolved, indentLevel, nextSeen)
+      }
+      return `${indent}Ref: \`${refName}\`\n`
+    }
+    return `${indent}Ref: \`${schema.$ref}\`\n`
+  }
 
   if (schema.type === "object" && schema.properties) {
     let out = `${indent}\`\`\`json\n`
@@ -329,14 +345,15 @@ function formatSchema(schema, indentLevel = 0) {
 
   if (schema.type === "array" && schema.items) {
     let out = `${indent}Array of:\n`
-    out += formatSchema(schema.items, indentLevel + 1)
+    out += formatSchema(schema.items, indentLevel + 1, seenRefs)
     return out
   }
 
-  if (schema.anyOf) {
+  const union = schema.anyOf ?? schema.oneOf
+  if (union) {
     let out = `${indent}One of:\n`
-    for (const sub of schema.anyOf) {
-      out += formatSchema(sub, indentLevel + 1)
+    for (const sub of union) {
+      out += formatSchema(sub, indentLevel + 1, seenRefs)
     }
     return out
   }

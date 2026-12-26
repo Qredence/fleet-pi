@@ -22,6 +22,7 @@ Send a chat message and receive a streaming response
   "operationId": <string>,
   "model": — Selected model,
   "mode": <string> — Chat mode,
+  "permissionMode": <string> — Tool approval permission mode,
   "planAction": <string> — Plan action,
   "streamingBehavior": <string> — Streaming behavior,
   "userId": <string> — Authenticated user ID (server-injected),
@@ -44,6 +45,22 @@ Send a chat message and receive a streaming response
       "diagnostics": <array>,
       "workspace": — Workspace tool availability for the chat runtime,
       "thinkingLevel": <string> — Thinking level
+    }
+    ```
+    ```json
+    {
+      "type": <string> (required),
+      "sessionId": <string> (required),
+      "replace": <boolean> (required),
+      "messages": <array> (required),
+      "draft": <object> — Chat message,
+      "isRunning": <boolean> (required),
+      "steering": <array> (required),
+      "followUp": <array> (required),
+      "activityLabel": <string>,
+      "failure": <string>,
+      "planLabel": <string,null>,
+      "usage": <object,null>
     }
     ```
     ```json
@@ -91,42 +108,44 @@ Send a chat message and receive a streaming response
       "messageId": <string>
     }
     ```
-    ```json
-    {
-      "type": <string> (required),
-      "phase": <string> (required),
-      "reason": <string> (required)
-    }
-    ```
-    ```json
-    {
-      "type": <string> (required),
-      "phase": <string> (required),
-      "reason": <string> (required),
-      "aborted": <boolean> (required),
-      "willRetry": <boolean> (required),
-      "errorMessage": <string>
-    }
-    ```
-    ```json
-    {
-      "type": <string> (required),
-      "phase": <string> (required),
-      "attempt": <number> (required),
-      "maxAttempts": <number> (required),
-      "delayMs": <number> (required),
-      "errorMessage": <string> (required)
-    }
-    ```
-    ```json
-    {
-      "type": <string> (required),
-      "phase": <string> (required),
-      "success": <boolean> (required),
-      "attempt": <number> (required),
-      "finalError": <string>
-    }
-    ```
+    One of:
+      ```json
+      {
+        "type": <string> (required),
+        "phase": <string> (required),
+        "reason": <string> (required)
+      }
+      ```
+      ```json
+      {
+        "type": <string> (required),
+        "phase": <string> (required),
+        "reason": <string> (required),
+        "aborted": <boolean> (required),
+        "willRetry": <boolean> (required),
+        "errorMessage": <string>
+      }
+      ```
+    One of:
+      ```json
+      {
+        "type": <string> (required),
+        "phase": <string> (required),
+        "attempt": <number> (required),
+        "maxAttempts": <number> (required),
+        "delayMs": <number> (required),
+        "errorMessage": <string> (required)
+      }
+      ```
+      ```json
+      {
+        "type": <string> (required),
+        "phase": <string> (required),
+        "success": <boolean> (required),
+        "attempt": <number> (required),
+        "finalError": <string>
+      }
+      ```
     ```json
     {
       "type": <string> (required),
@@ -473,6 +492,22 @@ Attach to a hosted conversation's transcript and live turn
 ### Responses
 
 - **200** — NDJSON snapshots and transcript updates
+  ```json
+  {
+    "type": <string> (required),
+    "sessionId": <string> (required),
+    "replace": <boolean> (required),
+    "messages": <array> (required),
+    "draft": <object> — Chat message,
+    "isRunning": <boolean> (required),
+    "steering": <array> (required),
+    "followUp": <array> (required),
+    "activityLabel": <string>,
+    "failure": <string>,
+    "planLabel": <string,null>,
+    "usage": <object,null>
+  }
+  ```
 - **401** — Authentication required
   ```json
   {

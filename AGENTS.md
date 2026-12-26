@@ -168,7 +168,7 @@ Reference: `docs/deployment.md`, `docs/adr/0004-user-controlled-transcript-delet
   Settings paths must be portable (no `/Users/…`).
 - Org LLM keys (`GEMINI_API_KEY`, `OPENROUTER_API_KEY`, …) never back chat on
   Workers. They are scrubbed from the process. Chat uses signed-in user BYOK
-  or the platform Neon AI Gateway.
+  (or optional Neon AI Gateway when enabled).
 
 ## Auth and data isolation
 
@@ -196,8 +196,9 @@ Reference: `docs/pi-integration.md`.
 - The composer picker lists only models the user added. The full catalog is
   Settings-only (`scope=all`).
 - OpenAI Chat Completions (`openai-chat-completions`) registers only the
-  configured model id, never a remote `/models` catalog. Without OCC BYOK,
-  authenticated deploys back it with Neon AI Gateway (`max_tokens` ≤ 25,000).
+  configured model id, never a remote `/models` catalog. When
+  `NEON_AI_GATEWAY_*` is configured without OCC BYOK, authenticated deploys
+  back it with Neon AI Gateway (`max_tokens` ≤ 25,000).
 - Custom providers register as native Pi providers (`custom+<slug>`) and
   reuse `pi_user_providers`; there is no migration.
 

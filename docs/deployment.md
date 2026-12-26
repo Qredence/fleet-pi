@@ -215,4 +215,4 @@ preview branch.
 
 ## Devcontainer
 
-`.devcontainer/devcontainer.json` — Node 22, pnpm, port 3000 forwarded, `pnpm install` on create.
+`.devcontainer/devcontainer.json` — Node 24, pnpm, port 3000 forwarded, `pnpm install` on create.

@@ -10,6 +10,7 @@ Start with [docs/README.md](README.md) and [docs/quickstart.md](quickstart.md) i
 fleet-pi/
 ├── .pi/                      # Committed Pi config, skills, and built-in extensions
 ├── agent-workspace/          # Durable agent memory, plans, skills, artifacts, and installs
+├── templates/agent-workspace/ # Neutral seed template for hosted user workspaces
 ├── apps/web/                 # TanStack Start application (Cloudflare Workers + local dev)
 │   ├── src/routes/           # File-based API and page routes
 │   ├── src/lib/pi/           # Pi runtime (handleChatTurn, server-runtime, plan-mode)
@@ -40,7 +41,7 @@ fleet-pi/
 | @earendil-works/pi-ai | Pi AI primitives |
 | @workspace/pi-protocol | Chat wire types, Zod schemas, provider IDs, OpenUI prompt |
 | @workspace/hax-design | Fleet Pi UI shell, agent-elements, openui renderer |
-| Neon AI Gateway (openai-chat-completions) | Authenticated default: qwen35-122b-a10b + gpt-oss-120b |
+| Neon AI Gateway (openai-chat-completions) | Optional preview/private default when enabled: qwen35-122b-a10b + gpt-oss-120b (public production is BYOK-only) |
 | pino + pino-pretty | Structured logging |
 | opossum | Circuit breaker pattern |
 | zod + @asteasolutions/zod-to-openapi | Schema validation & OpenAPI generation |
@@ -51,7 +52,7 @@ fleet-pi/
 
 1. The **Browser** sends a user message to `/api/chat` via NDJSON stream.
 2. The **Server Route** sanitizes input (PII), logs with correlation IDs, and delegates to `handleChatTurn`.
-3. The **Pi Server Module** invokes Neon AI Gateway (authenticated) or user BYOK providers through a circuit breaker; optional Daytona sandboxes mount per-user workspace volumes.
+3. The **Pi Server Module** (local, through a session circuit breaker) or **UserPiDurable** (hosted, with Pi Durable retries) invokes user BYOK providers (or optional Neon AI Gateway when enabled); optional Daytona sandboxes mount per-user workspace volumes.
 4. Streaming events (`start`, `delta`, `tool`, `plan`, `state`, `queue`, `thinking`, `compaction`, `retry`, `done`, `error`) flow back to the client.
 5. The **Client** hydrates messages from the Pi session file on reload and opens supporting resources/workspace panels on demand.
 6. Supporting endpoints expose models, resources, workspace files, sessions, and health checks.
