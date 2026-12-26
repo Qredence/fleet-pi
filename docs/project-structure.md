@@ -52,7 +52,7 @@ fleet-pi/
 
 1. The **Browser** sends a user message to `/api/chat` via NDJSON stream.
 2. The **Server Route** sanitizes input (PII), logs with correlation IDs, and delegates to `handleChatTurn`.
-3. The **Pi Server Module** (local) or **UserPiDurable** (hosted) invokes user BYOK providers (or optional Neon AI Gateway when enabled) through a circuit breaker; optional Daytona sandboxes mount per-user workspace volumes.
+3. The **Pi Server Module** (local, through a session circuit breaker) or **UserPiDurable** (hosted, with Pi Durable retries) invokes user BYOK providers (or optional Neon AI Gateway when enabled); optional Daytona sandboxes mount per-user workspace volumes.
 4. Streaming events (`start`, `delta`, `tool`, `plan`, `state`, `queue`, `thinking`, `compaction`, `retry`, `done`, `error`) flow back to the client.
 5. The **Client** hydrates messages from the Pi session file on reload and opens supporting resources/workspace panels on demand.
 6. Supporting endpoints expose models, resources, workspace files, sessions, and health checks.

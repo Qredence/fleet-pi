@@ -19,7 +19,7 @@
 
 Fleet Pi is a self-hosted web workspace for the [Pi](https://pi.dev/) coding agent. Run it **locally** against your own repository or **hosted on Cloudflare Workers** with per-user Durable Objects and optional Daytona sandboxes.
 
-Unlike stateless chat wrappers, Fleet Pi keeps its adaptive state in `agent-workspace/` — durable project memory, plans, skills, prompts, evals, and artifacts stored as normal Git-reviewable files. The agent writes its own skills, installs Pi resources, and adapts to your workflow over time.
+Unlike stateless chat wrappers, `agent-workspace/` is Fleet Pi's durable adaptive layer — project memory, plans, skills, prompts, evals, and artifacts stored as normal Git-reviewable files. The agent writes its own skills, installs Pi resources, and adapts to your workflow over time.
 
 ## Quick start
 
@@ -36,7 +36,7 @@ pnpm dev
 Open [http://localhost:3000](http://localhost:3000):
 
 1. Open **Settings → Providers** (or type `/settings`) and add a provider (Google Gemini, Anthropic, OpenAI, OpenRouter, Ollama, or any custom OpenAI/Anthropic/Google-compatible endpoint). Prefer environment variables instead? Copy `.env.example` to `.env` first.
-2. Enable and select a model in **Settings → LLM Models** (or `/model`).
+2. Enable and select a model in **Settings → LLM Models** (or `/models`; switch models anytime with `/model`).
 3. Send `read package.json` in chat to verify tool execution, or run `curl http://localhost:3000/api/health`.
 
 **Other ways to run:**
@@ -58,15 +58,15 @@ Open [http://localhost:3000](http://localhost:3000):
 
 ## Capabilities
 
-| Area                      | What ships today                                                                                                                                                                                                                                                                                      |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Operating modes**       | **Agent** (repo-scoped read, write, edit, bash, extensions), **Plan** (read-only exploration, structured plans, questionnaires, execute/refine), and **Harness** (`agent-workspace/` architecture and evaluation writes)                                                                              |
-| **Permissions & safety**  | **Manual**, **Auto**, and **Full Permission** tool approval modes; workspace mutation tiers protecting `system/` and `evals/`                                                                                                                                                                         |
-| **Chat & panels**         | Persistent resumable sessions, NDJSON streaming, inline **OpenUI** generative blocks, slash commands (`/model`, `/settings`, skills, prompts), and side panels for **Workspace**, **Pi Resources**, and **Artifacts**                                                                                 |
-| **Durable runtime**       | Hosted runs execute in per-user SQLite Durable Objects via `@earendil-works/pi-durable` (`PiHarness`): turns survive disconnects with live stream reattach, request deduplication, steering/follow-up queues, conversation forks, and parked tool-approval and questionnaire signals (15 min timeout) |
-| **Durable workspace**     | `agent-workspace/` stores project memory, plans, skills, evals, artifacts, and workspace-installed Pi resources under `agent-workspace/pi/`                                                                                                                                                           |
-| **Extensibility**         | TypeScript Pi extensions, built-in web access and subagents, Streamable HTTP **MCP** servers with deferred `tool_search` (configured in **Settings → Agent loop**), and isolated **Code Mode** Worker execution with journaled, permission-gated tool calls                                           |
-| **Providers & sandboxes** | Built-in Pi providers plus custom providers (`openai-completions`, `openai-responses`, `anthropic-messages`, `google-genai`), encrypted per-user BYOK storage, and optional per-user **Daytona** sandboxes with persistent volumes                                                                    |
+| Area                      | What ships today                                                                                                                                                                                                                                                                                                                   |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Operating modes**       | **Agent** (repo-scoped read, write, edit, bash, extensions), **Plan** (read-only exploration, structured plans, questionnaires, execute/refine), and **Harness** (`agent-workspace/` architecture and evaluation writes)                                                                                                           |
+| **Permissions & safety**  | **Manual**, **Auto**, and **Full Permission** tool approval modes; workspace mutation tiers protecting `system/` and `evals/`                                                                                                                                                                                                      |
+| **Chat & panels**         | Persistent resumable sessions, NDJSON streaming, inline **OpenUI** generative blocks, slash commands (`/model`, `/settings`, skills, prompts), and side panels for **Workspace**, **Pi Resources**, and **Artifacts**                                                                                                              |
+| **Durable runtime**       | Hosted runs execute in per-user SQLite Durable Objects via `@earendil-works/pi-durable` (`PiHarness`): turns survive disconnects with live stream reattach, request deduplication, steering/follow-up queues, conversation forks, and parked tool-approval and questionnaire signals (15 min timeout)                              |
+| **Durable workspace**     | `agent-workspace/` stores project memory, plans, skills, evals, artifacts, and workspace-installed Pi resources under `agent-workspace/pi/`                                                                                                                                                                                        |
+| **Extensibility**         | TypeScript Pi extensions, built-in web access and subagents, Streamable HTTP **MCP** servers with deferred `tool_search` (configured in **Settings → Agent loop**), and isolated **Code Mode** Worker execution with journaled, permission-gated tool calls                                                                        |
+| **Providers & sandboxes** | Built-in Pi providers plus custom providers (`openai-completions`, `openai-responses`, `anthropic-messages`, `google-genai`), encrypted Neon Postgres BYOK storage on hosted deploys (local file storage in `.env.local` / `.fleet/` and `.pi/settings.json`), and optional per-user **Daytona** sandboxes with persistent volumes |
 
 ## Architecture
 
@@ -86,15 +86,15 @@ Hosted (Cloudflare Workers):
 - **Local (`@earendil-works/pi-coding-agent`):** Runs directly against your checked-out repository with JSONL sessions under `.fleet/sessions/` and local Pi extensions.
 - **Hosted (`@earendil-works/pi-durable` + Cloudflare Agents SDK `PiHarness`):** Runs inside each signed-in user's `UserPiDurable` SQLite Durable Object — owning canonical transcripts, loop settings (compaction, retries, steering/follow-up queues), parked approval and questionnaire signals, non-replayed mutations (`write`, `edit`, `bash`) alongside replay-safe `search` and journaled Code Mode, plus deferred MCP `tool_search` and Workers Wasm image fitting. See [docs/pi-integration.md](docs/pi-integration.md#hosted-runtime-pi-durable).
 
-| Layer               | Technology                                               | Role                                                                                     |
-| ------------------- | -------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| **Web app**         | TanStack Start + React 19                                | File-based routes, SSR, streaming NDJSON APIs                                            |
-| **UI library**      | `@workspace/hax-design`                                  | Chat shell, Settings, side panels, agent-elements, OpenUI renderer                       |
-| **Protocol**        | `@workspace/pi-protocol`                                 | Browser-safe wire types, Zod schemas, provider catalog, OpenUI prompt                    |
-| **Agent runtime**   | [Pi](https://pi.dev/) (`pi-coding-agent` / `pi-durable`) | Local JSONL agent loop and hosted Durable Object `PiHarness`                             |
-| **Hosting**         | Cloudflare Workers & Durable Objects                     | `fleet-pi-web`, private `fleet-pi-codemode`, per-user `UserPiDurable` SQLite transcripts |
-| **Auth & settings** | Neon Managed Auth + Postgres (or local SQLite)           | OAuth identity, RLS-enforced settings and encrypted BYOK credentials                     |
-| **Sandbox**         | Daytona (optional)                                       | Per-user isolated execution with persistent `agent-workspace/` volume                    |
+| Layer               | Technology                                               | Role                                                                                                                         |
+| ------------------- | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| **Web app**         | TanStack Start + React 19                                | File-based routes, SSR, streaming NDJSON APIs                                                                                |
+| **UI library**      | `@workspace/hax-design`                                  | Chat shell, Settings, side panels, agent-elements, OpenUI renderer                                                           |
+| **Protocol**        | `@workspace/pi-protocol`                                 | Browser-safe wire types, Zod schemas, provider catalog, OpenUI prompt                                                        |
+| **Agent runtime**   | [Pi](https://pi.dev/) (`pi-coding-agent` / `pi-durable`) | Local JSONL agent loop and hosted Durable Object `PiHarness`                                                                 |
+| **Hosting**         | Cloudflare Workers & Durable Objects                     | `fleet-pi-web`, private `fleet-pi-codemode`, per-user `UserPiDurable` SQLite transcripts                                     |
+| **Auth & settings** | Neon Managed Auth + Postgres (or local SQLite)           | OAuth identity, RLS-enforced settings and encrypted BYOK credentials on Neon (or local SQLite/file-backed settings and keys) |
+| **Sandbox**         | Daytona (optional)                                       | Per-user isolated execution with persistent `agent-workspace/` volume                                                        |
 
 ## Project structure
 

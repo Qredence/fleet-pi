@@ -27,10 +27,12 @@ Fleet Pi loads `.env`, then `.env.local` from the repo root (`.env.local` wins).
 
 On **public production** (`https://pi.qredence.ai`) with Neon Managed Auth
 (OAuth-only), chat runs **BYOK-only** (`preview.aiGateway: false` in
-`neon.ts`). When `preview.aiGateway` is enabled in a preview or private deploy,
-`neon deploy` injects `NEON_AI_GATEWAY_*` so authenticated chat defaults to
-**Neon AI Gateway** models (`qwen35-122b-a10b`, `gpt-oss-120b`) unless the user
-adds BYOK providers in Settings.
+`neon.ts`). When `preview.aiGateway` is enabled in a preview or private deploy (and
+`NEON_AI_GATEWAY_*` secrets are injected via `neon deploy` / preview secrets),
+authenticated chat without an overriding OpenAI Chat Completions BYOK
+configuration defaults to **Neon AI Gateway** models (`qwen35-122b-a10b`,
+`gpt-oss-120b`). Users can add BYOK providers in Settings and explicitly select
+their BYOK models in **Settings → LLM Models**.
 
 `agent-workspace/` is the canonical durable adaptive state. Durable memory,
 plans, workspace-installed Pi resources, and other adaptive artifacts belong in
@@ -86,9 +88,10 @@ The checked-in example only includes public-safe knobs. Typical local choices:
 > These env vars are for local (non-deployed) runs. Deployed chat surfaces
 > (Cloudflare Workers) never use the env API key: each signed-in user adds the
 > provider under **Settings > Providers** (API key, base URL and model are
-> stored encrypted in `pi_user_providers`); when `NEON_AI_GATEWAY_*` is
-> configured (optional preview/private deploys; disabled in public BYOK-only
-> production), the Neon AI Gateway backs the `openai-chat-completions` slot.
+> stored encrypted in `pi_user_providers`); without a saved OpenAI Chat
+> Completions BYOK configuration, when `NEON_AI_GATEWAY_*` is configured
+> (optional preview/private deploys; disabled in public BYOK-only production),
+> the Neon AI Gateway backs the `openai-chat-completions` slot.
 > Locally, signed-in accounts backed
 > by the chat database (`FLEET_PI_CHAT_DATABASE_URL`) also prefer values saved
 > in Settings over the env vars.
@@ -104,7 +107,7 @@ Open [http://localhost:3000](http://localhost:3000).
 
 If you skipped `.env`, open **Settings → Providers** (or type `/settings`) to
 add a provider key, then enable and select a model in **Settings → LLM Models**
-(or `/model`).
+(or `/models`; switch models later with `/model`).
 
 ### 4. Smoke check
 
@@ -130,10 +133,11 @@ that a Read tool card appears.
   OAuth, add a provider key in **Settings → Providers**, select a model in
   **Settings → LLM Models**, and send a chat turn to verify streaming renders.
 - **Preview or private deploys with `preview.aiGateway: true`:** After
-  `pnpm neon:deploy` with Gateway enabled and Managed Auth configured, sign in,
-  confirm **Settings > LLM Models** lists `qwen35-122b-a10b` and
-  `gpt-oss-120b`, and send one chat turn on each model to verify the transcript
-  renders.
+  `pnpm neon:deploy` with Gateway enabled and Managed Auth configured, sign in
+  with an account that has no saved OpenAI Chat Completions BYOK configuration
+  and has both Gateway models allowed in `enabledModels`, confirm
+  **Settings > LLM Models** lists `qwen35-122b-a10b` and `gpt-oss-120b`, and
+  send one chat turn on each model to verify the transcript renders.
 
 ### What "standalone" means here
 

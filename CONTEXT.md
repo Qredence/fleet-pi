@@ -10,7 +10,7 @@ maintainer commands.
 The durable, reviewable state under `agent-workspace/`: project memory, plans, skills, evals, artifacts, and workspace-installed Pi resources. Indexes, caches, databases, and live runtime objects are not canonical adaptive state.
 
 **Canonical transcript**:
-Locally, the persisted Pi JSONL session file under `.fleet/sessions/` containing a conversation's messages, tool calls, and results. On hosted Cloudflare Workers deployments, the signed-in user's `UserPiDurable` SQLite Durable Object holds the canonical transcript. The Neon `pi_sessions` table is a derived projection / read-only legacy mirror and does not become a second canonical transcript.
+Locally, the persisted Pi JSONL session file under `.fleet/sessions/` containing a conversation's messages, tool calls, and results. On hosted Cloudflare Workers deployments, the signed-in user's `UserPiDurable` SQLite Durable Object holds the canonical transcript. The Neon `pi_sessions` table is a derived mirror (written by local signed-in mirroring and kept as a read-only archive for legacy hosted sessions) and does not become a second canonical transcript.
 
 **Pi session**:
 The persisted JSONL conversation identified by a session file and session ID. Avoid using “session” without a qualifier when referring to Better Auth or a live runtime.
