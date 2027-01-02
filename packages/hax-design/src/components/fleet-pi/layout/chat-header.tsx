@@ -14,6 +14,15 @@ import {
 import { useMemo, useState } from "react"
 
 import { Popover } from "../../agent-elements/input/popover"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogTitle,
+} from "../../alert-dialog"
 import { ChromePillButton } from "../primitives/chrome-pill"
 
 import type {
@@ -237,6 +246,8 @@ export function SessionControls({
 }) {
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState("")
+  const [pendingDeleteSession, setPendingDeleteSession] =
+    useState<ChatSessionInfo | null>(null)
   const showSearch = sessions.length > SESSION_SEARCH_THRESHOLD
   const normalizedSearch = search.trim().toLowerCase()
 
@@ -380,7 +391,8 @@ export function SessionControls({
                     aria-label={`Delete conversation ${label}`}
                     title={`Delete conversation ${label}`}
                     onClick={() => {
-                      onDeleteSession(session)
+                      handleOpenChange(false)
+                      setPendingDeleteSession(session)
                     }}
                     className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted-foreground opacity-0 transition-[opacity,background-color,color] group-focus-within/session:opacity-100 group-hover/session:opacity-100 hover:bg-destructive/10 hover:text-destructive focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none pointer-coarse:opacity-100"
                   >
@@ -392,6 +404,33 @@ export function SessionControls({
           })
         )}
       </Popover>
+      <AlertDialog
+        open={pendingDeleteSession !== null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setPendingDeleteSession(null)
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogTitle>Delete this conversation?</AlertDialogTitle>
+          <AlertDialogDescription>
+            {pendingDeleteSession
+              ? `“${pendingDeleteSession.name || pendingDeleteSession.firstMessage || pendingDeleteSession.id.slice(0, 8)}” and its messages will be permanently deleted.`
+              : "This conversation and its messages will be permanently deleted."}
+          </AlertDialogDescription>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                const target = pendingDeleteSession
+                setPendingDeleteSession(null)
+                if (target) onDeleteSession?.(target)
+              }}
+            >
+              Delete conversation
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <ChromePillButton ariaLabel="New session" onClick={onNewSession}>
         <Plus className="size-3.5 shrink-0" />
       </ChromePillButton>
