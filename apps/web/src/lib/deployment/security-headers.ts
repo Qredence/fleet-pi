@@ -42,7 +42,10 @@ export function withSecurityHeaders(
     }
   }
 
-  const { pathname } = new URL(request.url)
+  const { pathname, protocol } = new URL(request.url)
+  if (protocol === "https:" && !headers.has("strict-transport-security")) {
+    headers.set("Strict-Transport-Security", "max-age=31536000")
+  }
   if (pathname.startsWith("/api/") && !headers.has("cache-control")) {
     headers.set("Cache-Control", "no-store")
   }

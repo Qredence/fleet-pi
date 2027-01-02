@@ -21,7 +21,16 @@ describe("withSecurityHeaders", () => {
       "strict-origin-when-cross-origin"
     )
     expect(response.headers.get("permissions-policy")).toContain("camera=()")
+    expect(response.headers.get("strict-transport-security")).toBe(
+      "max-age=31536000"
+    )
     expect(response.headers.get("cache-control")).toBeNull()
+
+    const localResponse = withSecurityHeaders(
+      new Request("http://localhost:3000/"),
+      new Response("<html></html>")
+    )
+    expect(localResponse.headers.get("strict-transport-security")).toBeNull()
   })
 
   it("sets Cache-Control: no-store on /api/* responses without clobbering existing values", () => {

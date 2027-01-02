@@ -9,7 +9,7 @@ const PROTECTED_WORKSPACE_MENTION =
   /agent-workspace\/(?:system|evals)\b|(?:^|[\s;&|()])(?:system|evals)\b|\/(?:system|evals)\//
 
 const BASH_PROTECTED_MUTATION_HINT =
-  /\b(rm|rmdir|mv|cp|install|sed|tee|chmod|truncate|python|node|perl|ruby|php|awk|git|xargs|env)\b/i
+  /\b(rm|rmdir|mv|cp|install|sed|tee|chmod|truncate|python|node|perl|ruby|php|awk|git|xargs|env|sort|uniq)\b/i
 
 const BLOCKED_SYNTAX_PATTERNS = [
   /\$\(/,
@@ -22,7 +22,7 @@ const BLOCKED_SYNTAX_PATTERNS = [
   /\b(?:node|python|python3|perl|ruby)\s+-[ce]\b/i,
 ]
 
-const BLOCKED_COMMAND_SEPARATORS = /(;|&&|\|\|)/
+const BLOCKED_COMMAND_SEPARATORS = /([;&]|\|\|)/
 
 const MUTATING_COMMANDS = new Set([
   "rm",
@@ -107,7 +107,6 @@ const READ_ONLY_COMMANDS = new Set([
   "free",
   "jq",
   "sed",
-  "awk",
   "rg",
   "fd",
   "bat",
@@ -143,25 +142,197 @@ function hasMutatingFindAction(args: Array<string>): boolean {
   return args.some((arg) => MUTATING_FIND_ACTIONS.has(arg))
 }
 
-function hasSedInPlaceFlag(args: Array<string>): boolean {
-  return args.some(
-    (arg) =>
-      arg === "-i" ||
-      arg.startsWith("-i") ||
-      arg === "--in-place" ||
-      arg.startsWith("--in-place=") ||
-      (!arg.startsWith("--") && /^-[a-zA-Z]*i/.test(arg))
-  )
+function hasShortFlagLetter(arg: string, pattern: RegExp): boolean {
+  return !arg.startsWith("--") && pattern.test(arg)
 }
 
-function hasSedPrintOnlyFlag(args: Array<string>): boolean {
-  return args.some(
-    (arg) =>
-      arg === "-n" ||
-      arg === "--quiet" ||
-      arg === "--silent" ||
-      (!arg.startsWith("--") && /^-[a-zA-Z]*n/.test(arg))
-  )
+function hasDisallowedFlags(
+  args: Array<string>,
+  options: {
+    exact?: ReadonlyArray<string>
+    prefixes?: ReadonlyArray<string>
+    shortPattern?: RegExp
+  }
+): boolean {
+  for (const arg of args) {
+    if (arg === "--") break
+    if (options.exact?.includes(arg)) return true
+    if (options.prefixes?.some((prefix) => arg.startsWith(prefix))) return true
+    if (options.shortPattern && hasShortFlagLetter(arg, options.shortPattern)) {
+      return true
+    }
+  }
+  return false
+}
+
+function evaluateSedCommand(args: Array<string>): CommandPolicyResult {
+  let hasPrintOnly = false
+  let afterDoubleDash = false
+  let expectingExpression = false
+  let sawExplicitExpression = false
+  const expressions: Array<string> = []
+  let positionalIndex = 0
+
+  for (const arg of args) {
+    if (expectingExpression) {
+      expressions.push(arg)
+      expectingExpression = false
+      continue
+    }
+    if (!afterDoubleDash && arg === "--") {
+      afterDoubleDash = true
+      continue
+    }
+    if (!afterDoubleDash && arg.startsWith("-")) {
+      if (arg === "-n" || arg === "--quiet" || arg === "--silent") {
+        hasPrintOnly = true
+        continue
+      }
+      if (arg === "-e" || arg === "--expression") {
+        sawExplicitExpression = true
+        expectingExpression = true
+        continue
+      }
+      if (arg.startsWith("--expression=")) {
+        sawExplicitExpression = true
+        expressions.push(arg.slice("--expression=".length))
+        continue
+      }
+      return deny("sed is only allowed in non-mutating line-range print mode.")
+    }
+    if (!sawExplicitExpression && positionalIndex === 0) {
+      expressions.push(arg)
+    }
+    positionalIndex += 1
+  }
+
+  if (
+    !hasPrintOnly ||
+    expectingExpression ||
+    expressions.length === 0 ||
+    !expressions.every((expr) => /^\d+(?:,(?:\d+|\$))?p$/.test(expr))
+  ) {
+    return deny("sed is only allowed in non-mutating line-range print mode.")
+  }
+
+  return { allowed: true }
+}
+
+function extractSortOutputTargets(args: Array<string>): Array<string> {
+  const targets: Array<string> = []
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index] ?? ""
+    if (arg === "--") break
+    if (arg === "-o" || arg === "--output") {
+      const next = args[index + 1]
+      if (next) targets.push(next)
+      index += 1
+      continue
+    }
+    if (arg.startsWith("--output=") && arg.length > "--output=".length) {
+      targets.push(arg.slice("--output=".length))
+      continue
+    }
+    if (!arg.startsWith("--")) {
+      const match = /^-[a-zA-Z]*o(.*)$/.exec(arg)
+      if (match) {
+        if (match[1]) {
+          targets.push(match[1])
+        } else {
+          const next = args[index + 1]
+          if (next) targets.push(next)
+          index += 1
+        }
+      }
+    }
+  }
+  return targets
+}
+
+function extractSedWriteTargets(args: Array<string>): Array<string> {
+  const targets: Array<string> = []
+  const writePattern = /(?:^|[;\s])\d*(?:,(?:\d+|\$))?w\s+(\S+)/g
+  for (const arg of args) {
+    if (arg.startsWith("-")) continue
+    targets.push(arg)
+    for (const match of arg.matchAll(writePattern)) {
+      if (match[1]) targets.push(match[1])
+    }
+  }
+  return targets
+}
+
+const UNIQ_VALUE_FLAGS = new Set([
+  "-f",
+  "-s",
+  "-w",
+  "--skip-fields",
+  "--skip-chars",
+  "--check-chars",
+])
+
+function evaluateSortCommand(args: Array<string>): CommandPolicyResult {
+  if (
+    hasDisallowedFlags(args, {
+      exact: ["-o", "--output", "--compress-program"],
+      prefixes: ["--output=", "--compress-program="],
+      shortPattern: /^-[a-zA-Z]*o/,
+    })
+  ) {
+    return deny("sort output or compression flags are not allowed.")
+  }
+  return { allowed: true }
+}
+
+function evaluateUniqCommand(args: Array<string>): CommandPolicyResult {
+  let afterDoubleDash = false
+  let skipNext = false
+  let positionals = 0
+  for (const arg of args) {
+    if (skipNext) {
+      skipNext = false
+      continue
+    }
+    if (!afterDoubleDash && arg === "--") {
+      afterDoubleDash = true
+      continue
+    }
+    if (!afterDoubleDash && UNIQ_VALUE_FLAGS.has(arg)) {
+      skipNext = true
+      continue
+    }
+    if (!afterDoubleDash && arg.startsWith("-")) {
+      continue
+    }
+    positionals += 1
+    if (positionals > 1) {
+      return deny("uniq output file arguments are not allowed in Plan mode.")
+    }
+  }
+  return { allowed: true }
+}
+
+function hasUnclosedQuotesOrTrailingEscape(command: string): boolean {
+  let quote: '"' | "'" | undefined
+  let escaped = false
+  for (const char of command) {
+    if (escaped) {
+      escaped = false
+      continue
+    }
+    if (char === "\\" && quote !== "'") {
+      escaped = true
+      continue
+    }
+    if (quote) {
+      if (char === quote) quote = undefined
+      continue
+    }
+    if (char === '"' || char === "'") {
+      quote = char
+    }
+  }
+  return Boolean(quote) || escaped
 }
 
 /**
@@ -245,13 +416,16 @@ function inPlaceEditTargets(
 ): Array<string> {
   if (!commandName) return []
   const args = tokens.slice(1).filter((token) => !isEnvAssignment(token))
-  const findDeletes = commandName === "find" && hasMutatingFindAction(args)
-  const sedEdits =
-    commandName === "sed" &&
-    (hasSedInPlaceFlag(args) || !hasSedPrintOnlyFlag(args))
-  const editsInPlace = findDeletes || sedEdits
-  if (!editsInPlace) return []
-  return args.filter((arg) => !arg.startsWith("-"))
+  if (commandName === "sort") {
+    return extractSortOutputTargets(args)
+  }
+  if (commandName === "sed" && !evaluateSedCommand(args).allowed) {
+    return extractSedWriteTargets(args)
+  }
+  if (commandName === "find" && hasMutatingFindAction(args)) {
+    return args.filter((arg) => !arg.startsWith("-"))
+  }
+  return []
 }
 
 function redirectionTarget(token: string): string | undefined {
@@ -282,7 +456,7 @@ function splitShellClauses(command: string): Array<string> {
       (char === "&" && command[index + 1] === "&") ||
       (char === "|" && command[index + 1] === "|")
     const isNewline = char === "\n" || char === "\r"
-    if (char === ";" || char === "|" || isDouble || isNewline) {
+    if (char === ";" || char === "|" || char === "&" || isDouble || isNewline) {
       if (isDouble) index += 1
       const trimmed = current.trim()
       if (trimmed) clauses.push(trimmed)
@@ -340,6 +514,10 @@ export function evaluatePlanCommand(command: string): CommandPolicyResult {
     )
   }
 
+  if (hasUnclosedQuotesOrTrailingEscape(trimmed)) {
+    return deny("Command has an unclosed quote or escape.")
+  }
+
   const segments = parsePipelineSegments(trimmed)
   for (const segment of segments) {
     const result = evaluatePipelineSegment(segment)
@@ -352,6 +530,11 @@ export function evaluatePlanCommand(command: string): CommandPolicyResult {
 function evaluatePipelineSegment(segment: string): CommandPolicyResult {
   const tokens = tokenizeShellLike(segment)
   const commandIndex = tokens.findIndex((token) => !isEnvAssignment(token))
+  if (commandIndex > 0) {
+    return deny(
+      "Environment variable assignments are not allowed in Plan mode."
+    )
+  }
   const command = tokens[commandIndex]
   if (!command) return deny("Pipeline segment is empty.")
 
@@ -391,14 +574,63 @@ function evaluatePipelineSegment(segment: string): CommandPolicyResult {
       "find actions that execute commands or delete files are not allowed."
     )
   }
-  if (commandName === "awk" && segment.includes("system(")) {
-    return deny("awk system execution is not allowed.")
+  if (commandName === "awk") {
+    return deny("awk is not allowed in Plan mode.")
+  }
+  if (commandName === "sed") return evaluateSedCommand(args)
+  if (commandName === "sort") return evaluateSortCommand(args)
+  if (commandName === "uniq") return evaluateUniqCommand(args)
+  if (
+    commandName === "fd" &&
+    hasDisallowedFlags(args, {
+      exact: ["-x", "-X", "--exec", "--exec-batch"],
+      prefixes: ["--exec=", "--exec-batch="],
+      shortPattern: /^-[a-zA-Z]*[xX]/,
+    })
+  ) {
+    return deny("fd execution flags are not allowed in Plan mode.")
   }
   if (
-    commandName === "sed" &&
-    (hasSedInPlaceFlag(args) || !hasSedPrintOnlyFlag(args))
+    commandName === "rg" &&
+    hasDisallowedFlags(args, { exact: ["--pre"], prefixes: ["--pre="] })
   ) {
-    return deny("sed is only allowed in non-mutating print mode.")
+    return deny("rg preprocessor execution is not allowed in Plan mode.")
+  }
+  if (
+    commandName === "tree" &&
+    hasDisallowedFlags(args, {
+      exact: ["-o", "--output"],
+      prefixes: ["--output="],
+      shortPattern: /^-[a-zA-Z]*o/,
+    })
+  ) {
+    return deny("tree output flags are not allowed in Plan mode.")
+  }
+  if (
+    commandName === "less" &&
+    hasDisallowedFlags(args, {
+      exact: ["-o", "-O", "--log-file", "--LOG-FILE"],
+      prefixes: ["--log-file=", "--LOG-FILE="],
+      shortPattern: /^-[a-zA-Z]*[oO]/,
+    })
+  ) {
+    return deny("less log output flags are not allowed in Plan mode.")
+  }
+  if (
+    commandName === "bat" &&
+    hasDisallowedFlags(args, { exact: ["--pager"], prefixes: ["--pager="] })
+  ) {
+    return deny("bat pager override is not allowed in Plan mode.")
+  }
+  if (
+    commandName === "date" &&
+    hasDisallowedFlags(args, {
+      exact: ["-s", "--set"],
+      prefixes: ["--set="],
+      shortPattern: /^-[a-zA-Z]*s/,
+    })
+  ) {
+    return deny("date set flags are not allowed in Plan mode.")
   }
 
   return READ_ONLY_COMMANDS.has(commandName)

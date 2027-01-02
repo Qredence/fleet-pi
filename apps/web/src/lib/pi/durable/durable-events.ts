@@ -58,6 +58,10 @@ export type LiveToolSlot = {
 
 const PARKED_TOOLS = new Set(["write", "edit", "bash"])
 
+function isParkedApprovalTool(name: string) {
+  return PARKED_TOOLS.has(name) || name.startsWith("mcp_")
+}
+
 export function messagesFromEntries(
   entries: ReadonlyArray<ViewEntry>,
   options: { thinkingState?: string } = {}
@@ -185,7 +189,7 @@ export function applyLiveToolSlots(
 function liveToolState(slot: LiveToolSlot) {
   if (
     (slot.status === "sleeping" || slot.status === "waiting") &&
-    PARKED_TOOLS.has(slot.name)
+    isParkedApprovalTool(slot.name)
   ) {
     return "approval-requested"
   }

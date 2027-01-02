@@ -80,6 +80,37 @@ function resolveRequestOrigin(request: Request) {
   return new URL(request.url).origin
 }
 
+function isMutatingAuthMethod(method: string) {
+  const normalized = method.toUpperCase()
+  return (
+    normalized === "POST" ||
+    normalized === "PUT" ||
+    normalized === "PATCH" ||
+    normalized === "DELETE"
+  )
+}
+
+export function isTrustedSameOriginAuthMutation(request: Request): boolean {
+  const expectedOrigin = resolveRequestOrigin(request)
+  const fetchSite = request.headers.get("sec-fetch-site")?.trim().toLowerCase()
+  if (fetchSite && fetchSite !== "same-origin") {
+    return false
+  }
+  const origin = request.headers.get("origin")?.trim()
+  if (origin) {
+    return origin === expectedOrigin
+  }
+  const referer = request.headers.get("referer")?.trim()
+  if (referer) {
+    try {
+      return new URL(referer).origin === expectedOrigin
+    } catch {
+      return false
+    }
+  }
+  return false
+}
+
 function buildUpstreamUrl(
   baseUrl: string,
   path: Array<string>,
@@ -87,7 +118,7 @@ function buildUpstreamUrl(
 ): URL | null {
   const normalizedBase = baseUrl.replace(/\/+$/, "")
   const base = new URL(`${normalizedBase}/`)
-  const joined = path.join("/")
+  const joined = path.map((segment) => encodeURIComponent(segment)).join("/")
   const upstream = new URL(joined, base)
   if (
     upstream.origin !== base.origin ||
@@ -246,6 +277,7 @@ export function extractAuthProxyPath(request: Request): Array<string> | null {
     return null
   }
   const segments = remainder.split("/").filter(Boolean)
+  const decodedSegments: Array<string> = []
   for (const segment of segments) {
     let current = segment
     for (let round = 0; round < 3; round += 1) {
@@ -268,16 +300,21 @@ export function extractAuthProxyPath(request: Request): Array<string> | null {
       }
     }
     if (
+      current.length === 0 ||
       current === "." ||
       current === ".." ||
       current.includes("/") ||
       current.includes("\\") ||
+      current.includes("%") ||
+      current.includes("?") ||
+      current.includes("#") ||
       hasControlChars(current)
     ) {
       return null
     }
+    decodedSegments.push(current)
   }
-  return segments
+  return decodedSegments
 }
 
 async function readBoundedAuthBody(
@@ -335,6 +372,16 @@ export async function handleNeonManagedAuthRequest(request: Request) {
     request.method !== "PATCH"
   ) {
     return new Response("Method Not Allowed", { status: 405 })
+  }
+
+  if (
+    isMutatingAuthMethod(request.method) &&
+    !isTrustedSameOriginAuthMutation(request)
+  ) {
+    return Response.json(
+      { error: "Cross-origin auth request rejected." },
+      { status: 403 }
+    )
   }
 
   const baseUrl = requireNeonAuthBaseUrl()

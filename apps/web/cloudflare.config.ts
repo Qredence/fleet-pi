@@ -16,7 +16,7 @@ export default defineConfig(({ isPreview }) => {
         ? undefined
         : [{ hostname: "pi.qredence.ai", production: true, previews: false }],
       workersDev: false,
-      previewUrls: true,
+      previewUrls: isPreview,
       placement: { mode: "targeted", region: "aws:us-east-2" },
       observability: {
         enabled: true,

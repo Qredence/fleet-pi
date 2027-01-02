@@ -36,6 +36,21 @@ describe("ApprovalItem", () => {
     )
     expect(html).toContain("alpha → omega")
   })
+
+  it("shows remote MCP tool name and JSON arguments while approval is pending", () => {
+    const html = renderToStaticMarkup(
+      <ApprovalItem
+        part={{
+          type: "tool-mcp_docs_create_abc1234567",
+          toolCallId: "call-mcp-1",
+          state: "approval-requested",
+          input: { title: "Security note" },
+        }}
+      />
+    )
+    expect(html).toContain("mcp_docs_create_abc1234567")
+    expect(html).toContain("Security note")
+  })
 })
 
 describe("ActivityTrace", () => {
