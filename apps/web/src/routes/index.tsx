@@ -110,6 +110,17 @@ function resolveSavedModelKey(
   )
 }
 
+function resolveComposerModelState(
+  status: "pending" | "error" | "success",
+  modelCount: number,
+  hasSelection: boolean
+) {
+  return {
+    isLoadingModels: status === "pending",
+    isModelReady: isModelPickerReady({ status, modelCount, hasSelection }),
+  }
+}
+
 function useChatShellActions({
   answerQuestion,
   decideToolApproval,
@@ -440,14 +451,12 @@ function ChatWorkspaceShell() {
     permissionMode,
     steeringMode: settingsData?.effective.steeringMode,
   })
-  const sendWhenModelReady = useSendWhenModelReady(
-    sendMessage,
-    isModelPickerReady({
-      status: modelsStatus,
-      modelCount: models.length,
-      hasSelection: modelSelection !== undefined,
-    })
+  const { isLoadingModels, isModelReady } = resolveComposerModelState(
+    modelsStatus,
+    models.length,
+    modelSelection !== undefined
   )
+  const sendWhenModelReady = useSendWhenModelReady(sendMessage, isModelReady)
 
   useResourceInstallRefresh({
     messages,
@@ -620,6 +629,8 @@ function ChatWorkspaceShell() {
       onPermissionModeChange: handlePermissionModeChange,
       modelKey,
       models,
+      isLoadingModels,
+      isSendDisabled: !isModelReady,
       infoDescription,
       insertPrompt,
       slashCommands,
@@ -642,6 +653,8 @@ function ChatWorkspaceShell() {
       handleSlashCommandSelect,
       infoDescription,
       insertPrompt,
+      isLoadingModels,
+      isModelReady,
       mode,
       modelKey,
       modelPickerOpen,

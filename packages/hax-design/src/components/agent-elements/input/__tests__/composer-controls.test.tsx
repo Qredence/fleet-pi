@@ -230,4 +230,33 @@ describe("FleetPiInputBar streaming placeholder and ChatCommandPalette", () => {
       "Auto-approve workspace edits and read-only shell"
     )
   })
+
+  it("shows Loading models state and disables Send while models load", () => {
+    const loadingTriggerHtml = renderToStaticMarkup(
+      <ModelPicker models={[]} isLoading />
+    )
+    expect(loadingTriggerHtml).toContain("Loading models…")
+
+    const idleTriggerHtml = renderToStaticMarkup(<ModelPicker models={[]} />)
+    expect(idleTriggerHtml).toContain("Auto")
+    expect(idleTriggerHtml).not.toContain("Loading models…")
+
+    const barHtml = renderToStaticMarkup(
+      <FleetPiInputBar
+        mode="agent"
+        modelKey={undefined}
+        models={[]}
+        status="ready"
+        value="draft"
+        isLoadingModels
+        isSendDisabled
+        onModeChange={() => {}}
+        onModelChange={() => {}}
+        onSend={() => {}}
+        onStop={() => {}}
+      />
+    )
+    expect(barHtml).toContain("Loading models…")
+    expect(barHtml).toMatch(/<button[^>]*aria-label="Send"[^>]*disabled=""/)
+  })
 })

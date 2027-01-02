@@ -1,4 +1,10 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -372,5 +378,90 @@ describe("mergeChatSessionLists", () => {
     )
 
     expect(result.map((s) => s.id)).toEqual(["newer", "older"])
+  })
+})
+
+describe("deleteLocalChatSession", () => {
+  let repoRoot = ""
+  let outsideRoot = ""
+  let sessionDir = ""
+  let insideSessionFile = ""
+  let outsideSessionFile = ""
+
+  beforeEach(() => {
+    repoRoot = mkdtempSync(join(tmpdir(), "fleet-pi-local-delete-"))
+    outsideRoot = mkdtempSync(join(tmpdir(), "fleet-pi-local-delete-out-"))
+    sessionDir = join(repoRoot, ".pi", "sessions")
+    mkdirSync(sessionDir, { recursive: true })
+    insideSessionFile = join(sessionDir, "session-1.jsonl")
+    outsideSessionFile = join(outsideRoot, "outside.jsonl")
+    writeFileSync(insideSessionFile, "")
+    writeFileSync(outsideSessionFile, "")
+    SessionManager.create.mockReset()
+    SessionManager.list.mockReset()
+    SessionManager.open.mockReset()
+  })
+
+  afterEach(() => {
+    vi.resetModules()
+    rmSync(repoRoot, { force: true, recursive: true })
+    rmSync(outsideRoot, { force: true, recursive: true })
+  })
+
+  it("deletes a local .jsonl session inside sessionDir and rejects outside or mismatched files", async () => {
+    vi.resetModules()
+    vi.doMock("../server-shared", () => ({
+      createSessionServices: vi.fn(async () => ({})),
+      getSessionDir: vi.fn(() => sessionDir),
+      safeRealpath: (path: string) => (existsSync(path) ? path : undefined),
+    }))
+    const markPiSessionDeleted = vi.fn()
+    vi.doMock("@/lib/db/pi-session-tombstones", () => ({
+      markPiSessionDeleted,
+    }))
+    const evictPiRuntimeForDeletedSession = vi.fn()
+    vi.doMock("../server-runtime", () => ({
+      evictPiRuntimeForDeletedSession,
+    }))
+
+    SessionManager.open.mockReturnValue({ getSessionId: () => "session-1" })
+    const { deleteLocalChatSession } = await import("../server-sessions")
+
+    const outsideResult = await deleteLocalChatSession(
+      { projectRoot: repoRoot } as never,
+      { sessionId: "outside", sessionFile: outsideSessionFile }
+    )
+    expect(outsideResult).toEqual({
+      deleted: false,
+      reason: "session-not-owned-or-missing",
+    })
+    expect(existsSync(outsideSessionFile)).toBe(true)
+
+    const mismatchResult = await deleteLocalChatSession(
+      { projectRoot: repoRoot } as never,
+      { sessionId: "wrong-id", sessionFile: insideSessionFile }
+    )
+    expect(mismatchResult).toEqual({
+      deleted: false,
+      reason: "session-not-owned-or-missing",
+    })
+    expect(existsSync(insideSessionFile)).toBe(true)
+
+    const deletedResult = await deleteLocalChatSession(
+      { projectRoot: repoRoot } as never,
+      { sessionId: "session-1", sessionFile: insideSessionFile }
+    )
+    expect(deletedResult).toEqual({
+      deleted: true,
+      sessionId: "session-1",
+      sessionFile: insideSessionFile,
+    })
+    expect(existsSync(insideSessionFile)).toBe(false)
+    expect(markPiSessionDeleted).toHaveBeenCalledWith("session-1")
+    expect(evictPiRuntimeForDeletedSession).toHaveBeenCalledWith({
+      sessionId: "session-1",
+      sessionFile: insideSessionFile,
+      userId: undefined,
+    })
   })
 })

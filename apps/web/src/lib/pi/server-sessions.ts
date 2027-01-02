@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs"
+import { existsSync, unlinkSync } from "node:fs"
 import { isAbsolute, relative, resolve } from "node:path"
 
 import { SessionManager } from "@earendil-works/pi-coding-agent"
@@ -16,10 +16,12 @@ import {
   fetchMirrorEntries,
   recoverOwnedSessionFile,
 } from "@/lib/db/pi-session-recovery"
+import { markPiSessionDeleted } from "@/lib/db/pi-session-tombstones"
 import { isDurableSessionId } from "@/lib/pi/durable/durable-session"
 import { normalizeSessionLabel } from "@workspace/pi-protocol/session-label"
 
 import { attachPersistedPlanPart, restorePlanState } from "./plan-state"
+import { evictPiRuntimeForDeletedSession } from "./server-runtime"
 import {
   createSessionServices,
   getSessionDir,
@@ -32,6 +34,7 @@ import {
 } from "./server-utils"
 
 import type { AppRuntimeContext } from "@/lib/app-runtime"
+import type { SessionDeletionResult } from "@/lib/db/pi-session-deletion"
 import type { PiSessionSummaryRow } from "@/lib/db/pi-session-mirror"
 import type {
   ChatSessionInfo,
@@ -363,6 +366,74 @@ export function toSessionMetadata(
   return {
     sessionFile: sessionManager.getSessionFile(),
     sessionId: sessionManager.getSessionId(),
+  }
+}
+
+export async function deleteLocalChatSession(
+  context: AppRuntimeContext,
+  metadata: ChatSessionMetadata,
+  options: { userId?: string } = {}
+): Promise<SessionDeletionResult> {
+  if (!metadata.sessionId && !metadata.sessionFile) {
+    return { deleted: false, reason: "session-not-owned-or-missing" }
+  }
+
+  const services = await createSessionServices(context, undefined, {
+    userId: options.userId,
+  })
+  const sessionDir = getSessionDir(context.projectRoot, services, {
+    userId: options.userId,
+  })
+  const sessionFile = await resolveSessionFile(
+    metadata,
+    context.projectRoot,
+    sessionDir
+  )
+  if (!sessionFile || !sessionFile.endsWith(".jsonl")) {
+    return { deleted: false, reason: "session-not-owned-or-missing" }
+  }
+
+  const openedSessionId = openSessionManager(
+    sessionFile,
+    sessionDir,
+    context.projectRoot
+  )?.getSessionId()
+  if (
+    metadata.sessionId &&
+    openedSessionId &&
+    openedSessionId !== metadata.sessionId
+  ) {
+    return { deleted: false, reason: "session-not-owned-or-missing" }
+  }
+
+  const resolvedSessionId = openedSessionId ?? metadata.sessionId
+  try {
+    unlinkSync(sessionFile)
+  } catch (error) {
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      error.code === "ENOENT"
+    ) {
+      return { deleted: false, reason: "session-not-owned-or-missing" }
+    }
+    return { deleted: false, reason: "delete-failed" }
+  }
+
+  if (resolvedSessionId) {
+    markPiSessionDeleted(resolvedSessionId)
+    evictPiRuntimeForDeletedSession({
+      sessionId: resolvedSessionId,
+      sessionFile,
+      userId: options.userId,
+    })
+  }
+
+  return {
+    deleted: true,
+    sessionId: resolvedSessionId,
+    sessionFile,
   }
 }
 

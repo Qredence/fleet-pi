@@ -27,6 +27,7 @@ export type ModelPickerProps = {
   onOpenSettings?: () => void
   placeholder?: string
   className?: string
+  isLoading?: boolean
   /** Controlled open state for the model popover. */
   open?: boolean
   onOpenChange?: (open: boolean) => void
@@ -122,6 +123,7 @@ export const ModelPicker = memo(function ModelPickerComponent({
   onOpenSettings,
   placeholder = "Auto",
   className,
+  isLoading = false,
   open: controlledOpen,
   onOpenChange,
 }: ModelPickerProps) {
@@ -227,7 +229,7 @@ export const ModelPicker = memo(function ModelPickerComponent({
           aria-label="Select model"
         >
           <span className="min-w-0 truncate font-medium">
-            {activeModel?.name ?? placeholder}
+            {activeModel?.name ?? (isLoading ? "Loading models…" : placeholder)}
           </span>
           {activeModel?.version && (
             <span className="shrink-0 font-normal text-foreground/50">
@@ -239,27 +241,35 @@ export const ModelPicker = memo(function ModelPickerComponent({
       }
     >
       {models.length === 0 ? (
-        <div className="flex flex-col items-center gap-2 px-2 py-3 text-center">
-          <p className="text-xs leading-4 text-pretty text-foreground/60">
-            No models configured yet.
-          </p>
-          {onOpenSettings ? (
-            <button
-              type="button"
-              onClick={() => {
-                handleOpenChange(false)
-                onOpenSettings()
-              }}
-              className="inline-flex h-7 cursor-pointer items-center rounded-md border border-border/70 bg-background px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-foreground/6 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
-            >
-              Configure providers in Settings
-            </button>
-          ) : (
-            <p className="text-xs leading-4 text-pretty text-foreground/50">
-              Configure providers in Settings to add models.
+        isLoading ? (
+          <div className="px-2 py-3 text-center">
+            <p className="text-xs leading-4 text-pretty text-foreground/60">
+              Loading models…
             </p>
-          )}
-        </div>
+          </div>
+        ) : (
+          <div className="flex flex-col items-center gap-2 px-2 py-3 text-center">
+            <p className="text-xs leading-4 text-pretty text-foreground/60">
+              No models configured yet.
+            </p>
+            {onOpenSettings ? (
+              <button
+                type="button"
+                onClick={() => {
+                  handleOpenChange(false)
+                  onOpenSettings()
+                }}
+                className="inline-flex h-7 cursor-pointer items-center rounded-md border border-border/70 bg-background px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-foreground/6 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+              >
+                Configure providers in Settings
+              </button>
+            ) : (
+              <p className="text-xs leading-4 text-pretty text-foreground/50">
+                Configure providers in Settings to add models.
+              </p>
+            )}
+          </div>
+        )
       ) : (
         <>
           {showSearch ? (

@@ -70,12 +70,12 @@ export function ToolRowBase({
             <button
               type="button"
               onClick={onDetailClick}
-              className="min-w-0 flex-1 truncate text-left font-normal text-an-foreground-muted/60 underline-offset-2 hover:text-an-foreground-muted hover:underline"
+              className="min-w-0 flex-1 truncate text-left font-normal text-an-foreground-muted underline-offset-2 hover:text-an-foreground hover:underline"
             >
               {detail}
             </button>
           ) : (
-            <span className="min-w-0 flex-1 truncate font-normal text-an-foreground-muted/60">
+            <span className="min-w-0 flex-1 truncate font-normal text-an-foreground-muted">
               {detail}
             </span>
           ))}

@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest"
 import { BashTool } from "../bash-tool"
 import { EditTool } from "../edit-tool"
 import { PlanTool } from "../plan-tool"
+import { ToolRowBase } from "../tool-row-base"
 
 describe("BashTool", () => {
   it("renders semantic success badge, copy button, warning-foreground prompt, and expandable preview for long output", () => {
@@ -109,5 +110,30 @@ describe("EditTool", () => {
     expect(html).toContain("app.ts")
     expect(html).toContain("Loading diff…")
     expect(html).toContain("focus-visible:opacity-100")
+  })
+})
+
+describe("ToolRowBase contrast", () => {
+  it("uses full muted foreground token instead of faded /60 for file-name details", () => {
+    const staticHtml = renderToStaticMarkup(
+      <ToolRowBase
+        completeLabel="Read"
+        detail="src/app.ts"
+        isAnimating={false}
+      />
+    )
+    expect(staticHtml).toContain("text-an-foreground-muted")
+    expect(staticHtml).not.toContain("text-an-foreground-muted/60")
+
+    const buttonHtml = renderToStaticMarkup(
+      <ToolRowBase
+        completeLabel="Read"
+        detail="src/app.ts"
+        isAnimating={false}
+        onDetailClick={() => {}}
+      />
+    )
+    expect(buttonHtml).toContain("text-an-foreground-muted")
+    expect(buttonHtml).not.toContain("text-an-foreground-muted/60")
   })
 })

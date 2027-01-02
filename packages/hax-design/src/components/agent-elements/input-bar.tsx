@@ -76,6 +76,7 @@ export type InputBarProps = {
   value?: string
   onChange?: (value: string) => void
   disabled?: boolean
+  isSendDisabled?: boolean
   autoFocus?: boolean
   suggestions?: SuggestionConfig
   slashCommands?: SuggestionConfig
@@ -115,6 +116,7 @@ export const InputBar = memo(function InputBarComponent({
   value: controlledValue,
   onChange: controlledOnChange,
   disabled,
+  isSendDisabled,
   autoFocus,
   suggestions = [],
   focusSignal,
@@ -181,10 +183,10 @@ export const InputBar = memo(function InputBarComponent({
 
   const handleSubmit = useCallback(() => {
     const trimmed = input.trim()
-    if (!trimmed || isStreaming || disabled) return
+    if (!trimmed || isStreaming || disabled || isSendDisabled) return
     onSend({ role: "user", content: trimmed })
     setInput("")
-  }, [input, isStreaming, disabled, onSend, setInput])
+  }, [input, isStreaming, disabled, isSendDisabled, onSend, setInput])
 
   const handleInfoBarClose = useCallback(() => {
     setIsInfoBarOpen(false)
@@ -359,14 +361,18 @@ export const InputBar = memo(function InputBarComponent({
                   state={
                     isStreaming
                       ? "streaming"
-                      : hasInput && !disabled
+                      : hasInput && !disabled && !isSendDisabled
                         ? "typing"
                         : "idle"
+                  }
+                  disabled={
+                    !isStreaming &&
+                    (Boolean(disabled) || Boolean(isSendDisabled) || !hasInput)
                   }
                   onClick={() => {
                     if (isStreaming) {
                       onStop()
-                    } else if (hasInput) {
+                    } else if (hasInput && !disabled && !isSendDisabled) {
                       handleSubmit()
                     }
                   }}

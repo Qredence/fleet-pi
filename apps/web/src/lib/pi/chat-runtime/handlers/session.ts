@@ -1,13 +1,17 @@
 import { wrapApiHandler } from "@/lib/api-utils"
+import { resolveAppRuntimeContext } from "@/lib/app-runtime"
 import {
   enforceChatSessionOwnership,
+  isChatAuthRequired,
   withAuthenticatedChatRequest,
 } from "@/lib/auth/chat-api-auth"
 import { deleteOwnedPiSession } from "@/lib/db/pi-session-deletion"
+import { isPiSessionMirrorEnabled } from "@/lib/db/pi-session-ownership-db"
 import { isCloudflareDeployment } from "@/lib/deployment/environment"
 import { readOrHydrateSession } from "@/lib/pi/chat-runtime/session-read"
 import { isDurableSessionId } from "@/lib/pi/durable/durable-session"
 import { deleteHostedDurableSession } from "@/lib/pi/durable/hosted-agent-turn"
+import { deleteLocalChatSession } from "@/lib/pi/server-sessions"
 
 import type { ChatSessionMetadata } from "@workspace/pi-protocol/chat-protocol"
 
@@ -49,7 +53,7 @@ export async function getChatSessionHandler(request: Request) {
 export async function deleteChatSessionHandler(request: Request) {
   return wrapApiHandler(async () =>
     withAuthenticatedChatRequest(request, async ({ userId }) => {
-      if (!userId) {
+      if (!userId && isChatAuthRequired()) {
         return Response.json({ message: "Unauthorized" }, { status: 401 })
       }
 
@@ -67,6 +71,7 @@ export async function deleteChatSessionHandler(request: Request) {
 
       if (
         isCloudflareDeployment() &&
+        userId &&
         sessionId &&
         isDurableSessionId(sessionId) &&
         !sessionFile
@@ -93,6 +98,32 @@ export async function deleteChatSessionHandler(request: Request) {
           sessionId,
           sessionFile: undefined,
         })
+      }
+
+      if (!isCloudflareDeployment() && !isPiSessionMirrorEnabled()) {
+        const localResult = await deleteLocalChatSession(
+          resolveAppRuntimeContext(),
+          { sessionId, sessionFile },
+          { userId }
+        )
+        if (!localResult.deleted) {
+          return Response.json(
+            {
+              ok: false,
+              reason: localResult.reason ?? "delete-failed",
+            },
+            { status: deleteStatusForReason(localResult.reason) }
+          )
+        }
+        return Response.json({
+          ok: true,
+          sessionId: localResult.sessionId,
+          sessionFile: localResult.sessionFile,
+        })
+      }
+
+      if (!userId) {
+        return Response.json({ message: "Unauthorized" }, { status: 401 })
       }
 
       const result = await deleteOwnedPiSession({
