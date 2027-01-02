@@ -211,7 +211,7 @@ export const ToolGroup = memo(function ToolGroupComponent({
       }}
       trailingContent={
         showElapsed && elapsedTimeDisplay ? (
-          <span className="shrink-0 font-normal text-an-foreground-muted/60 tabular-nums">
+          <span className="shrink-0 font-normal text-an-foreground-muted tabular-nums">
             {elapsedTimeDisplay}
           </span>
         ) : undefined

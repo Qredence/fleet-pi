@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test"
 
 import {
+  MOCK_MODELS,
   MOCK_SESSION_FILE,
   MOCK_SESSION_ID,
   mockChatModels,
@@ -404,5 +405,226 @@ test.describe("chat session", () => {
     await expect(
       newSessionButton.getByText("New session", { exact: true })
     ).not.toBeVisible()
+  })
+})
+
+test.describe("composer loading, deletion confirmation, and contrast", () => {
+  test("shows loading models state and holds draft until models load", async ({
+    page,
+  }) => {
+    let releaseModels: (() => void) | undefined
+    const modelsGate = new Promise<void>((resolve) => {
+      releaseModels = resolve
+    })
+    let chatPostCount = 0
+
+    await page.route("/api/chat/models", async (route) => {
+      await modelsGate
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(MOCK_MODELS),
+      })
+    })
+    await mockChatSessions(page)
+    await mockChatResources(page)
+    await mockChatStream(page, { assistantText: "Models loaded reply." })
+    page.on("request", (request) => {
+      if (
+        new URL(request.url()).pathname === "/api/chat" &&
+        request.method() === "POST"
+      ) {
+        chatPostCount += 1
+      }
+    })
+
+    await page.goto("/")
+    await expect(page.getByRole("tab", { name: "Pi Resources" })).toContainText(
+      "15"
+    )
+    const modelPicker = page.getByRole("button", { name: "Select model" })
+    await expect(modelPicker).toContainText("Loading models…")
+    await modelPicker.click()
+    await expect(page.getByText("Loading models…")).toHaveCount(2)
+    await expect(page.getByText("No models configured yet.")).toHaveCount(0)
+    await page.keyboard.press("Escape")
+
+    const textarea = page.getByRole("textbox", { name: "Message", exact: true })
+    const sendButton = page.getByRole("button", { name: "Send", exact: true })
+    await textarea.fill("Hold this draft")
+    await expect(sendButton).toBeDisabled()
+    await page.keyboard.press("Enter")
+    await expect(textarea).toHaveValue("Hold this draft")
+    expect(chatPostCount).toBe(0)
+
+    releaseModels?.()
+    await expect(modelPicker).toContainText("Claude Sonnet 4.6")
+    await expect(sendButton).toBeEnabled()
+    await page.keyboard.press("Enter")
+    await expect(page.getByText("Models loaded reply.")).toBeVisible({
+      timeout: 10000,
+    })
+    expect(chatPostCount).toBe(1)
+  })
+
+  test("confirms before deleting a saved conversation", async ({ page }) => {
+    let deleteCount = 0
+    const savedSessions = [
+      {
+        id: "saved-session-1",
+        path: MOCK_SESSION_FILE,
+        cwd: "/fixtures/fleet-pi",
+        name: "Alpha notes",
+        created: new Date().toISOString(),
+        modified: new Date().toISOString(),
+        messageCount: 2,
+        firstMessage: "Alpha notes",
+      },
+    ]
+
+    await mockChatModels(page)
+    await mockChatResources(page)
+    await mockChatNew(page)
+    await page.route("/api/chat/sessions", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          sessions: deleteCount === 0 ? savedSessions : [],
+        }),
+      })
+    })
+    await page.route("/api/chat/session?**", async (route) => {
+      if (route.request().method() === "DELETE") {
+        deleteCount += 1
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            ok: true,
+            sessionId: "saved-session-1",
+            sessionFile: MOCK_SESSION_FILE,
+          }),
+        })
+        return
+      }
+      await route.continue()
+    })
+
+    await page.goto("/")
+    await page.waitForLoadState("networkidle")
+
+    const openDeleteDialog = async () => {
+      await page.getByRole("button", { name: "Open conversations" }).click()
+      await page
+        .getByRole("button", { name: "Delete conversation Alpha notes" })
+        .click({ force: true })
+      await expect(page.getByText("Delete this conversation?")).toBeVisible()
+    }
+
+    await openDeleteDialog()
+    expect(deleteCount).toBe(0)
+    await page.getByRole("button", { name: "Cancel" }).click()
+    await expect(page.getByText("Delete this conversation?")).toBeHidden()
+    expect(deleteCount).toBe(0)
+
+    await openDeleteDialog()
+    await page.getByRole("button", { name: "Delete conversation" }).click()
+    await expect.poll(() => deleteCount, { timeout: 5000 }).toBe(1)
+    await expect(page.getByText("Conversation deleted")).toBeVisible()
+    await page.getByRole("button", { name: "Open conversations" }).click()
+    await expect(page.getByText("No saved conversations yet.")).toBeVisible()
+  })
+
+  test("meets WCAG AA contrast for placeholder and tool file names in light and dark themes", async ({
+    page,
+  }) => {
+    await mockChatModels(page)
+    await mockChatSessions(page)
+    await mockChatResources(page)
+    await mockChatStream(page, {
+      assistantText: "Checked summary file.",
+      toolParts: [
+        {
+          type: "tool-Read",
+          toolCallId: "read-contrast-check",
+          state: "output-available",
+          input: { file_path: "agent-workspace/artifacts/reports/summary.md" },
+          output: { content: "# Summary\n" },
+        },
+      ],
+    })
+
+    await page.goto("/")
+    await page.waitForLoadState("networkidle")
+
+    const textarea = page.getByRole("textbox", { name: "Message", exact: true })
+    await textarea.fill("Check contrast")
+    await page.keyboard.press("Enter")
+    const fileRowDetail = page.getByRole("button", {
+      name: "summary.md",
+      exact: true,
+    })
+    await expect(fileRowDetail).toBeVisible({ timeout: 10000 })
+
+    for (const isDark of [false, true]) {
+      const ratios = await page.evaluate((dark) => {
+        document.documentElement.classList.toggle("dark", dark)
+        const canvas = document.createElement("canvas")
+        canvas.width = 1
+        canvas.height = 1
+        const ctx = canvas.getContext("2d")
+        if (!ctx) throw new Error("2D canvas unavailable")
+
+        const parseRgb = (cssColor: string): [number, number, number] => {
+          ctx.clearRect(0, 0, 1, 1)
+          ctx.fillStyle = "#000000"
+          ctx.fillStyle = cssColor
+          ctx.fillRect(0, 0, 1, 1)
+          const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data
+          return [r, g, b]
+        }
+        const luminance = ([r, g, b]: [number, number, number]) => {
+          const channel = (v: number) => {
+            const s = v / 255
+            return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+          }
+          return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
+        }
+        const contrastRatio = (fg: string, bg: string) => {
+          const l1 = luminance(parseRgb(fg))
+          const l2 = luminance(parseRgb(bg))
+          const lighter = Math.max(l1, l2)
+          const darker = Math.min(l1, l2)
+          return (lighter + 0.05) / (darker + 0.05)
+        }
+
+        const rootStyle = getComputedStyle(document.documentElement)
+        const detailEl = Array.from(document.querySelectorAll("button")).find(
+          (el) => el.textContent.trim() === "summary.md"
+        )
+        if (!detailEl) throw new Error("summary.md detail button missing")
+
+        return {
+          placeholder: contrastRatio(
+            rootStyle.getPropertyValue("--an-input-placeholder-color").trim(),
+            rootStyle.getPropertyValue("--an-input-background").trim()
+          ),
+          toolFileName: contrastRatio(
+            getComputedStyle(detailEl).color,
+            rootStyle.getPropertyValue("--an-background").trim()
+          ),
+        }
+      }, isDark)
+
+      expect(
+        ratios.placeholder,
+        `placeholder contrast (dark=${isDark})`
+      ).toBeGreaterThanOrEqual(4.5)
+      expect(
+        ratios.toolFileName,
+        `tool file-name contrast (dark=${isDark})`
+      ).toBeGreaterThanOrEqual(4.5)
+    }
   })
 })

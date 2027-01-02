@@ -25,7 +25,7 @@
   --an-input-background: #ffffff;
   --an-input-border-color: #e4e4e7;
   --an-input-color: #1a1a1a;
-  --an-input-placeholder-color: #a3a3a3;
+  --an-input-placeholder-color: #737373;
   --an-input-focus-outline: transparent;
   --an-context-padding: 10px;
 
@@ -69,7 +69,7 @@
   --an-input-background: oklab(0.2 0 0);
   --an-input-border-color: #2a2a2a;
   --an-input-color: #fafafa;
-  --an-input-placeholder-color: #71717a;
+  --an-input-placeholder-color: #8c8c8c;
   --an-input-focus-outline: transparent;
   --an-context-padding: 12px;
 
