@@ -2,14 +2,81 @@
 
 import { createCodePlugin } from "@streamdown/code"
 import { memo } from "react"
-import { Streamdown } from "streamdown"
+import { Streamdown, defaultRemarkPlugins } from "streamdown"
 
 import { cn } from "./utils/cn"
 
 import type { Components } from "streamdown"
 
+const FENCE_OPEN_PATTERN = /^[ ]{0,3}(`{3,}|~{3,})(.*)$/
+const NUMBERED_LIST_BREAK_PATTERN =
+  /^(\d+)\.[ \t]*\r?\n(?:[ \t]*\r?\n)*[ \t]*(?=\S)/gm
+
+function isClosingFenceLine(
+  line: string,
+  fenceChar: "`" | "~",
+  fenceLength: number
+): boolean {
+  let index = 0
+  while (index < line.length && index < 3 && line[index] === " ") {
+    index += 1
+  }
+  let run = 0
+  while (index < line.length && line[index] === fenceChar) {
+    run += 1
+    index += 1
+  }
+  if (run < fenceLength) return false
+  while (index < line.length) {
+    const ch = line[index]
+    if (ch !== " " && ch !== "\t") return false
+    index += 1
+  }
+  return true
+}
+
 function fixNumberedListBreaks(text: string): string {
-  return text.replace(/^(\d+)\.\s*\n+\s*\n*/gm, "$1. ")
+  const lines = text.split("\n")
+  const output: Array<string> = []
+  const proseLines: Array<string> = []
+  let fenceChar: "`" | "~" | null = null
+  let fenceLength = 0
+
+  const flushProse = () => {
+    if (proseLines.length === 0) return
+    const chunk = proseLines.join("\n")
+    output.push(chunk.replace(NUMBERED_LIST_BREAK_PATTERN, "$1. "))
+    proseLines.length = 0
+  }
+
+  for (const rawLine of lines) {
+    const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine
+    if (fenceChar === null) {
+      const match = FENCE_OPEN_PATTERN.exec(line)
+      if (match) {
+        const marker = match[1]
+        const info = match[2] ?? ""
+        const char = marker.startsWith("`") ? "`" : "~"
+        if (!(char === "`" && info.includes("`"))) {
+          flushProse()
+          fenceChar = char
+          fenceLength = marker.length
+          output.push(rawLine)
+          continue
+        }
+      }
+      proseLines.push(rawLine)
+    } else {
+      output.push(rawLine)
+      if (isClosingFenceLine(line, fenceChar, fenceLength)) {
+        fenceChar = null
+        fenceLength = 0
+      }
+    }
+  }
+
+  flushProse()
+  return output.join("\n")
 }
 
 const SAFE_MARKDOWN_PROTOCOLS = new Set(["http:", "https:", "mailto:"])
@@ -41,59 +108,6 @@ export function isSafeMarkdownHref(href: string): boolean {
   }
 }
 
-export const CODE_FENCE_LANGS = new Set([
-  "bash",
-  "c",
-  "cpp",
-  "cs",
-  "csharp",
-  "css",
-  "diff",
-  "dockerfile",
-  "env",
-  "go",
-  "graphql",
-  "html",
-  "ini",
-  "java",
-  "js",
-  "json",
-  "jsx",
-  "kotlin",
-  "markdown",
-  "md",
-  "php",
-  "py",
-  "python",
-  "rs",
-  "ruby",
-  "rust",
-  "scss",
-  "sh",
-  "shell",
-  "sql",
-  "swift",
-  "text",
-  "toml",
-  "ts",
-  "tsx",
-  "xml",
-  "yaml",
-  "yml",
-  "zig",
-])
-
-function normalizeCodeFenceLanguages(text: string): string {
-  return text.replace(/```([^\n]*)/g, (_match, langRaw) => {
-    const lang = String(langRaw || "")
-      .trim()
-      .toLowerCase()
-    if (!lang) return "```"
-    const normalized = lang.split(/\s+/)[0]
-    return CODE_FENCE_LANGS.has(normalized) ? `\`\`\`${normalized}` : "```text"
-  })
-}
-
 export type MarkdownProps = {
   content: string
   className?: string
@@ -104,7 +118,51 @@ export const codePlugin = createCodePlugin({
   themes: ["github-light", "github-dark"],
 })
 
+type SupportedLanguageArg = Parameters<typeof codePlugin.supportsLanguage>[0]
+
+function supportsCodeLanguage(lang: string): boolean {
+  return codePlugin.supportsLanguage(lang as SupportedLanguageArg)
+}
+
 const MARKDOWN_PLUGINS = { code: codePlugin }
+
+type MarkdownAstNode = {
+  type?: string
+  lang?: string | null
+  children?: Array<MarkdownAstNode>
+}
+
+function isMarkdownAstNode(value: unknown): value is MarkdownAstNode {
+  return typeof value === "object" && value !== null
+}
+
+function walkMarkdownAst(
+  node: MarkdownAstNode,
+  visitor: (current: MarkdownAstNode) => void
+): void {
+  visitor(node)
+  if (!Array.isArray(node.children)) return
+  for (const child of node.children) {
+    walkMarkdownAst(child, visitor)
+  }
+}
+
+function normalizeCodeFenceLanguagePlugin() {
+  return (tree: unknown) => {
+    if (!isMarkdownAstNode(tree)) return
+    walkMarkdownAst(tree, (node) => {
+      if (node.type !== "code" || typeof node.lang !== "string") return
+      const normalized = node.lang.trim().toLowerCase()
+      if (!normalized) return
+      node.lang = supportsCodeLanguage(normalized) ? normalized : "text"
+    })
+  }
+}
+
+const MARKDOWN_REMARK_PLUGINS = [
+  ...Object.values(defaultRemarkPlugins),
+  normalizeCodeFenceLanguagePlugin,
+]
 
 const MARKDOWN_COMPONENTS: Components = {
   h1: ({ children, ...props }) => (
@@ -223,9 +281,7 @@ export const Markdown = memo(function MarkdownComponent({
   content,
   className,
 }: MarkdownProps) {
-  const safeContent = normalizeCodeFenceLanguages(
-    fixNumberedListBreaks(content)
-  )
+  const safeContent = fixNumberedListBreaks(content)
 
   return (
     <div
@@ -236,7 +292,11 @@ export const Markdown = memo(function MarkdownComponent({
         className
       )}
     >
-      <Streamdown components={MARKDOWN_COMPONENTS} plugins={MARKDOWN_PLUGINS}>
+      <Streamdown
+        components={MARKDOWN_COMPONENTS}
+        plugins={MARKDOWN_PLUGINS}
+        remarkPlugins={MARKDOWN_REMARK_PLUGINS}
+      >
         {safeContent}
       </Streamdown>
     </div>
