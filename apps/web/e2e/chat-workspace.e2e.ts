@@ -16,6 +16,8 @@ import {
   mockWorkspaceTree,
 } from "./chat-flows-support"
 
+import type { Locator, Page } from "@playwright/test"
+
 test.describe("chat workspace", () => {
   test("shows the agent workspace filesystem tab", async ({ page }) => {
     await mockChatModels(page)
@@ -446,6 +448,42 @@ test.describe("chat workspace", () => {
   })
 })
 
+type ExpectedCodeBlock = {
+  lang: string
+  ext: string
+  code: string
+}
+
+async function verifyCodeBlockCopyAndDownload(
+  page: Page,
+  blocks: Locator,
+  expectedBlocks: ReadonlyArray<ExpectedCodeBlock>,
+  contextLabel: string
+) {
+  for (const [index, expected] of expectedBlocks.entries()) {
+    const block = blocks.nth(index)
+    await expect(block).toHaveAttribute("data-language", expected.lang)
+    await block.locator('[data-streamdown="code-block-copy-button"]').click()
+    const copied = await page.evaluate(() => navigator.clipboard.readText())
+    expect(copied.replace(/\n$/, "")).toBe(expected.code)
+
+    const downloadPromise = page.waitForEvent("download")
+    await block
+      .locator('[data-streamdown="code-block-download-button"]')
+      .click()
+    const download = await downloadPromise
+    expect(download.suggestedFilename().endsWith(`.${expected.ext}`)).toBe(true)
+    const downloadPath = await download.path()
+    if (!downloadPath) {
+      throw new Error(
+        `Expected ${contextLabel} download path for ${expected.lang}`
+      )
+    }
+    const downloaded = await readFile(downloadPath, "utf8")
+    expect(downloaded.replace(/\n$/, "")).toBe(expected.code)
+  }
+}
+
 test.describe("markdown code fences", () => {
   test("preserves fenced code payloads, copy, and download in preview and chat", async ({
     context,
@@ -541,27 +579,12 @@ test.describe("markdown code fences", () => {
     }
 
     // Exercise actual Copy and Download buttons on every code block in preview.
-    for (const [index, expected] of expectedBlocks.entries()) {
-      const block = previewBlocks.nth(index)
-      await block.locator('[data-streamdown="code-block-copy-button"]').click()
-      const copied = await page.evaluate(() => navigator.clipboard.readText())
-      expect(copied.replace(/\n$/, "")).toBe(expected.code)
-
-      const downloadPromise = page.waitForEvent("download")
-      await block
-        .locator('[data-streamdown="code-block-download-button"]')
-        .click()
-      const download = await downloadPromise
-      expect(download.suggestedFilename().endsWith(`.${expected.ext}`)).toBe(
-        true
-      )
-      const downloadPath = await download.path()
-      if (!downloadPath) {
-        throw new Error(`Expected download path for ${expected.lang}`)
-      }
-      const downloaded = await readFile(downloadPath, "utf8")
-      expect(downloaded.replace(/\n$/, "")).toBe(expected.code)
-    }
+    await verifyCodeBlockCopyAndDownload(
+      page,
+      previewBlocks,
+      expectedBlocks,
+      "preview"
+    )
 
     // Verify mocked streamed chat reply preserves the exact same payloads and Copy/Download.
     const textarea = page.locator('textarea[placeholder="Send a message..."]')
@@ -576,27 +599,11 @@ test.describe("markdown code fences", () => {
     await expect(
       messageList.locator("ol li").filter({ hasText: "First item" })
     ).toBeVisible()
-    for (const [index, expected] of expectedBlocks.entries()) {
-      const block = chatBlocks.nth(index)
-      await expect(block).toHaveAttribute("data-language", expected.lang)
-      await block.locator('[data-streamdown="code-block-copy-button"]').click()
-      const copied = await page.evaluate(() => navigator.clipboard.readText())
-      expect(copied.replace(/\n$/, "")).toBe(expected.code)
-
-      const downloadPromise = page.waitForEvent("download")
-      await block
-        .locator('[data-streamdown="code-block-download-button"]')
-        .click()
-      const download = await downloadPromise
-      expect(download.suggestedFilename().endsWith(`.${expected.ext}`)).toBe(
-        true
-      )
-      const downloadPath = await download.path()
-      if (!downloadPath) {
-        throw new Error(`Expected chat download path for ${expected.lang}`)
-      }
-      const downloaded = await readFile(downloadPath, "utf8")
-      expect(downloaded.replace(/\n$/, "")).toBe(expected.code)
-    }
+    await verifyCodeBlockCopyAndDownload(
+      page,
+      chatBlocks,
+      expectedBlocks,
+      "chat"
+    )
   })
 })
