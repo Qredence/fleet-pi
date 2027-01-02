@@ -65,6 +65,7 @@ export type FleetPiInputBarProps = Omit<
   onPermissionModeChange?: (mode: ChatPermissionMode) => void
   modelKey: string | undefined
   models: Array<PickerModelOption>
+  isLoadingModels?: boolean
   status: ChatStatus
   infoDescription?: string | null
   steeringMode?: string
@@ -94,6 +95,7 @@ export function FleetPiInputBar({
   onPermissionModeChange,
   modelKey,
   models,
+  isLoadingModels = false,
   status,
   infoDescription,
   steeringMode,
@@ -198,6 +200,7 @@ export function FleetPiInputBar({
           <ModelPicker
             models={models}
             value={modelKey}
+            isLoading={isLoadingModels}
             onChange={onModelChange}
             onOpenSettings={onOpenProvidersSettings}
             open={resolvedModelPickerOpen}

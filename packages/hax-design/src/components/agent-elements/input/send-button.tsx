@@ -4,10 +4,11 @@ import { cn } from "../utils/cn"
 
 export type SendButtonProps = {
   state: "idle" | "typing" | "streaming"
+  disabled?: boolean
   onClick?: () => void
 }
 
-export function SendButton({ state, onClick }: SendButtonProps) {
+export function SendButton({ state, disabled, onClick }: SendButtonProps) {
   const isStreaming = state === "streaming"
   const isTyping = state === "typing"
 
@@ -28,6 +29,7 @@ export function SendButton({ state, onClick }: SendButtonProps) {
     <button
       type="button"
       aria-label="Send"
+      disabled={disabled || !isTyping}
       onClick={onClick}
       className={cn(
         "flex size-7 items-center justify-center rounded-full",
