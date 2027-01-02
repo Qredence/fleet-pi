@@ -1,6 +1,10 @@
+import { readFile } from "node:fs/promises"
+
 import { expect, test } from "@playwright/test"
 
 import {
+  FACTORY_FILE_PATH,
+  MOCK_WORKSPACE_FILES,
   MOCK_WORKSPACE_TREE,
   MOCK_WORKSPACE_TREE_WITHOUT_FACTORY,
   expandWorkspacePath,
@@ -11,6 +15,8 @@ import {
   mockWorkspaceFile,
   mockWorkspaceTree,
 } from "./chat-flows-support"
+
+import type { Locator, Page } from "@playwright/test"
 
 test.describe("chat workspace", () => {
   test("shows the agent workspace filesystem tab", async ({ page }) => {
@@ -438,6 +444,166 @@ test.describe("chat workspace", () => {
     await expect(preview.getByText("Select a file")).toBeVisible()
     await expect(preview.getByRole("heading", { name: "Factory" })).toHaveCount(
       0
+    )
+  })
+})
+
+type ExpectedCodeBlock = {
+  lang: string
+  ext: string
+  code: string
+}
+
+async function verifyCodeBlockCopyAndDownload(
+  page: Page,
+  blocks: Locator,
+  expectedBlocks: ReadonlyArray<ExpectedCodeBlock>,
+  contextLabel: string
+) {
+  for (const [index, expected] of expectedBlocks.entries()) {
+    const block = blocks.nth(index)
+    await expect(block).toHaveAttribute("data-language", expected.lang)
+    await block.locator('[data-streamdown="code-block-copy-button"]').click()
+    const copied = await page.evaluate(() => navigator.clipboard.readText())
+    expect(copied.replace(/\n$/, "")).toBe(expected.code)
+
+    const downloadPromise = page.waitForEvent("download")
+    await block
+      .locator('[data-streamdown="code-block-download-button"]')
+      .click()
+    const download = await downloadPromise
+    expect(download.suggestedFilename().endsWith(`.${expected.ext}`)).toBe(true)
+    const downloadPath = await download.path()
+    if (!downloadPath) {
+      throw new Error(
+        `Expected ${contextLabel} download path for ${expected.lang}`
+      )
+    }
+    const downloaded = await readFile(downloadPath, "utf8")
+    expect(downloaded.replace(/\n$/, "")).toBe(expected.code)
+  }
+}
+
+test.describe("markdown code fences", () => {
+  test("preserves fenced code payloads, copy, and download in preview and chat", async ({
+    context,
+    page,
+  }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"])
+
+    const pythonCode = 'def greet():\n    return "hi"'
+    const unknownCode = "plain text"
+    const embeddedTsCode = 'const fence = "```" + lang\nconsole.log(fence)'
+    const nestedMdCode = "```ts\nconst x = 1\n```"
+    const numberedCode = "1.\n\nSecond line"
+
+    const markdownFixture = [
+      "1.\n\nFirst item",
+      `\`\`\`python\n${pythonCode}\n\`\`\``,
+      `\`\`\`unknownlang\n${unknownCode}\n\`\`\``,
+      `\`\`\`ts\n${embeddedTsCode}\n\`\`\``,
+      `\`\`\`\`markdown\n${nestedMdCode}\n\`\`\`\``,
+      `\`\`\`text\n${numberedCode}\n\`\`\``,
+    ].join("\n\n")
+
+    const expectedBlocks = [
+      { lang: "python", ext: "py", code: pythonCode },
+      { lang: "text", ext: "txt", code: unknownCode },
+      { lang: "ts", ext: "ts", code: embeddedTsCode },
+      { lang: "markdown", ext: "md", code: nestedMdCode },
+      { lang: "text", ext: "txt", code: numberedCode },
+    ]
+
+    const files = new Map(MOCK_WORKSPACE_FILES)
+    files.set(FACTORY_FILE_PATH, {
+      status: 200,
+      body: {
+        path: FACTORY_FILE_PATH,
+        name: "factory.md",
+        content: markdownFixture,
+        mediaType: "text/markdown",
+        status: "ok",
+      },
+    })
+
+    await mockChatModels(page)
+    await mockChatSessions(page)
+    await mockChatResources(page)
+    await mockWorkspaceTree(page)
+    await mockWorkspaceFile(page, files)
+    await mockChatStream(page, { assistantText: markdownFixture })
+
+    await page.goto("/")
+    await page.waitForLoadState("networkidle")
+
+    // Verify rendered fixtures in both light and dark themes in Markdown preview.
+    await page.getByRole("tab", { name: "Workspace", exact: true }).click()
+    const workspaceCanvas = page.locator('[data-testid="pi-workspace-canvas"]')
+    const workspaceTree = workspaceCanvas.locator(
+      '[data-testid="workspace-tree"]'
+    )
+    await expandWorkspacePath(workspaceTree, ["memory", "research"])
+    await workspaceTree.getByRole("button", { name: "factory.md" }).click()
+
+    const preview = workspaceCanvas.locator('[data-testid="workspace-preview"]')
+    const previewBlocks = preview.locator('[data-streamdown="code-block"]')
+    await expect(previewBlocks).toHaveCount(expectedBlocks.length)
+    await expect(
+      preview.locator("ol li").filter({ hasText: "First item" })
+    ).toBeVisible()
+
+    for (const isDark of [false, true]) {
+      await page.evaluate((dark) => {
+        document.documentElement.classList.toggle("dark", dark)
+      }, isDark)
+      for (const [index, expected] of expectedBlocks.entries()) {
+        const block = previewBlocks.nth(index)
+        await expect(block).toHaveAttribute("data-language", expected.lang)
+        const text = await block
+          .locator('[data-streamdown="code-block-body"] code')
+          .innerText()
+        expect(text).toContain(expected.code.split("\n")[0])
+        if (expected.lang === "ts") {
+          expect(text).toContain('const fence = "```" + lang')
+          expect(text).not.toContain("```text")
+        }
+        if (expected.lang === "markdown") {
+          expect(text).toContain("```ts")
+          expect(text).toContain("const x = 1")
+        }
+        if (expected.code === numberedCode) {
+          expect(text).not.toContain("1. Second line")
+          expect(text).toMatch(/1\.\s*\n\s*\nSecond line/)
+        }
+      }
+    }
+
+    // Exercise actual Copy and Download buttons on every code block in preview.
+    await verifyCodeBlockCopyAndDownload(
+      page,
+      previewBlocks,
+      expectedBlocks,
+      "preview"
+    )
+
+    // Verify mocked streamed chat reply preserves the exact same payloads and Copy/Download.
+    const textarea = page.locator('textarea[placeholder="Send a message..."]')
+    await textarea.fill("Show code fixtures")
+    await page.keyboard.press("Enter")
+
+    const messageList = page.locator(".an-message-list")
+    const chatBlocks = messageList.locator('[data-streamdown="code-block"]')
+    await expect(chatBlocks).toHaveCount(expectedBlocks.length, {
+      timeout: 10000,
+    })
+    await expect(
+      messageList.locator("ol li").filter({ hasText: "First item" })
+    ).toBeVisible()
+    await verifyCodeBlockCopyAndDownload(
+      page,
+      chatBlocks,
+      expectedBlocks,
+      "chat"
     )
   })
 })
