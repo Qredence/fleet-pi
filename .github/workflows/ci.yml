@@ -150,7 +150,7 @@ jobs:
 
       - name: Run tests
         id: test-run
-        run: pnpm --filter web test
+        run: pnpm test
 
       - name: Record test end time and generate metrics
         if: always() && steps.test-start.outcome == 'success'
