@@ -4,6 +4,7 @@ import {
   mkdir,
   readFile,
   readdir,
+  realpath,
   stat,
   writeFile,
 } from "node:fs/promises"
@@ -34,6 +35,7 @@ export interface WorkspaceFS {
   ) => Promise<void>
   readFile: (absolutePath: string, encoding: BufferEncoding) => Promise<string>
   readdir: (absolutePath: string) => Promise<Array<WorkspaceDirEntry>>
+  realpath?: (absolutePath: string) => Promise<string>
 }
 
 export function createLocalWorkspaceFS(): WorkspaceFS {
@@ -60,6 +62,7 @@ export function createLocalWorkspaceFS(): WorkspaceFS {
         isFile: () => e.isFile(),
       }))
     },
+    realpath: (absolutePath) => realpath(absolutePath),
   }
 }
 
@@ -187,6 +190,19 @@ export function createSandboxWorkspaceFS(
             isFile: () => type === "f",
           }
         })
+    },
+    realpath: async (absolutePath) => {
+      const result = await ops.executeCommand(
+        `readlink -f ${shellEscape(absolutePath)}`
+      )
+      if (result.exitCode !== 0) {
+        const err = new Error(
+          `ENOENT: no such file or directory, realpath '${absolutePath}'`
+        ) as NodeJS.ErrnoException
+        err.code = "ENOENT"
+        throw err
+      }
+      return result.result.trim()
     },
   }
 }

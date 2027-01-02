@@ -296,6 +296,28 @@ async function loadWorkspaceFileViaFS(
   const resolvedPath = resolveWorkspacePath(filePath, listingRoot)
   const fileStat = await statWorkspaceFile(fs, resolvedPath)
 
+  if (fs.realpath) {
+    let realListingRoot: string
+    let realTarget: string
+    try {
+      ;[realListingRoot, realTarget] = await Promise.all([
+        fs.realpath(listingRoot),
+        fs.realpath(resolvedPath),
+      ])
+    } catch (error) {
+      if (isNodeError(error) && error.code === "ENOENT") {
+        throw new WorkspaceFileError("Workspace file was not found.", 404)
+      }
+      throw new WorkspaceFileError("Failed to access workspace file.", 500)
+    }
+    if (!isPathInside(realListingRoot, realTarget)) {
+      throw new WorkspaceFileError(
+        "Workspace file path escapes agent-workspace.",
+        403
+      )
+    }
+  }
+
   const relativePath = toLogicalWorkspacePath(listingRoot, resolvedPath)
   const size = fileStat.size ?? 0
 

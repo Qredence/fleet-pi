@@ -78,6 +78,10 @@ function approvalPreview(part: ActivityPart) {
   ) {
     return clip(command)
   }
+  if (part.type.startsWith("tool-mcp_")) {
+    const serialized = inputText(part.input)
+    if (serialized && serialized !== "{}") return clip(serialized)
+  }
   return undefined
 }
 

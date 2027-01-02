@@ -169,4 +169,44 @@ describe("durable conversation events", () => {
     })
     expect(count).toBe(12)
   })
+
+  it("marks sleeping remote MCP tools as approval-requested without premature output", () => {
+    const messages = applyLiveToolSlots(
+      messagesFromEntries([
+        {
+          id: 10,
+          model: [
+            {
+              role: "assistant",
+              content: [
+                {
+                  type: "toolCall",
+                  id: "call-mcp-1",
+                  name: "mcp_docs_find_abc1234567",
+                  arguments: { query: "security" },
+                },
+              ],
+            },
+          ],
+        },
+      ]),
+      [
+        {
+          callId: "call-mcp-1",
+          name: "mcp_docs_find_abc1234567",
+          status: "sleeping",
+          output: "should stay hidden",
+        },
+      ]
+    )
+    const part = messages[0]?.parts.find(
+      (item) => item.type === "tool-mcp_docs_find_abc1234567"
+    )
+    expect(part).toMatchObject({
+      type: "tool-mcp_docs_find_abc1234567",
+      toolCallId: "call-mcp-1",
+      state: "approval-requested",
+    })
+    expect(part && "output" in part ? part.output : undefined).toBeUndefined()
+  })
 })

@@ -131,4 +131,63 @@ describe("command policy", () => {
       )
     ).toContain("without a rationale")
   })
+
+  it("blocks leading env assignments, awk, GNU sed execution/write, sort/uniq writes, and background separators", () => {
+    const blockedCommands = [
+      "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0='id' git status",
+      "GIT_EXTERNAL_DIFF=/tmp/evil git diff",
+      "LD_PRELOAD=/tmp/x.so ls",
+      "awk 'BEGIN { system (\"id\") }'",
+      "awk 'BEGIN { \"id\" | getline x; print x }'",
+      "awk '{print}' package.json",
+      "sed -n '1e id' /etc/hosts",
+      "sed -n '1w /tmp/out' /etc/hosts",
+      "sed -n '1,20p;1e id' /etc/hosts",
+      "sed -n -e '1,20p' -e '1e id' /etc/hosts",
+      "sed -n -f evil.sed /etc/hosts",
+      "sed -n 's/.*/id/e' /etc/hosts",
+      "sort -o system/constraints.md /dev/null",
+      "sort --output=/tmp/out file.txt",
+      "sort -uo /tmp/out file.txt",
+      "sort --compress-program=sh file.txt",
+      "uniq /dev/null system/constraints.md",
+      "ls & rm -rf /",
+      "fd -x rm",
+      "rg --pre sh foo",
+      "tree -o /tmp/out",
+      "less -o /tmp/out package.json",
+      "bat --pager=sh package.json",
+      "date -s 2020-01-01",
+    ]
+    for (const command of blockedCommands) {
+      expect(evaluatePlanCommand(command).allowed, command).toBe(false)
+    }
+
+    const allowedCommands = [
+      "sed -n '1,20p' package.json",
+      "sed -n '42p' package.json",
+      "sed -n '10,$p' package.json",
+      "sort -u file.txt",
+      "sort file.txt | uniq -c",
+      "uniq -c file.txt",
+      "uniq -f 1 file.txt",
+      "fd --type f",
+      "tree -L 2",
+      "date -u +%s",
+    ]
+    for (const command of allowedCommands) {
+      expect(evaluatePlanCommand(command).allowed, command).toBe(true)
+    }
+
+    expect(
+      agentWorkspaceBashBlock(
+        "sort -o agent-workspace/system/constraints.md /dev/null"
+      )
+    ).toContain("protected")
+    expect(
+      agentWorkspaceBashBlock(
+        "sed -n '1w agent-workspace/instructions/rules.md' /etc/hosts"
+      )
+    ).toContain("without a rationale")
+  })
 })

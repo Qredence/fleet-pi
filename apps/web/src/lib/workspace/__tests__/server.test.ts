@@ -300,4 +300,62 @@ describe("workspace server", () => {
     expect(secondHealth).toEqual(firstHealth)
     expect(statCalls).toBe(callsAfterFirst)
   })
+
+  it("rejects sandbox symlinks that resolve outside agent-workspace before reading", async () => {
+    const context = createWorkspaceContext()
+    const { createSandboxWorkspaceFS } = await import("../workspace-fs")
+    const commands: Array<string> = []
+    context.workspaceFS = createSandboxWorkspaceFS({
+      executeCommand: async (command) => {
+        commands.push(command)
+        if (command.startsWith("stat -c")) {
+          if (
+            command.includes("escape.txt") ||
+            command.includes(".md") ||
+            command.includes(".json")
+          ) {
+            return { result: "regular file 42", exitCode: 0 }
+          }
+          return { result: "directory 4096", exitCode: 0 }
+        }
+        if (
+          command.startsWith("test -r") ||
+          command.startsWith("mkdir ") ||
+          command.startsWith("find ") ||
+          command.startsWith("echo ")
+        ) {
+          return { result: "", exitCode: 0 }
+        }
+        if (command.startsWith("readlink -f")) {
+          if (command.includes("escape.txt")) {
+            return { result: "/etc/passwd\n", exitCode: 0 }
+          }
+          return { result: `${context.workspaceRoot}\n`, exitCode: 0 }
+        }
+        if (command.startsWith("cat ") && command.includes("manifest.json")) {
+          return {
+            result: JSON.stringify({
+              version: 1,
+              workspaceRoot: "agent-workspace",
+            }),
+            exitCode: 0,
+          }
+        }
+        if (command.startsWith("cat ")) {
+          return { result: "root:x:0:0::/root:/bin/sh", exitCode: 0 }
+        }
+        return { result: "", exitCode: 1 }
+      },
+    })
+
+    await expect(
+      loadAgentWorkspaceFile(context, "agent-workspace/escape.txt")
+    ).rejects.toMatchObject({ status: 403 })
+    expect(
+      commands.some(
+        (command) =>
+          command.startsWith("cat ") && command.includes("escape.txt")
+      )
+    ).toBe(false)
+  })
 })

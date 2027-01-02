@@ -26,6 +26,10 @@ export function normalizePermissionMode(value: unknown): ChatPermissionMode {
   return value === "auto" || value === "full" ? value : "manual"
 }
 
+export function isHostedMcpToolName(name: string): boolean {
+  return name.startsWith("mcp_")
+}
+
 const AUTO_BASH_DISALLOWED_SYNTAX = [
   /\$\(/,
   /`/,
@@ -199,10 +203,10 @@ function approvalDecision(signal: ApprovalSignal): HostedGateDecision {
 /**
  * Path, plan, and confirm checks run before any park or auto-approval.
  * Illegal calls block immediately regardless of permission mode:
- * - `manual`: every legal write, edit, or bash sleeps until a person decides.
+ * - `manual`: every legal write, edit, bash, or remote MCP tool sleeps until a person decides.
  * - `auto`: non-protected workspace writes/edits and read-only bash run
- *   automatically; mutating/arbitrary bash and protected writes still sleep.
- * - `full`: all legal write, edit, and bash calls run automatically.
+ *   automatically; mutating/arbitrary bash, protected writes, and remote MCP tools still sleep.
+ * - `full`: all legal write, edit, bash, and remote MCP calls run automatically.
  */
 export function decideHostedToolGate(input: {
   mode: ChatMode
@@ -246,6 +250,16 @@ export function decideHostedToolGate(input: {
     if (permissionMode === "auto" && isAutoApprovableBashCommand(command)) {
       return { kind: "allow" }
     }
+    return approvalDecision(signal)
+  }
+  if (isHostedMcpToolName(name)) {
+    if (mode === "plan") {
+      return {
+        kind: "block",
+        message: "Remote MCP tools are not allowed in Plan mode.",
+      }
+    }
+    if (permissionMode === "full") return { kind: "allow" }
     return approvalDecision(signal)
   }
   return { kind: "allow" }
@@ -327,7 +341,8 @@ export function hostedToolGateExtension(
             call.name !== "search" &&
             call.name !== "write" &&
             call.name !== "edit" &&
-            call.name !== "bash"
+            call.name !== "bash" &&
+            !isHostedMcpToolName(call.name)
           ) {
             return undefined
           }
